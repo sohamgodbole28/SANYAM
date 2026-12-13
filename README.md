@@ -362,8 +362,12 @@ Everything is written under `data/sessions/YYYY-MM-DD/`:
 | `events.jsonl` | Session start/close, mode changes, wallet changes, autonomous entries/rejections, market phase, errors |
 | `session.json` | Final day summary written at 15:30 |
 
-The **Paper → Sessions** tab shows these day by day with live refresh, full
-decision detail on click, and JSONL export. Logs are local and gitignored.
+The **Paper → Sessions** tab shows these day by day with live refresh and JSONL
+export. Click a decision for the full record, then **Open full signal trace** for
+the replay-style trace: setup, rationale, invalidation, score anatomy,
+confluence, AI audit, market context and sizing. Open and closed positions and
+paper orders carry a **Why** button that opens the same trace with the actual
+fill, exit and net P&L attached. Logs are local and gitignored.
 
 ```http
 GET  /api/paper/session                    # today's session + recent sessions

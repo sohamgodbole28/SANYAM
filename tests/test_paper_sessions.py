@@ -27,6 +27,7 @@ class PaperSessionLoggingTest(unittest.TestCase):
 
     def test_decision_log_round_trip(self):
         signal = {
+            "id": 42,
             "action": "BUY_CALL",
             "confidence": 71,
             "setup": {"name": "Resistance Breakout Continuation", "setup_id": "rbc"},
@@ -40,10 +41,13 @@ class PaperSessionLoggingTest(unittest.TestCase):
                 "stop_loss": {"premium": 126.15},
                 "target": {"premium": 169.68},
             },
-            "confluence": {"tier": "A", "passed": 11, "total": 12},
+            "confluence": {"score": 92.0, "tier": "A", "passed": 11, "total": 12, "failed": ["momentum_ignition"]},
             "ai": {"verdict": "CONFIRM", "confidence_adjustment": 0, "key_risk": "event"},
             "warnings": ["one"],
             "no_trade_reasons": [],
+            "rationale": ["LEVEL: holding above R1.", "TREND: EMA bullish."],
+            "invalidation": "5m close below R1",
+            "entry_zone": {"low": 140.2, "high": 144.1, "suggested": 142.4},
             "market": {"spot": 26050.2, "vix": 14.8, "pcr": 1.22, "session": "Live"},
         }
         ps.log_decision(signal, origin="autonomous")
@@ -54,8 +58,12 @@ class PaperSessionLoggingTest(unittest.TestCase):
         self.assertEqual(row["action"], "BUY_CALL")
         self.assertEqual(row["confidence"], 71)
         self.assertEqual(row["setup_id"], "rbc")
+        self.assertEqual(row["signal_id"], 42)
         self.assertEqual(row["contract"], "NIFTY 15 Dec 2026 26200 CE")
-        self.assertEqual(row["confluence"], {"tier": "A", "passed": 11, "total": 12})
+        self.assertEqual(row["confluence"]["tier"], "A")
+        self.assertEqual(row["confluence"]["failed"], ["momentum_ignition"])
+        self.assertEqual(row["rationale"], ["LEVEL: holding above R1.", "TREND: EMA bullish."])
+        self.assertEqual(row["invalidation"], "5m close below R1")
         self.assertEqual(row["origin"], "autonomous")
         self.assertEqual(row["market"]["spot"], 26050.2)
         self.assertEqual(row["market"]["pcr"], 1.22)

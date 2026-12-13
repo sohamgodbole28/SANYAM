@@ -90,10 +90,16 @@ def log_decision(
     _append("decisions", {
         "ts": _now(),
         "origin": origin,
+        "signal_id": signal.get("id"),
         "action": signal.get("action"),
         "confidence": signal.get("confidence"),
         "setup": setup.get("name"),
         "setup_id": setup.get("setup_id"),
+        "setup_logic": setup.get("logic"),
+        "setup_timeframe": setup.get("timeframe"),
+        "setup_pattern": setup.get("pattern"),
+        "setup_parts": setup.get("parts"),
+        "trigger_level": setup.get("trigger_level"),
         "contract": contract.get("contract_label") or (
             f"{contract.get('strike')} {contract.get('option_type')}" if contract else None
         ),
@@ -102,13 +108,28 @@ def log_decision(
         "target": (contract.get("target") or {}).get("premium"),
         "qty": contract.get("quantity"),
         "lots": contract.get("lots"),
-        "confluence": {"tier": ctx.get("tier"), "passed": ctx.get("passed"), "total": ctx.get("total")},
+        "confluence": {
+            "score": ctx.get("score"), "tier": ctx.get("tier"),
+            "passed": ctx.get("passed"), "total": ctx.get("total"),
+            "failed": (ctx.get("failed") or [])[:8],
+        },
+        "confidence_breakdown": signal.get("confidence_breakdown"),
+        "context_checks": ((setup.get("context") or {}).get("checks") or [])[:16],
+        "rationale": (signal.get("rationale") or [])[:6],
+        "invalidation": signal.get("invalidation"),
+        "entry_window": signal.get("entry_window"),
+        "entry_zone": signal.get("entry_zone"),
         "no_trade_reasons": (signal.get("no_trade_reasons") or [])[:5],
         "warnings": (signal.get("warnings") or [])[:5],
         "ai": {"verdict": ai.get("verdict"), "adjustment": ai.get("confidence_adjustment"), "key_risk": ai.get("key_risk")},
         "duplicate_of": signal.get("duplicate_of"),
         "skip_reason": skip_reason,
         "execution": execution,
+        "scan_meta": {
+            k: (signal.get("scan_meta") or {}).get(k)
+            for k in ("scan_id", "source", "source_label", "simulated", "feed_health", "generated_at")
+            if (signal.get("scan_meta") or {}).get(k) is not None
+        },
         "market": {
             k: (signal.get("market") or {}).get(k)
             for k in ("spot", "futures", "vix", "vix_regime", "session", "expiry",
@@ -130,11 +151,12 @@ def log_order(
     position_id: int | None = None,
     pnl: float | None = None,
     origin: str = "manual",
+    signal_id: int | None = None,
 ) -> None:
     _append("orders", {
         "ts": _now(), "origin": origin, "side": side, "contract": contract,
         "qty": qty, "price": price, "charges": charges, "reason": reason,
-        "position_id": position_id, "pnl": pnl,
+        "position_id": position_id, "pnl": pnl, "signal_id": signal_id,
     })
 
 
@@ -195,7 +217,7 @@ def _force_close_open(broker, reason: str = "SESSION_ROLL") -> None:
         if res.get("ok"):
             log_order("SELL", f"{p.get('strike')} {p.get('option_type')}", int(p.get("qty") or 0),
                       res.get("fill_price"), (res.get("charges") or {}).get("total"), reason,
-                      int(p["id"]), res.get("realized_pnl"), "session")
+                      int(p["id"]), res.get("realized_pnl"), "session", p.get("signal_id"))
 
 
 def _finalize_row(

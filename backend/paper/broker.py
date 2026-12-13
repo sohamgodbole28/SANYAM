@@ -414,7 +414,8 @@ class PaperBroker:
                                      limit_price=limit_price, status="FILLED", fill_price=fill, fill_ts=now,
                                      charges=charges["total"], position_id=pos_id, tag=tag, reason=reason,
                                      meta={**(meta or {}), "charges_breakdown": charges, "strike": strike,
-                                           "option_type": option_type, "expiry": expiry})
+                                           "option_type": option_type, "expiry": expiry,
+                                           "signal_id": signal_id})
             return {"ok": True, "status": "FILLED", "order_id": oid, "position_id": pos_id,
                     "fill_price": fill, "qty": qty, "charges": charges, "slippage": round(fill - ask, 2)}
 
@@ -470,7 +471,8 @@ class PaperBroker:
         oid = self._record_order(ts=now, symbol=symbol, side=side, qty=qty, order_type=order_type.upper(),
                                  limit_price=limit_price, status="FILLED", fill_price=fill, fill_ts=now,
                                  charges=charges["total"], position_id=int(pos["id"]), tag=tag, reason=reason,
-                                 meta={**(meta or {}), "charges_breakdown": charges})
+                                 meta={**(meta or {}), "charges_breakdown": charges,
+                                       "signal_id": pos.get("signal_id")})
         return {"ok": True, "status": "FILLED", "order_id": oid, "position_id": int(pos["id"]),
                 "fill_price": fill, "qty": qty, "charges": charges, "realized_pnl": round(realized, 2),
                 "slippage": round(bid - fill, 2)}

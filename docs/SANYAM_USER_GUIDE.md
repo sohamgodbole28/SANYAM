@@ -571,9 +571,18 @@ Open **Paper → Sessions** to review a day:
 
 - pick the day at the top;
 - switch between **Decisions**, **Orders**, **Market feed** and **Events**;
-- click any decision row to inspect the complete JSON record;
+- click any decision row for a structured record — action, setup, contract,
+  entry/stop/target, confluence, rationale, AI, market context and the raw log;
+- press **Open full signal trace** for the same replay-style trace used in the
+  Replay studio: setup logic, rationale, invalidation, confidence anatomy,
+  confluence, sizing, AI audit and market context;
 - **Pause** stops the 8-second auto-refresh, **Reload** fetches now;
 - **Export** downloads that day's log as JSONL.
+
+Every open position, closed trade and paper order also has a **Why** button. It
+opens the decision that produced the trade, with the actual fill, stop, target,
+exit reason and net P&L attached. This is how you audit an autonomous entry
+after the fact: the trade → signal → setup → every score part.
 
 Logs are local and excluded from git. They are not deleted by a paper-account
 reset; only the broker’s positions/orders are reset.

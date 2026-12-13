@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  Database, FlaskConical, RefreshCw, RotateCcw, ScrollText, ShieldCheck, Wallet,
+  Database, FlaskConical, Info, RefreshCw, RotateCcw, ScrollText, ShieldCheck, Wallet,
 } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
@@ -12,6 +12,7 @@ import ValidationPanel from "./ValidationPanel";
 import PaperSessionCard from "./PaperSessionCard";
 import PaperModeToggle from "./PaperModeToggle";
 import PaperSessionLogs from "./PaperSessionLogs";
+import SignalTraceModal, { TraceExecution } from "./SignalTraceModal";
 import { Chip, SectionTitle, Spinner, Tip } from "./ui/Bits";
 
 const PROFILES: Record<string, { label: string; patch: any }> = {
@@ -31,6 +32,12 @@ export default function PaperWorkspace() {
   const [tab, setTab] = useState<"account" | "logs" | "practice" | "validation" | "data">("account");
   const [profile, setProfile] = useState("max_profit");
   const [sessions, setSessions] = useState(7);
+  const [trace, setTrace] = useState<{ id: number; execution?: TraceExecution } | null>(null);
+
+  const openTrace = (signalId: any, execution?: TraceExecution) => {
+    if (signalId == null) return;
+    setTrace({ id: Number(signalId), execution });
+  };
 
   useEffect(() => {
     if (!datasets.length) fetchDatasets();
@@ -139,7 +146,20 @@ export default function PaperWorkspace() {
                         <div className={clsx("text-[13px] font-bold num", pl >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
                           {pl >= 0 ? "+" : ""}{fmt.inr(pl)} {p.mtm_pct != null && <span className="text-[10.5px]">({fmt.pct(p.mtm_pct)})</span>}
                         </div>
-                        <Tip text="Close this paper position at the current bid, minus one tick of slippage." side="left"><button className="btn btn-danger !py-1 !px-2 !text-[10.5px]" onClick={() => closeTrade(p.id, "MANUAL")}>Close at bid</button></Tip>
+                        <div className="flex items-center gap-1.5">
+                          {p.signal_id != null && (
+                            <Tip text="Open the decision that produced this paper position: setup, scoring, confluence, AI and market context." side="left">
+                              <button className="btn btn-ghost !py-1 !px-2 !text-[10.5px]" onClick={() => openTrace(p.signal_id, {
+                                contract: p.contract, side: p.option_type, entry: Number(p.avg_price),
+                                stop: Number(p.sl), target: Number(p.tp), qty: Number(p.qty), lots: Number(p.lots),
+                                opened_at: p.entry_ts, position_id: Number(p.id),
+                              })}>
+                                <Info size={11} /> Why
+                              </button>
+                            </Tip>
+                          )}
+                          <Tip text="Close this paper position at the current bid, minus one tick of slippage." side="left"><button className="btn btn-danger !py-1 !px-2 !text-[10.5px]" onClick={() => closeTrade(p.id, "MANUAL")}>Close at bid</button></Tip>
+                        </div>
                       </div>
                     </div>
                   );
@@ -159,7 +179,12 @@ export default function PaperWorkspace() {
                       <Chip tone={o.side === "BUY" ? "up" : "down"}>{o.side}</Chip>
                       <span className="num text-[var(--color-muted)]">{o.qty} @ ₹{fmt.num(o.fill_price, 2)}</span>
                     </div>
-                    <span className="num text-[var(--color-dim)]">₹{fmt.num(o.charges, 2)}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="num text-[var(--color-dim)]">₹{fmt.num(o.charges, 2)}</span>
+                      {((o as any).signal_id ?? (o as any).meta?.signal_id) != null && (
+                        <button className="btn btn-ghost !px-1.5 !py-0.5 !text-[9px]" onClick={() => openTrace((o as any).signal_id ?? (o as any).meta?.signal_id)}>Why</button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -177,7 +202,20 @@ export default function PaperWorkspace() {
                         {Number(t.realized_pnl || 0) >= 0 ? "+" : ""}{fmt.inr(t.realized_pnl)}
                       </span>
                     </div>
-                    <div className="text-[10.5px] text-[var(--color-dim)] num">{t.entry_ts?.slice(11, 16)} → {t.exit_ts?.slice(11, 16)} · {t.exit_reason || "CLOSE"}</div>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="text-[10.5px] text-[var(--color-dim)] num">{t.entry_ts?.slice(11, 16)} → {t.exit_ts?.slice(11, 16)} · {t.exit_reason || "CLOSE"}</div>
+                      {t.signal_id != null && (
+                        <button className="btn btn-ghost !px-1.5 !py-0.5 !text-[9px]" onClick={() => openTrace(t.signal_id, {
+                          contract: `NIFTY ${t.expiry || ""} ${t.strike || ""} ${t.option_type || ""}`.trim(),
+                          side: t.option_type, entry: Number(t.avg_price), stop: Number(t.initial_sl ?? t.sl),
+                          target: Number(t.tp), qty: Number(t.qty), lots: Number(t.lots),
+                          exit: Number(t.exit_price), pnl: Number(t.realized_pnl),
+                          reason: t.exit_reason, opened_at: t.entry_ts, closed_at: t.exit_ts, position_id: Number(t.id),
+                        })}>
+                          Why
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -187,7 +225,7 @@ export default function PaperWorkspace() {
         </div>
       )}
 
-      {tab === "logs" && <PaperSessionLogs />}
+      {tab === "logs" && <PaperSessionLogs onTrace={(id) => openTrace(id)} />}
 
       {tab === "practice" && (
         <div className="space-y-3">
@@ -261,6 +299,12 @@ export default function PaperWorkspace() {
       {tab === "validation" && <ValidationPanel />}
 
       {tab === "data" && <DataWorkspace onPractice={() => setTab("practice")} />}
+
+      <SignalTraceModal
+        signalId={trace?.id ?? null}
+        execution={trace?.execution}
+        onClose={() => setTrace(null)}
+      />
     </div>
   );
 }

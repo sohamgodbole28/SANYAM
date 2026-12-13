@@ -17,14 +17,22 @@ export default function PaperSessionCard() {
   const [feedSeconds, setFeedSeconds] = useState(300);
   const [autoAi, setAutoAi] = useState(false);
 
+  // The 6-second /api/state poll returns a fresh settings object every time.
+  // Depend on the saved primitive values, not the object identity, or the form
+  // would reset the amount being typed back to the saved wallet.
+  const savedWalletMode = settings?.paper?.wallet_mode;
+  const savedCash = Number(settings?.paper?.starting_cash || 100000);
+  const savedScanSeconds = Number(settings?.paper?.autonomous_scan_seconds || 60);
+  const savedFeedSeconds = Number(settings?.paper?.feed_log_seconds || 300);
+  const savedAutoAi = !!settings?.paper?.autonomous_use_ai;
+
   useEffect(() => {
-    const p: any = settings?.paper || {};
-    setWalletMode(p.wallet_mode === "new" ? "new" : "continue");
-    setStartingCash(Number(p.starting_cash || 100000));
-    setScanSeconds(Number(p.autonomous_scan_seconds || 60));
-    setFeedSeconds(Number(p.feed_log_seconds || 300));
-    setAutoAi(!!p.autonomous_use_ai);
-  }, [settings]);
+    setWalletMode(savedWalletMode === "new" ? "new" : "continue");
+    setStartingCash(savedCash);
+    setScanSeconds(savedScanSeconds);
+    setFeedSeconds(savedFeedSeconds);
+    setAutoAi(savedAutoAi);
+  }, [savedWalletMode, savedCash, savedScanSeconds, savedFeedSeconds, savedAutoAi]);
 
   useEffect(() => { fetchPaperSession(); }, [fetchPaperSession]);
 

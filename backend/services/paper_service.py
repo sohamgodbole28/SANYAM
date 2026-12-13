@@ -131,6 +131,7 @@ def open_signal(signal: dict[str, Any], snapshot: dict[str, Any], origin: str = 
             "BUY", contract.get("contract_label") or f"{contract.get('strike')} {contract.get('option_type')}",
             int(contract.get("quantity") or res.get("qty") or 0), res.get("fill_price"),
             (res.get("charges") or {}).get("total"), "SIGNAL_ENTRY", int(res["position_id"]), None, origin,
+            signal.get("id"),
         )
         paper_sessions.log_event("paper_entry", contract.get("contract_label") or "paper entry", origin=origin,
                                  position_id=int(res["position_id"]))
@@ -156,7 +157,7 @@ def close_position(position_id: int, snapshot: dict[str, Any], reason: str = "MA
             paper_sessions.log_order(
                 "SELL", f"{pos.get('strike')} {pos.get('option_type')}", int(pos.get("qty") or 0),
                 res.get("fill_price"), (res.get("charges") or {}).get("total"), reason,
-                int(position_id), res.get("realized_pnl"), origin,
+                int(position_id), res.get("realized_pnl"), origin, pos.get("signal_id"),
             )
         except Exception:
             pass
@@ -231,7 +232,7 @@ def mark_live(snapshot: dict[str, Any]) -> dict[str, Any]:
                 "SELL", f"{pos.get('strike')} {pos.get('option_type')}", int(pos.get("qty") or 0),
                 res.get("fill_price"), (res.get("charges") or {}).get("total"),
                 str(pos.get("exit_reason") or "AUTO_EXIT"), int(res.get("position_id") or 0),
-                res.get("realized_pnl"), "auto_exit",
+                res.get("realized_pnl"), "auto_exit", pos.get("signal_id"),
             )
         except Exception:
             pass

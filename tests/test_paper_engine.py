@@ -81,10 +81,13 @@ class AutonomousEntryTest(unittest.TestCase):
         self.assertEqual(res["position"]["status"], "OPEN")
         stored = self.broker.get_position(int(res["position_id"]))
         self.assertEqual(stored["meta"]["origin"], "autonomous")
+        order = self.broker.orders(1)[0]
+        self.assertEqual(order["meta"]["signal_id"], 11)
         orders = ps.read_logs(datetime.now(IST).date().isoformat(), "orders", 10)
         self.assertEqual(len(orders), 1)
         self.assertEqual(orders[0]["side"], "BUY")
         self.assertEqual(orders[0]["origin"], "autonomous")
+        self.assertEqual(orders[0]["signal_id"], 11)
         events = ps.read_logs(datetime.now(IST).date().isoformat(), "events", 10)
         self.assertEqual(events[0]["event"], "paper_entry")
 

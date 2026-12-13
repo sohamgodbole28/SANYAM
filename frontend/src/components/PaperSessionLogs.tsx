@@ -16,7 +16,7 @@ const KINDS: { id: Kind; label: string; hint: string }[] = [
   { id: "events", label: "Events", hint: "Session lifecycle, mode changes, wallet changes, autonomous entries and errors." },
 ];
 
-export default function PaperSessionLogs() {
+export default function PaperSessionLogs({ onTrace }: { onTrace?: (id: number) => void }) {
   const { paperSession, paperSessions, fetchPaperSession } = useStore();
   const istToday = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
@@ -70,6 +70,8 @@ export default function PaperSessionLogs() {
     || (paperSessions || []).find((s) => s.date === day)
     || null;
   const currentKind = KINDS.find((k) => k.id === kind)!;
+  const ordered = logs.slice().reverse();
+  const detail = expanded != null ? ordered[expanded] : null;
 
   function download() {
     const blob = new Blob([logs.map((l) => JSON.stringify(l)).join("\n")], { type: "application/x-ndjson" });
@@ -172,7 +174,7 @@ export default function PaperSessionLogs() {
           <table className="grid-table">
             <thead><tr><th className="!text-left">Time</th><th className="!text-left">Action</th><th className="!text-left">Setup</th><th className="!text-left">Contract</th><th>Conf</th><th className="!text-left">Confluence</th><th className="!text-left">Why / skip</th></tr></thead>
             <tbody>
-              {logs.slice().reverse().map((l, i) => (
+              {ordered.map((l, i) => (
                 <tr key={i} className="cursor-pointer" onClick={() => setExpanded(expanded === i ? null : i)}>
                   <td className="!text-left num text-[var(--color-muted)]">{String(l.ts || "").slice(11, 19)}</td>
                   <td className="!text-left">
@@ -192,9 +194,9 @@ export default function PaperSessionLogs() {
 
         {kind === "orders" && !!logs.length && (
           <table className="grid-table">
-            <thead><tr><th className="!text-left">Time</th><th className="!text-left">Side</th><th className="!text-left">Contract</th><th>Qty</th><th>Price</th><th>Charges</th><th>P&L</th><th className="!text-left">Reason</th></tr></thead>
+            <thead><tr><th className="!text-left">Time</th><th className="!text-left">Side</th><th className="!text-left">Contract</th><th>Qty</th><th>Price</th><th>Charges</th><th>P&L</th><th className="!text-left">Reason</th><th>Trace</th></tr></thead>
             <tbody>
-              {logs.slice().reverse().map((l, i) => (
+              {ordered.map((l, i) => (
                 <tr key={i}>
                   <td className="!text-left num text-[var(--color-muted)]">{String(l.ts || "").slice(11, 19)}</td>
                   <td className="!text-left"><Chip tone={l.side === "BUY" ? "up" : "down"}>{l.side}</Chip></td>
@@ -204,6 +206,17 @@ export default function PaperSessionLogs() {
                   <td className="num">{l.charges != null ? `₹${fmt.num(l.charges, 2)}` : "—"}</td>
                   <td className={clsx("num", Number(l.pnl || 0) >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>{l.pnl != null ? fmt.inr(l.pnl) : "—"}</td>
                   <td className="!text-left text-[var(--color-dim)]">{l.reason || "—"}</td>
+                  <td>
+                    {l.signal_id != null ? (
+                      <button
+                        className="btn btn-ghost !px-1.5 !py-0.5 !text-[9px]"
+                        onClick={() => onTrace?.(Number(l.signal_id))}
+                        title="Open the decision that produced this fill."
+                      >
+                        Why
+                      </button>
+                    ) : <span className="text-[var(--color-dim)]">—</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -214,7 +227,7 @@ export default function PaperSessionLogs() {
           <table className="grid-table">
             <thead><tr><th className="!text-left">Time</th><th>Spot</th><th>VIX</th><th>PCR</th><th>Max pain</th><th className="!text-left">Session</th><th className="!text-left">Source</th><th className="!text-left">Action</th></tr></thead>
             <tbody>
-              {logs.slice().reverse().map((l, i) => {
+              {ordered.map((l, i) => {
                 const m = l.market || {};
                 return (
                   <tr key={i}>
@@ -239,7 +252,7 @@ export default function PaperSessionLogs() {
           <table className="grid-table">
             <thead><tr><th className="!text-left">Time</th><th className="!text-left">Event</th><th className="!text-left">Detail</th></tr></thead>
             <tbody>
-              {logs.slice().reverse().map((l, i) => (
+              {ordered.map((l, i) => (
                 <tr key={i}>
                   <td className="!text-left num text-[var(--color-muted)]">{String(l.ts || "").slice(11, 19)}</td>
                   <td className="!text-left"><Chip tone={String(l.event || "").includes("error") ? "down" : String(l.event || "").includes("entry") ? "up" : "muted"}>{l.event || "—"}</Chip></td>
@@ -251,15 +264,101 @@ export default function PaperSessionLogs() {
         )}
       </div>
 
-      {kind === "decisions" && expanded != null && logs.slice().reverse()[expanded] && (
-        <div className="rounded-xl border border-[var(--color-line)] bg-[#0b0b0e] p-3">
-          <div className="flex items-center justify-between">
-            <SectionTitle hint="Full decision record, including the market context that produced it.">Decision detail</SectionTitle>
-            <button className="btn btn-ghost !px-2 !py-1 !text-[10px]" onClick={() => setExpanded(null)}>Close</button>
+      {kind === "decisions" && detail && (
+        <div className="rounded-xl border border-[var(--color-line)] bg-[#0b0b0e] p-3 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <SectionTitle hint="What the engine saw, why it acted, and how the trade was filled.">Decision detail</SectionTitle>
+            <div className="flex items-center gap-1.5">
+              {detail.signal_id != null && onTrace && (
+                <button className="btn btn-primary !px-2 !py-1 !text-[10px]" onClick={() => onTrace(Number(detail.signal_id))}>
+                  Open full signal trace
+                </button>
+              )}
+              <button className="btn btn-ghost !px-2 !py-1 !text-[10px]" onClick={() => setExpanded(null)}>Close</button>
+            </div>
           </div>
-          <pre className="text-[10px] leading-relaxed text-[var(--color-muted)] overflow-x-auto whitespace-pre-wrap">
-            {JSON.stringify(logs.slice().reverse()[expanded], null, 2)}
-          </pre>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <div className="rounded-lg border border-[var(--color-line)] bg-[#111114] p-2.5 space-y-1 text-[10.5px]">
+              <div className="flex items-center gap-2 flex-wrap">
+                <Chip tone={String(detail.action || "").startsWith("BUY") ? "up" : "muted"}>{detail.action || "—"}</Chip>
+                {detail.signal_id != null && <span className="num text-[var(--color-dim)]">signal #{detail.signal_id}</span>}
+                {detail.origin && <Chip tone={detail.origin === "autonomous" ? "warn" : "muted"}>{detail.origin}</Chip>}
+                {detail.confidence != null && <span className="num text-[var(--color-gold)]">confidence {detail.confidence}/100</span>}
+              </div>
+              <div className="text-[var(--color-muted)]"><b>Setup:</b> {detail.setup || "none"}{detail.setup_timeframe ? ` · ${detail.setup_timeframe}` : ""}</div>
+              {detail.setup_pattern?.name && <div className="text-[var(--color-muted)]"><b>Pattern:</b> {detail.setup_pattern.name}</div>}
+              <div className="text-[var(--color-muted)]"><b>Contract:</b> {detail.contract || "—"}</div>
+              <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 num text-[var(--color-muted)] mt-1">
+                <div>Entry: {detail.entry != null ? fmt.inr(detail.entry, 2) : "—"}</div>
+                <div>Stop: {detail.stop != null ? fmt.inr(detail.stop, 2) : "—"}</div>
+                <div>Target: {detail.target != null ? fmt.inr(detail.target, 2) : "—"}</div>
+                <div>Qty/lots: {detail.qty ?? "—"} / {detail.lots ?? "—"}</div>
+              </div>
+              <div className="text-[var(--color-dim)]">
+                Confluence: {detail.confluence?.tier || "—"} · {detail.confluence?.passed ?? "—"}/{detail.confluence?.total ?? "—"}
+                {detail.confluence?.failed?.length ? ` · failed ${detail.confluence.failed.join(", ").replaceAll("_", " ")}` : ""}
+              </div>
+              {detail.execution && (
+                <div className="rounded border border-[#2a4a36] bg-[#0f1b15] px-2 py-1 text-[10px] text-[var(--color-up)]">
+                  Filled at {detail.execution.fill_price != null ? fmt.inr(detail.execution.fill_price, 2) : "—"}
+                  {detail.execution.charges != null ? ` · charges ${fmt.inr(detail.execution.charges)}` : ""}
+                  {detail.execution.realized_pnl != null ? ` · P&L ${fmt.inr(detail.execution.realized_pnl)}` : ""}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-[var(--color-line)] bg-[#111114] p-2.5 text-[10.5px] space-y-1">
+              {!!(detail.rationale || []).length && (
+                <div>
+                  <div className="label">Why</div>
+                  {(detail.rationale || []).map((x: string, i: number) => (
+                    <div key={i} className="text-[var(--color-muted)] leading-snug">· {x}</div>
+                  ))}
+                </div>
+              )}
+              {!!(detail.no_trade_reasons || []).length && (
+                <div className="text-[var(--color-warn)]"><b>No trade:</b> {detail.no_trade_reasons.join(" · ")}</div>
+              )}
+              {detail.skip_reason && (
+                <div className="text-[var(--color-warn)]"><b>Skip:</b> {String(detail.skip_reason).replaceAll("_", " ")}</div>
+              )}
+              {!!(detail.warnings || []).length && (
+                <div className="text-[var(--color-dim)]"><b>Warnings:</b> {detail.warnings.join(" · ")}</div>
+              )}
+              {detail.ai?.verdict && (
+                <div className="text-[var(--color-muted)]">
+                  <b>AI:</b> {detail.ai.verdict}
+                  {detail.ai.adjustment != null ? ` · adjustment ${detail.ai.adjustment}` : ""}
+                  {detail.ai.key_risk ? ` · key risk: ${detail.ai.key_risk}` : ""}
+                </div>
+              )}
+              {detail.market?.spot != null && (
+                <div className="num text-[var(--color-dim)]">
+                  Spot {fmt.num(detail.market.spot, 2)} · VIX {fmt.num(detail.market.vix, 2)} · PCR {fmt.num(detail.market.pcr, 3)} · Session {detail.market.session || "—"}
+                </div>
+              )}
+              {!!(detail.context_checks || []).length && (
+                <div>
+                  <div className="label">12 checks</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-2 gap-y-0.5">
+                    {(detail.context_checks || []).map((c: any, i: number) => (
+                      <div key={i} className={clsx("text-[9.5px]", c.ok ? "text-[var(--color-muted)]" : "text-[var(--color-down)]")} title={c.detail}>
+                        {c.ok ? "✓" : "✕"} {String(c.name || "").replaceAll("_", " ")}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          <details>
+            <summary className="cursor-pointer text-[9.5px] uppercase tracking-wider text-[var(--color-dim)]">Raw log record</summary>
+            <pre className="mt-1 text-[9.5px] leading-relaxed text-[var(--color-muted)] overflow-x-auto whitespace-pre-wrap">
+              {JSON.stringify(detail, null, 2)}
+            </pre>
+          </details>
         </div>
       )}
     </div>
