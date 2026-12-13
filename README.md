@@ -7,6 +7,8 @@ A human-in-the-loop decision-support terminal for intraday Nifty 50 options. It 
 > **This application never places, modifies, or cancels orders.** There is no order endpoint in the backend. Execution is manual in your broker terminal. It is educational/research software, not investment advice.
 
 > **Full user guide:** [docs/SANYAM_USER_GUIDE.md](docs/SANYAM_USER_GUIDE.md) — screen-by-screen controls, every setting, daily workflow, troubleshooting and PDF-ready sections.
+>
+> **Configuration test log:** [docs/CONFIG_TESTS.md](docs/CONFIG_TESTS.md) — every parameter sweep, capital size, trade count, return, PF and drawdown. Raw data: [docs/config_tests.csv](docs/config_tests.csv).
 
 ## Quick start (one click)
 
