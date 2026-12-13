@@ -222,6 +222,22 @@ export default function AICallPanel() {
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">OI walls</span><span className="num">{fmt.num(snapshot?.option_chain?.walls?.support_strike, 0)} / {fmt.num(snapshot?.option_chain?.walls?.resistance_strike, 0)}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">ADX / RSI</span><span className="num">{fmt.num((snapshot?.indicators?.["5m"] as any)?.adx?.adx, 1)} / {fmt.num(snapshot?.indicators?.["5m"]?.rsi14, 1)}</span></div>
             </div>
+            {isBuy && (c as any)?.sizing && (
+              <div className="rounded-md border border-[var(--color-line)] bg-[#0e0c09] p-2.5">
+                <div className="label flex items-center gap-1.5">
+                  Why this size
+                  <Hint text="Lots are the smaller of the budget limit and the risk limit. The binding constraint is the one that decided the final size." />
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px] text-[var(--color-muted)]">
+                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Risk / lot</span><span className="num">{fmt.inr((c as any).sizing.risk_per_lot)}</span></div>
+                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Cost / lot</span><span className="num">{fmt.inr((c as any).sizing.cost_per_lot)}</span></div>
+                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Budget allows</span><span className="num">{(c as any).sizing.max_lots_by_budget} lots</span></div>
+                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Risk allows</span><span className="num">{(c as any).sizing.max_lots_by_risk} lots</span></div>
+                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Binding</span><span className="num capitalize">{(c as any).sizing.binding_constraint}</span></div>
+                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Deployed</span><span className="num">{fmt.inr((c as any).sizing.deployed_capital)}</span></div>
+                </div>
+              </div>
+            )}
             {ctx?.checks && (
               <div>
                 <div className="flex items-center gap-1.5 mb-1">
