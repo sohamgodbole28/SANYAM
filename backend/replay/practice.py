@@ -9,7 +9,7 @@ Execution model:
   * order is sent at t+1 minute, filled at that minute's ask + 1 tick
   * stop/target are evaluated intrabar; SL is checked before TP (conservative)
   * MIS square-off at 15:20 IST
-  * one position at a time; daily loss lock from realized paper P&L
+  * configurable maximum open positions; daily loss lock from realized paper P&L
 """
 
 from __future__ import annotations
@@ -58,6 +58,7 @@ def _daily_guard(
     daily_max_loss: float,
     max_trades: int,
     max_losses: int,
+    entries_today: int = 0,
 ) -> tuple[bool, str | None]:
     """Intraday behavioural lock shared by replay and live.
 
@@ -67,7 +68,7 @@ def _daily_guard(
     """
     if daily_realized <= -abs(daily_max_loss):
         return True, "daily_loss"
-    if max_trades and len(day_trades) >= max_trades:
+    if max_trades and max(len(day_trades), entries_today) >= max_trades:
         return True, "max_trades"
     streak = 0
     for t in reversed(day_trades):
@@ -369,8 +370,7 @@ def run_practice(
         day_taken = 0
         day_skip = Counter()
         day_trade_ids: list[int] = []
-        last_entry_ts: datetime | None = None
-        last_entry_key: str | None = None
+        last_entry_by_key: dict[str, datetime] = {}
         daily_realized = broker.realized_today(d.isoformat())
         square_index = min(n - 1, 365)  # 15:20 IST
         cadence = max(1, min(int(cons.get("decision_minutes") or 5), 15))
@@ -459,6 +459,7 @@ def run_practice(
                 float(cons.get("daily_max_loss") or 8000),
                 int(cons.get("max_trades_per_day") or 0),
                 int(cons.get("max_consecutive_losses") or 0),
+                entries_today=day_taken,
             )
             sig = generate_signal(
                 snap, cons, daily_locked=daily_locked,
@@ -470,8 +471,7 @@ def run_practice(
                 (time.monotonic() - ai_started) < ai_budget_seconds
             )
             if (use_ai and ai_settings and sig.get("action", "").startswith("BUY")
-                    and not daily_locked and not broker.positions(open_only=True)
-                    and not can_audit):
+                    and not daily_locked and not can_audit):
                 ai_budget_exhausted = True
                 ai_info = {
                     "enabled": ai_ready,
@@ -490,7 +490,7 @@ def run_practice(
                     "skipped_budget": True,
                 }
             elif (use_ai and ai_settings and sig.get("action", "").startswith("BUY")
-                    and not daily_locked and not broker.positions(open_only=True)):
+                    and not daily_locked):
                 ai_calls += 1
                 try:
                     from backend.ai.pipeline import run_pipeline
@@ -566,11 +566,23 @@ def run_practice(
             }
             if sig.get("action", "").startswith("BUY") and sig.get("contract"):
                 contract = sig["contract"]
+                open_positions = broker.positions(open_only=True)
+                max_open = max(1, int(cons.get("max_open_positions") or 1))
+                same_contract_open = any(
+                    abs(float(p.get("strike") or 0) - float(contract.get("strike") or 0)) < 1e-6
+                    and str(p.get("option_type") or "").upper() == str(contract.get("option_type") or "").upper()
+                    and str(p.get("expiry") or "") == str(contract.get("expiry") or "")
+                    for p in open_positions
+                )
+                cooldown_key = f"{decision['setup_id']}:{contract.get('strike')}"
+                last_entry = last_entry_by_key.get(cooldown_key)
                 if daily_locked:
                     decision["skip_reason"] = guard_reason or "daily_loss_lock"
-                elif broker.positions(open_only=True):
-                    decision["skip_reason"] = "position_already_open"
-                elif last_entry_ts and last_entry_key and (bar_dt - last_entry_ts).total_seconds() < 1200 and last_entry_key == f"{decision['setup_id']}:{contract.get('strike')}":
+                elif len(open_positions) >= max_open:
+                    decision["skip_reason"] = "max_open_positions"
+                elif same_contract_open:
+                    decision["skip_reason"] = "same_contract_open"
+                elif last_entry and (bar_dt - last_entry).total_seconds() < 1200:
                     decision["skip_reason"] = "same_setup_cooldown"
                 else:
                     confirm = str(cons.get("entry_confirmation") or "none")
@@ -645,8 +657,7 @@ def run_practice(
                                             },
                                             "entry_index": fill_i,
                                         }
-                                        last_entry_ts = bar_dt
-                                        last_entry_key = f"{decision['setup_id']}:{contract.get('strike')}"
+                                        last_entry_by_key[cooldown_key] = bar_dt
                                     else:
                                         decision["skip_reason"] = "broker_reject"
                                         decision["broker_error"] = res.get("error")
@@ -754,7 +765,7 @@ def run_practice(
             "tick": 0.05,
             "sl_tp": "intrabar, SL checked before TP, gap-aware",
             "square_off": "15:20 IST",
-            "positions": "one at a time",
+            "positions": f"max {cons.get('max_open_positions') or 1} open",
             "charges": "full Indian F&O schedule per leg",
             "no_lookahead": "candles/OI/news sliced to decision time; prior-session pivots; prior-close VIX",
         },

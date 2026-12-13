@@ -72,7 +72,7 @@ day does **not** let the engine see the future.
 From an imported dataset:
 - **chart** → loads the session into the candlestick chart with signal markers
 - **practice** → runs the full paper-practice engine on that day (next-minute
-  fills, charges, SL/TP, one position, daily lock)
+  fills, charges, SL/TP, configurable max open positions, daily lock)
 - **Practice all N sessions** → batch run with aggregate metrics and attribution
 
 The result is labelled `Imported dataset` and shows the dataset name, quality,

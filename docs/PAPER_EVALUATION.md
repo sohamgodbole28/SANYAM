@@ -51,7 +51,7 @@ For every decision minute, the snapshot contains only information knowable then:
 - Fill on the **next 1-minute quote** at ask/bid + 1 tick
 - Position sizing from the signal card (Nifty 65 lot)
 - SL checked before TP; gaps fill through the stop
-- No pyramiding; one position at a time; 20-minute same-setup cooldown
+- No pyramiding; configurable max open positions; 20-minute same-setup cooldown
 - MIS square-off at 15:20 IST
 - Full charges on both legs
 - Daily loss lock from realised paper P&L
@@ -156,7 +156,7 @@ The UI exposes the latest entry's information under **Execution & data provenanc
 ### What the decisions did well
 - **Retest entries** are the most consistent edge: 85.7% in simulation, 50% in the small real sample, with +₹16.4k simulated.
 - **Exit discipline** is good: winners captured 0.89–0.93 of their maximum favourable excursion. Targets are not being cut early.
-- **Risk filtering works**: one position at a time, daily loss lock, spread/charge gates, price-ran-away checks. In the real 5 sessions, 1 signal was rejected because price left the entry zone, 12 were skipped because a position was already open and 1 hit the same-setup cooldown.
+- **Risk filtering works**: configurable max open positions, daily loss lock, spread/charge gates, price-ran-away checks. In the real 5 sessions, 1 signal was rejected because price left the entry zone, 12 were skipped because a position was already open and 1 hit the same-setup cooldown.
 - **No-trade discipline**: 8 of 20 simulated sessions and 1 of 5 real sessions produced no trade.
 
 ### What needs attention

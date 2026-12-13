@@ -34,7 +34,7 @@ PY
 **Fixes implemented**
 1. ADX + EMA trend-confirmation gate. No fresh breakout while ADX is still warming up; ADX ≥ 20/22 with alignment is required afterwards.
 2. Added **Breakout Pullback / Retest** entries: after P/R1 is reclaimed, the first orderly retest with a matching candle enters instead of the breakout candle.
-3. Added **closing-hour protection**: no fresh entry inside the last 30 minutes.
+3. Added **closing-hour protection**: later relaxed to no fresh entry inside the last 10 minutes.
 4. Breakout continuation family now needs **80/100** (versus 60–62 for retests/rejections).
 
 **After**

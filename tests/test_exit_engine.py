@@ -102,6 +102,32 @@ class ExitEngineTest(unittest.TestCase):
         )
         self.assertEqual(b.get_position(pid)["status"], "OPEN")
 
+
+    def test_multiple_positions_are_monitored_independently(self):
+        b = PaperBroker(":memory:", book="multi", starting_cash=100000, slippage_ticks=1)
+        self.brokers.append(b)
+        ce = b.place_order(
+            side="BUY", qty=65, quote=QUOTE, now=ENTRY_TS,
+            strike=26000, option_type="CE", sl=90.0, tp=140.0,
+        )
+        pe = b.place_order(
+            side="BUY", qty=65, quote=QUOTE, now=ENTRY_TS,
+            strike=26000, option_type="PE", sl=90.0, tp=140.0,
+        )
+        self.assertTrue(ce["ok"] and pe["ok"])
+        ce_id, pe_id = int(ce["position_id"]), int(pe["position_id"])
+
+        # CE stops out; PE is still healthy and must stay open.
+        b.mark_to_market(
+            {ce_id: q(85.0), pe_id: q(105.0)},
+            now=NEXT_TS,
+            square_off_minutes=0,
+        )
+        self.assertEqual(b.get_position(ce_id)["status"], "CLOSED")
+        self.assertEqual(b.get_position(ce_id)["exit_reason"], "SL")
+        self.assertEqual(b.get_position(pe_id)["status"], "OPEN")
+        self.assertEqual(b.positions(open_only=True)[0]["id"], pe_id)
+
     def test_put_exits_on_bullish_flip(self):
         b, pid = self._position("PE")
         b.mark_to_market({pid: q(108.0)}, now=NEXT_TS,

@@ -68,8 +68,26 @@ def open_signal(signal: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, A
     if not health.get("ok") and not (snapshot.get("meta") or {}).get("simulated"):
         return {"ok": False, "error": health.get("reason") or "Feed is stale; paper entry blocked."}
     broker = live_broker()
-    if broker.positions(open_only=True):
-        return {"ok": False, "error": "A paper position is already open. Close it before opening another (one-position discipline)."}
+    try:
+        from backend.store import get_settings
+        risk = get_settings(redact=False).get("risk") or {}
+    except Exception:
+        risk = {}
+    max_open = max(1, int(risk.get("max_open_positions") or 1))
+    open_positions = broker.positions(open_only=True)
+    if len(open_positions) >= max_open:
+        return {
+            "ok": False,
+            "error": f"Maximum open paper positions reached ({max_open}). Close a position or raise Max open positions in Settings.",
+        }
+    same_contract_open = any(
+        abs(float(p.get("strike") or 0) - float(contract.get("strike") or 0)) < 1e-6
+        and str(p.get("option_type") or "").upper() == str(contract.get("option_type") or "").upper()
+        and str(p.get("expiry") or "") == str(contract.get("expiry") or "")
+        for p in open_positions
+    )
+    if same_contract_open:
+        return {"ok": False, "error": "That exact contract is already open in the paper book."}
     q = quote_from_snapshot(snapshot, float(contract["strike"]), contract["option_type"])
     if not q:
         return {"ok": False, "error": "No two-sided quote for this contract in the current chain."}

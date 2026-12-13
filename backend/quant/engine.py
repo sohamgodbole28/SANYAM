@@ -145,6 +145,7 @@ DEFAULT_CONSTRAINTS = {
     # Behavioural tail guards: stop trading when the day is no longer the model.
     "max_trades_per_day": 6,
     "max_consecutive_losses": 3,
+    "max_open_positions": 3,
 }
 
 
@@ -472,12 +473,12 @@ def evaluate_timeframe(
                 score -= 8
                 warnings.append("Extended entry relative to the trigger: reduce size / wait for pullback.")
 
-        # --- Closing-hour protection (no fresh entries with no time to work) ---
-        if minutes_left is not None and minutes_left <= 32:
+        # --- Closing-hour protection (no fresh entries in the last 10 min) ---
+        if minutes_left is not None and minutes_left <= 10:
             blocked.append(
-                f"Only {minutes_left} min to close: no fresh intraday entry inside the last 30 minutes."
+                f"Only {minutes_left} min to close: no fresh intraday entry inside the last 10 minutes."
             )
-        elif minutes_left is not None and minutes_left <= 45:
+        elif minutes_left is not None and minutes_left <= 20:
             score -= 4
             warnings.append(f"{minutes_left} min to close — reduce target/holding time.")
 

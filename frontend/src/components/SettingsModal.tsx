@@ -299,6 +299,7 @@ export default function SettingsModal() {
                     ["proximity_points", "Level band", "pts", 5, "How close spot must be to a pivot to count as 'at the level'."],
                     ["max_trades_per_day", "Max trades / day", "", 1, "Behavioural tail guard: stop new entries after this many closed trades today."],
                     ["max_consecutive_losses", "Max loss streak", "", 1, "Behavioural tail guard: pause new entries after this many losses in a row."],
+                    ["max_open_positions", "Max open positions", "", 1, "Maximum simultaneous paper positions. Each new entry is evaluated independently by the same engine and monitored independently."],
                   ].map(([key, label, suffix, step, desc]: any) => (
                     <label key={key} className="block">
                       <span className="label flex items-center gap-1">

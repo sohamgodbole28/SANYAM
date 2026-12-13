@@ -40,6 +40,15 @@ class DailyGuardTest(unittest.TestCase):
         self.assertTrue(locked)
         self.assertEqual(reason, "max_trades")
 
+    def test_max_trades_counts_open_entries(self):
+        # Three positions are open, but none has closed yet.
+        locked, reason = _daily_guard(
+            [], daily_realized=0.0, daily_max_loss=8000,
+            max_trades=3, max_losses=3, entries_today=3,
+        )
+        self.assertTrue(locked)
+        self.assertEqual(reason, "max_trades")
+
     def test_loss_streak_after_win_resets(self):
         trades = [{"net_pnl": -100.0}, {"net_pnl": 50.0}, {"net_pnl": -100.0}]
         locked, reason = _daily_guard(
@@ -66,6 +75,7 @@ class DailyGuardTest(unittest.TestCase):
     def test_defaults_are_tail_guards(self):
         self.assertEqual(DEFAULT_CONSTRAINTS["max_trades_per_day"], 6)
         self.assertEqual(DEFAULT_CONSTRAINTS["max_consecutive_losses"], 3)
+        self.assertEqual(DEFAULT_CONSTRAINTS["max_open_positions"], 3)
 
 
 class LockedSignalTest(unittest.TestCase):

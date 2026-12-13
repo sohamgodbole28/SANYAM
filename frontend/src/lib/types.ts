@@ -543,6 +543,7 @@ export interface RiskSettings {
   exit_monitor_seconds?: number;
   max_trades_per_day?: number;
   max_consecutive_losses?: number;
+  max_open_positions?: number;
   breakeven_trigger_pct?: number;
   breakeven_lock_pct?: number;
   trail_pct?: number;

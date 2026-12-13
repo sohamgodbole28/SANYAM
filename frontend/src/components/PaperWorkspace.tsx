@@ -22,8 +22,9 @@ export default function PaperWorkspace() {
   const {
     paperAccount, paperPositions, paperOrders, paperHistory, closeTrade, resetPaper,
     practice, loadingPractice, datasets, fetchDatasets, runDatasetPractice, runPractice,
-    fetchPractice, daily,
+    fetchPractice, daily, settings,
   } = useStore();
+  const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
   const [tab, setTab] = useState<"account" | "practice" | "validation" | "data">("account");
   const [profile, setProfile] = useState("max_profit");
   const [sessions, setSessions] = useState(7);
@@ -102,8 +103,8 @@ export default function PaperWorkspace() {
 
             <div className="rounded-xl border border-[var(--color-line)] bg-[#111114] p-3">
               <div className="flex items-center justify-between">
-                <SectionTitle hint="The paper position currently open. Sanyam allows one at a time.">Open positions</SectionTitle>
-                <span className="text-[10.5px] text-[var(--color-dim)]">{paperPositions.length} / 1</span>
+                <SectionTitle hint={`The paper positions currently open. Maximum configured: ${maxOpen}. Each position is monitored independently.`}>Open positions</SectionTitle>
+                <span className="text-[10.5px] text-[var(--color-dim)]">{paperPositions.length} / {maxOpen}</span>
               </div>
               {paperPositions.length === 0 && (
                 <div className="rounded-lg border border-dashed border-[var(--color-line2)] p-5 text-center">

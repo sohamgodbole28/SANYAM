@@ -465,7 +465,7 @@ The most recent calls in the session.
 | **Check again** | Runs a fresh scan when the current decision is WAIT. |
 | **Paper only** | Reminder that no real order is sent. |
 | **Day** | Realised and unrealised paper P&L for today. |
-| **Open** | Open paper positions. The system allows one at a time. |
+| **Open** | Open paper positions out of the configured maximum. |
 | **Eq** | Paper account equity including open mark-to-market. |
 
 ---
@@ -498,14 +498,14 @@ Open **Paper** in the header.
 
 #### Open positions
 
-Shows the open position, if any:
+Shows each open position:
 
 - contract,
 - entry, LTP, stop and target,
 - mark-to-market P&L,
-- **Close at bid** — closes the position at the current bid minus one tick.
+- **Close at bid** — closes that position at the current bid minus one tick.
 
-The system allows **one open position at a time**.
+The number of simultaneous positions is controlled by **Max open positions** in Settings → Strategy & Risk. Each position is sized and monitored independently.
 
 #### Recent paper orders
 
@@ -772,6 +772,7 @@ Analysis remains multi-timeframe (1m/3m/5m/15m). The decision cadence controls w
 | **Level band** | 20 points | How close spot must be to a pivot | Larger band = more setups |
 | **Max trades / day** | 6 | Behavioural tail guard | Default does not bind on the current sample |
 | **Max loss streak** | 3 | Pause new entries after consecutive losses | Tail guard against a revenge spiral |
+| **Max open positions** | 3 | Maximum simultaneous paper positions | Each new entry is evaluated independently; each position is monitored independently |
 
 ### 14.4 Reward / risk target
 
@@ -977,6 +978,7 @@ The simulator is never presented as live data.
 | Level band | 20 points |
 | Max trades / day | 6 |
 | Max loss streak | 3 |
+| Max open positions | 3 |
 | Reward / risk | Off |
 | Profit lock | Off |
 | Momentum exit | Off |
@@ -988,17 +990,14 @@ The simulator is never presented as live data.
 
 ### 18.2 Reference result
 
-Five real Upstox sessions, ₹1,00,000, 5m, max-profit profile:
+Five real Upstox sessions, ₹1,00,000, 5m, max-profit profile, no profit lock, 0 reward/risk override:
 
-| Metric | Result |
-|---|---:|
-| Trades | 8 |
-| Net P&L | +₹16,329.33 |
-| Win rate | 62.5% |
-| Profit factor | 5.36 |
-| Max drawdown | 2.65% |
+| Configuration | Trades | Net P&L | Win rate | PF | Max DD |
+|---|---:|---:|---:|---:|---:|
+| **Max open positions = 1** | 9 | +₹16,629.72 | 66.7% | 5.44 | 2.65% |
+| **Max open positions = 3** | 10 | +₹26,751.82 | 70.0% | 11.15 | 3.69% |
 
-> This is a small sample, not a promise. The walk-forward status is intentionally conservative: more sessions are needed before treating these defaults as durable.
+> This is a small sample, not a promise. The walk-forward status is intentionally conservative: more sessions are needed before treating these defaults as durable. More simultaneous positions also increase aggregate open risk.
 
 ---
 
@@ -1232,7 +1231,7 @@ Backtests use the **same production engine and paper broker**.
 - full Indian charges,
 - intrabar SL before TP,
 - 15:20 square-off,
-- one position at a time,
+- configurable maximum open positions,
 - causal option surface for older sessions.
 
 > Older sessions use a reconstructed option surface because free historical Nifty option-chain data is unavailable. The result is labelled accordingly. Do not treat reconstructed OI as real historical OI.
@@ -1447,7 +1446,7 @@ git pull
 Yes. The layout is responsive and the chart/call panels can be viewed side by side on a wide screen.
 
 **Can I use multiple positions?**  
-No. The paper broker enforces one position at a time.
+No. The paper broker enforces a configurable maximum number of open positions. Set **Max open positions** in Settings → Strategy & Risk.
 
 **Does the AI decide trades?**  
 No. It can confirm, downgrade or veto; the deterministic engine owns the numbers and the risk gates.

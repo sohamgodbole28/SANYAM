@@ -43,6 +43,8 @@ export default function AICallPanel() {
   const [tab, setTab] = useState<CallTab>("why");
   const sig = latestSignal || signals[0] || null;
   const isBuy = !!sig?.action?.startsWith("BUY") && !!sig.contract;
+  const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
+  const atCapacity = (paperAccount?.open_positions ?? 0) >= maxOpen;
   const label = actionLabel(sig);
   const c = sig?.contract;
   const ctx = sig?.context;
@@ -312,8 +314,8 @@ export default function AICallPanel() {
       <div className="shrink-0 border-t border-[var(--color-line)] p-3 space-y-2 bg-[#111114]">
         {isBuy ? (
           <div className="grid grid-cols-2 gap-2">
-            <Tip className="w-full" text="Open a simulated paper position at the current ask plus slippage. No real order is sent." side="top">
-              <button className="btn btn-primary w-full !text-[12px]" onClick={trade} disabled={!sig?.id || !!daily?.locked}>
+            <Tip className="w-full" text={atCapacity ? `Maximum open positions reached (${maxOpen}). Close one or raise Max open positions in Settings.` : "Open a simulated paper position at the current ask plus slippage. No real order is sent."} side="top">
+              <button className="btn btn-primary w-full !text-[12px]" onClick={trade} disabled={!sig?.id || !!daily?.locked || atCapacity}>
                 <Wallet size={12} /> Paper Trade
               </button>
             </Tip>
@@ -333,7 +335,7 @@ export default function AICallPanel() {
         <div className="grid grid-cols-4 gap-1 text-[10.5px] text-[var(--color-dim)]">
           <Tip text="This terminal is paper-only. No broker order endpoint exists."><span>Paper only</span></Tip>
           <Tip text="Realized and unrealized P&L for today."><span className="num text-center">Day {fmt.inr(daily?.pnl_today)}</span></Tip>
-          <Tip text="Open paper positions. The system allows one at a time."><span className="num text-center">Open {paperAccount?.open_positions ?? 0}</span></Tip>
+          <Tip text={`Open paper positions. Configured maximum: ${maxOpen}.`}><span className="num text-center">Open {paperAccount?.open_positions ?? 0}/{maxOpen}</span></Tip>
           <Tip text="Paper account equity including open mark-to-market."><span className="num text-right">Eq {fmt.inr(paperAccount?.equity)}</span></Tip>
         </div>
       </div>

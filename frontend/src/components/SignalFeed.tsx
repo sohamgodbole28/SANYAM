@@ -349,7 +349,7 @@ export default function SignalFeed({ mobile = false }: { mobile?: boolean }) {
                 <MiniStat label="Open" value={String(paperAccount?.open_positions ?? 0)} />
               </div>
               <div className="flex items-center justify-between mt-2 text-[10.5px] text-[var(--color-dim)]">
-                <span>Entry at ask + 1 tick · exit at bid · full F&amp;O charges · one position max</span>
+                <span>Entry at ask + 1 tick · exit at bid · full F&amp;O charges · configurable max open positions</span>
                 <button className="text-[var(--color-info)] hover:underline" onClick={() => resetPaper(paperAccount?.starting_cash || 100000)}>reset</button>
               </div>
             </div>

@@ -53,6 +53,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "exit_monitor_seconds": 10,
         "max_trades_per_day": 6,
         "max_consecutive_losses": 3,
+        "max_open_positions": 3,
         "mode": "paper",
     },
     "ai": {
@@ -438,6 +439,18 @@ def paper_pnl_today() -> float:
     return round(float(row["pnl"] or 0), 2)
 
 
+def _today_entries(today: str) -> list[dict[str, Any]]:
+    """Every live-paper position opened today, including still-open positions."""
+    try:
+        from backend.paper.broker import live_broker
+        rows = live_broker().positions(open_only=False)
+    except Exception:
+        return []
+    rows = [r for r in rows if str(r.get("entry_ts") or "").startswith(today)]
+    rows.sort(key=lambda r: str(r.get("entry_ts") or ""))
+    return rows
+
+
 def _today_closed_trades(today: str) -> list[dict[str, Any]]:
     """Closed live-paper trades for today, oldest first."""
     try:
@@ -473,6 +486,7 @@ def daily_lock_state(daily_max_loss: float) -> dict[str, Any]:
     pnl = paper_pnl_today()
     today = date.today().isoformat()
     trades = _today_closed_trades(today)
+    entries = _today_entries(today)
     max_trades = int(risk.get("max_trades_per_day") or 0)
     max_losses = int(risk.get("max_consecutive_losses") or 0)
     streak = _loss_streak(trades)
@@ -480,7 +494,7 @@ def daily_lock_state(daily_max_loss: float) -> dict[str, Any]:
     auto_reason = None
     if pnl <= -abs(daily_max_loss):
         auto_reason = "daily_loss"
-    elif max_trades and len(trades) >= max_trades:
+    elif max_trades and len(entries) >= max_trades:
         auto_reason = "max_trades"
     elif max_losses and streak >= max_losses:
         auto_reason = "loss_streak"
@@ -489,7 +503,7 @@ def daily_lock_state(daily_max_loss: float) -> dict[str, Any]:
     reason = "manual" if manual else (auto_reason if locked else None)
     labels = {
         "daily_loss": f"Daily loss cap reached (₹{abs(float(pnl)):,.2f} down).",
-        "max_trades": f"Daily trade limit reached ({len(trades)}/{max_trades}).",
+        "max_trades": f"Daily trade limit reached ({len(entries)}/{max_trades}).",
         "loss_streak": f"Consecutive-loss guard tripped ({streak} losses in a row).",
         "manual": "You stopped trading for today.",
     }
@@ -503,7 +517,8 @@ def daily_lock_state(daily_max_loss: float) -> dict[str, Any]:
         "manual_lock_date": daily.get("manual_lock_date"),
         "manual_locked": manual,
         "daily_max_loss": daily_max_loss,
-        "trades_today": len(trades),
+        "trades_today": len(entries),
+        "closed_today": len(trades),
         "max_trades_per_day": max_trades,
         "consecutive_losses": streak,
         "max_consecutive_losses": max_losses,

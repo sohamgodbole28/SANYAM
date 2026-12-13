@@ -295,7 +295,7 @@ Verified behaviours (with a local OpenAI-compatible mock):
 - optional break-even/trailing/time stop (off by default)
 - live exit monitor every 5–60 seconds (default 10s); replay evaluates once per completed 1m bar
 - behavioural tail guards: max **6 trades/day**, stop after **3 consecutive losses**, and a manual **Stop for today** kill switch
-- MFE/MAE tracking, one-position discipline, daily loss lock
+- MFE/MAE tracking, configurable max open positions, daily loss lock
 - full Indian charge schedule on both legs
 
 The behavioural guards are deliberately loose. On the five real Upstox sessions
@@ -333,6 +333,10 @@ Real-Upstox 5-session comparison (₹1,00,000, 5m, 8 baseline trades):
 | 1m momentum exit (+5% buffer) | 8 | ₹4,042 | 62.5% | 2.08 | 3.27% |
 | 5m momentum exit (+8% buffer) | 8 | ₹10,916 | 62.5% | 3.91 | 3.29% |
 | 3m momentum exit (+8% buffer) | 8 | ₹14,220 | 62.5% | 4.79 | 2.71% |
+
+> These exit-policy numbers were measured before the 10-minute close window and
+> configurable multi-position changes. Current defaults may produce a different
+> trade count.
 
 The sample is small, so the result is reported rather than hidden: early exits
 lowered expectancy because the winners pulled back before continuing. The
@@ -461,7 +465,7 @@ Every candidate is scored on level, pattern, trend, momentum, OI, flow and regim
 - **Trend confirmation:** ADX ≥ 20/22 and EMA alignment; no fresh breakout while ADX is still warming up.
 - **Range/whipsaw:** P-crossing count, efficiency ratio, ADX and volume; no P breakout in a confirmed chop.
 - **Late entry:** breakouts cannot be chased >1.8×ATR; mean-reversion cards use a target-relative limit.
-- **Closing hour:** no fresh entry inside the last 30 minutes.
+- **Closing hour:** no fresh entry inside the last 10 minutes.
 - **Opening range:** 09:15–09:30 blocked unless the score is ≥85.
 - **Midday chop:** 11:30–13:30 requires volume expansion.
 - **Event risk:** GREEN / AMBER (size ×0.5) / RED (no new trades).
