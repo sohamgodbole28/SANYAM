@@ -346,7 +346,8 @@ Paper session**:
 | **Start with new fund** | Start today with the amount you type. Trade history is kept; realized P&L for the new session starts at zero. |
 
 After the first trade the choice is saved for the next session — it cannot
-rewrite a day that has already traded. The paper account is never mixed with the
+rewrite a day that has already traded. On a weekend or holiday the same control
+saves the rule for the next trading session. The paper account is never mixed with the
 real broker account.
 
 #### Day-wise logs
@@ -638,7 +639,7 @@ There is deliberately **no real-broker order endpoint**. `/api/paper/orders` onl
 NIFTY_SIM=0 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-84 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), and wallet roll-over (continue vs new fund).
+86 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), wallet roll-over (continue vs new fund), and the session-start route (holiday save + amount validation).
 
 Manual end-to-end checks performed:
 - Backend + frontend start with zero console errors.

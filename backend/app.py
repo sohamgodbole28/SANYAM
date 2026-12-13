@@ -417,11 +417,25 @@ async def paper_session_config(payload: dict[str, Any] = Body(default={})) -> di
 @app.post("/api/paper/session/start")
 async def paper_session_start(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
     wallet_mode = str(payload.get("wallet_mode") or "continue")
-    starting_cash = float(payload.get("starting_cash") or 100000)
+    try:
+        starting_cash = max(1000.0, float(payload.get("starting_cash") or 100000))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "starting_cash must be a number")
     mode = payload.get("mode")
     try:
         session = await asyncio.to_thread(start_session, wallet_mode, starting_cash, mode)
     except ValueError as exc:
+        if "not a trading day" in str(exc):
+            # Allow weekend/pre-holiday setup: save the rule so the next
+            # trading session starts with exactly this wallet.
+            await asyncio.to_thread(set_paper_settings, {
+                "wallet_mode": wallet_mode, "starting_cash": starting_cash,
+            })
+            return {
+                "ok": True, "pending": True,
+                "session": await asyncio.to_thread(session_summary),
+                "note": "Saved for the next trading session.",
+            }
         raise HTTPException(400, str(exc))
     await asyncio.to_thread(set_paper_settings, {"wallet_mode": wallet_mode, "starting_cash": starting_cash})
     return {"ok": True, "session": session}

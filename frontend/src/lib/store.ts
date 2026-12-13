@@ -439,8 +439,10 @@ export const useStore = create<State>()((set, get) => ({
       const res = await api.startPaperSession({ wallet_mode: walletMode, starting_cash: startingCash });
       const amount = Number(res.session?.starting_cash ?? startingCash);
       set({ paperSession: res.session || get().paperSession });
-      toast.success("Paper session wallet set", {
-        description: `₹${amount.toLocaleString("en-IN")} ${walletMode === "continue" ? "continued from the previous session" : "new fund"}.`,
+      toast.success(res.pending ? "Saved for the next trading session" : "Paper session wallet set", {
+        description: res.pending
+          ? `${walletMode === "continue" ? "Continue" : `New fund ₹${Number(startingCash).toLocaleString("en-IN")}`} — the next session will use this rule.`
+          : `₹${amount.toLocaleString("en-IN")} ${walletMode === "continue" ? "continued from the previous session" : "new fund"}.`,
       });
       await get().fetchState({ silent: true });
       await get().fetchPaperSession();

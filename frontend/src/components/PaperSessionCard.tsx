@@ -29,10 +29,17 @@ export default function PaperSessionCard() {
   useEffect(() => { fetchPaperSession(); }, [fetchPaperSession]);
 
   const s: any = paperSession;
-  const todayTrades = Number(s?.today_trades ?? s?.trades ?? 0);
-  const started = todayTrades > 0 || Number(s?.open_positions || 0) > 0;
   const auto = (settings?.paper?.mode || "manual") === "autonomous";
   const marketOpen = !!snapshot?.session?.market_open;
+  const tradingDay = snapshot?.session?.is_trading_day !== false;
+  const istDate = snapshot?.session?.ist_date as string | undefined;
+  const isTodaySession = !!s && !!istDate && s.date === istDate;
+  const todayTrades = Number(s?.today_trades ?? s?.trades ?? 0);
+  const started = isTodaySession && (todayTrades > 0 || Number(s?.open_positions || 0) > 0);
+  const dayPnl = isTodaySession ? Number(s?.day_pnl ?? s?.current_realized ?? s?.realized_pnl ?? 0) : 0;
+  const realized = isTodaySession ? Number(s?.current_realized ?? s?.realized_pnl ?? 0) : 0;
+  const displayTrades = isTodaySession ? todayTrades : 0;
+  const displayOpen = isTodaySession ? Number(s?.open_positions ?? 0) : 0;
 
   async function applyWallet() {
     if (started) {
@@ -58,6 +65,7 @@ export default function PaperSessionCard() {
             <CalendarDays size={14} className="text-[var(--color-orange)]" />
             <span className="text-[12px] font-semibold tracking-wide">PAPER SESSION</span>
             <Chip tone={s?.status === "open" ? "up" : "muted"}>{s?.status || "not started"}</Chip>
+            {s && !isTodaySession && <Chip tone="muted">LAST SESSION</Chip>}
             {!marketOpen && (
               <Chip tone="warn">
                 {String(snapshot?.session?.label || (auto ? "waiting for open" : "pre-market")).toUpperCase()}
@@ -75,8 +83,8 @@ export default function PaperSessionCard() {
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <Stat label="Starting wallet" value={fmt.inr(s?.starting_cash)} />
         <Stat label="Current equity" value={fmt.inr(s?.current_equity ?? s?.ending_equity)} accent="text-[var(--color-up)]" />
-        <Stat label="Day P&L" value={fmt.inr(s?.day_pnl ?? s?.current_realized ?? s?.realized_pnl)} accent={(s?.day_pnl ?? s?.current_realized ?? s?.realized_pnl ?? 0) >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]"} sub={`realized ${fmt.inr(s?.current_realized ?? 0)}`} />
-        <Stat label="Trades today" value={String(todayTrades)} sub={`open ${s?.open_positions ?? 0}`} />
+        <Stat label="Day P&L" value={fmt.inr(dayPnl)} accent={dayPnl >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]"} sub={`realized ${fmt.inr(realized)}`} />
+        <Stat label="Trades today" value={String(displayTrades)} sub={`open ${displayOpen}`} />
       </div>
 
       <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-2.5 space-y-2">
@@ -110,7 +118,7 @@ export default function PaperSessionCard() {
             </div>
           )}
           <button className="btn btn-primary !py-1.5 !text-[10.5px]" onClick={applyWallet}>
-            {started ? "Save for next session" : "Apply today's wallet"}
+            {started ? "Save for next session" : tradingDay ? "Apply today's wallet" : "Save for next trading session"}
           </button>
           <Tip text="Reload the session and wallet from the broker."><button className="btn btn-ghost !py-1.5 !text-[10.5px]" onClick={fetchPaperSession}>Refresh</button></Tip>
         </div>
@@ -151,7 +159,7 @@ export default function PaperSessionCard() {
           <div className="label mb-1">Session history</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1">
             {paperSessions.slice(0, 6).map((x: any) => {
-              const live = x.date === s?.date;
+              const live = !!istDate && x.date === istDate;
               const eq = live ? (s?.current_equity ?? x.ending_equity ?? x.starting_cash) : (x.ending_equity ?? x.starting_cash);
               const tr = live ? (s?.today_trades ?? x.trades ?? 0) : (x.trades ?? 0);
               return (

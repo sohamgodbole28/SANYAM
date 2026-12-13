@@ -539,7 +539,8 @@ Do this **before the first trade** of the day:
 After the first trade the button becomes **Save for next session** — a day that
 has already traded cannot be rewritten. **Continue** uses the previous session's
 ending equity. **New fund** keeps trade history but starts the session's realized
-P&L at zero.
+P&L at zero. On a weekend or exchange holiday the button reads **Save for next
+trading session**: the rule is stored and applied when the next session opens.
 
 #### Autonomous controls
 

@@ -180,3 +180,30 @@ class WalletRolloverTest(unittest.TestCase):
         row = ps.start_session("continue", 50000.0)
         self.assertEqual(row["starting_cash"], 112345.0)
         self.assertEqual(self.broker.account()["cash"], 112345.0)
+
+
+class SessionStartRouteTest(unittest.TestCase):
+    def test_holiday_saves_rule_for_next_session(self):
+        from fastapi.testclient import TestClient
+        import backend.app as appmod
+
+        with patch.object(appmod, "start_session", side_effect=ValueError("Today is not a trading day.")), \
+             patch.object(appmod, "set_paper_settings", return_value={"wallet_mode": "new"}), \
+             patch.object(appmod, "session_summary", return_value={"date": "2026-12-14"}):
+            client = TestClient(appmod.app)
+            res = client.post("/api/paper/session/start",
+                              json={"wallet_mode": "new", "starting_cash": 50000})
+        self.assertEqual(res.status_code, 200, res.text)
+        body = res.json()
+        self.assertTrue(body.get("ok"))
+        self.assertTrue(body.get("pending"))
+        self.assertIn("next trading session", body.get("note", "").lower())
+
+    def test_invalid_wallet_amount_is_400(self):
+        from fastapi.testclient import TestClient
+        import backend.app as appmod
+
+        client = TestClient(appmod.app)
+        res = client.post("/api/paper/session/start",
+                          json={"wallet_mode": "new", "starting_cash": "not-a-number"})
+        self.assertEqual(res.status_code, 400, res.text)

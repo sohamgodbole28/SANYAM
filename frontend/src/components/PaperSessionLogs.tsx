@@ -21,8 +21,8 @@ export default function PaperSessionLogs() {
   const istToday = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date());
-  const today = paperSession?.date || istToday;
-  const [day, setDay] = useState(today);
+  const latestDay = paperSession?.date || istToday;
+  const [day, setDay] = useState(latestDay);
   const [kind, setKind] = useState<Kind>("decisions");
   const [logs, setLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
@@ -32,14 +32,15 @@ export default function PaperSessionLogs() {
 
   const days = useMemo(() => {
     const set = new Set<string>();
-    set.add(today);
+    set.add(istToday);
+    set.add(latestDay);
     (paperSessions || []).forEach((s) => set.add(s.date));
     return Array.from(set).sort().reverse();
-  }, [paperSessions, today]);
+  }, [paperSessions, istToday, latestDay]);
 
   useEffect(() => {
-    if (!days.includes(day)) setDay(today);
-  }, [days, day, today]);
+    if (!days.includes(day)) setDay(latestDay);
+  }, [days, day, latestDay]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -97,7 +98,11 @@ export default function PaperSessionLogs() {
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
             <select className="select !w-auto !py-1.5 !text-[10.5px]" value={day} onChange={(e) => setDay(e.target.value)} title="Choose a paper session day.">
-              {days.map((d) => <option key={d} value={d}>{d}{d === today ? " (today)" : ""}</option>)}
+              {days.map((d) => (
+                <option key={d} value={d}>
+                  {d}{d === istToday ? " (today)" : d === latestDay ? " (latest)" : ""}
+                </option>
+              ))}
             </select>
             <Tip text={live ? "Pause auto-refresh." : "Resume auto-refresh every 8 seconds."}>
               <button className="btn btn-ghost !px-2 !py-1.5 !text-[10.5px]" onClick={() => setLive((v) => !v)}>
