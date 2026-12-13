@@ -1,0 +1,381 @@
+"""Read-only Upstox market-data adapter.
+
+This module never places orders. It only reads Nifty/VIX candles and the
+option chain. Credentials live in the local settings store and are never
+returned to the browser unmasked.
+"""
+
+from __future__ import annotations
+
+import os
+import time as _time
+from datetime import date, datetime, timedelta
+from typing import Any
+from urllib.parse import quote, urlencode
+
+import httpx
+
+from backend.market.calendar import IST, previous_trading_day
+
+BASE = "https://api.upstox.com"
+NIFTY_KEY = "NSE_INDEX|Nifty 50"
+VIX_KEY = "NSE_INDEX|India VIX"
+TIMEOUT = 12.0
+
+
+class UpstoxError(RuntimeError):
+    pass
+
+
+def _settings() -> dict[str, Any]:
+    try:
+        from backend.store import get_settings
+        return get_settings(redact=False)
+    except Exception:
+        return {}
+
+
+def config() -> dict[str, Any]:
+    broker = (_settings().get("broker") or {})
+    token = broker.get("access_token") or os.getenv("UPSTOX_ACCESS_TOKEN") or ""
+    return {
+        "token": token,
+        "client_id": broker.get("api_key") or os.getenv("UPSTOX_API_KEY", ""),
+        "client_secret": broker.get("api_secret") or os.getenv("UPSTOX_API_SECRET", ""),
+        "redirect_uri": broker.get("redirect_uri") or os.getenv("UPSTOX_REDIRECT_URI", "http://localhost:8010/api/broker/upstox/callback"),
+        "provider": broker.get("provider") or "none",
+    }
+
+
+def configured() -> bool:
+    cfg = config()
+    return cfg["provider"] == "upstox" and bool(cfg["token"])
+
+
+def _headers(token: str | None = None) -> dict[str, str]:
+    tok = token or config()["token"]
+    if not tok:
+        raise UpstoxError("Upstox access token is not configured.")
+    return {
+        "Authorization": f"Bearer {tok}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+        "User-Agent": "NiftySignal/1.0",
+    }
+
+
+def _get(path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    url = path if path.startswith("http") else f"{BASE}{path}"
+    with httpx.Client(timeout=TIMEOUT, follow_redirects=True) as client:
+        resp = client.get(url, params=params, headers=_headers())
+    if resp.status_code >= 400:
+        detail = (resp.text or "")[:300]
+        raise UpstoxError(f"Upstox HTTP {resp.status_code}: {detail}")
+    try:
+        return resp.json()
+    except Exception as exc:
+        raise UpstoxError("Upstox returned non-JSON data.") from exc
+
+
+def _candles(rows: list[list[Any]] | None) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for row in rows or []:
+        if not isinstance(row, list) or len(row) < 6:
+            continue
+        try:
+            ts = datetime.fromisoformat(str(row[0]))
+            if ts.tzinfo is None:
+                ts = IST.localize(ts)
+            ts = ts.astimezone(IST)
+            out.append({
+                "t": int(ts.timestamp()),
+                "time": ts.strftime("%H:%M"),
+                "o": float(row[1]),
+                "h": float(row[2]),
+                "l": float(row[3]),
+                "c": float(row[4]),
+                "v": float(row[5] or 0),
+            })
+        except Exception:
+            continue
+    out.sort(key=lambda c: c["t"])
+    return out
+
+
+def _daily_rows(rows: list[list[Any]] | None) -> list[dict[str, Any]]:
+    out = []
+    for row in rows or []:
+        if not isinstance(row, list) or len(row) < 5:
+            continue
+        try:
+            d = date.fromisoformat(str(row[0])[:10])
+            out.append({
+                "date": d.isoformat(),
+                "o": float(row[1]), "h": float(row[2]),
+                "l": float(row[3]), "c": float(row[4]),
+                "high": float(row[2]), "low": float(row[3]), "close": float(row[4]),
+                "v": float(row[5] or 0) if len(row) > 5 else 0,
+            })
+        except Exception:
+            continue
+    out.sort(key=lambda r: r["date"])
+    return out
+
+
+def fetch_intraday_1m() -> list[dict[str, Any]]:
+    key = quote(NIFTY_KEY, safe="")
+    data = _get(f"/v3/historical-candle/intraday/{key}/minutes/1")
+    return _candles(((data.get("data") or {}).get("candles")))
+
+
+def fetch_historical_1m(d: date) -> list[dict[str, Any]]:
+    key = quote(NIFTY_KEY, safe="")
+    iso = d.isoformat()
+    data = _get(f"/v3/historical-candle/{key}/minutes/1/{iso}/{iso}")
+    return _candles(((data.get("data") or {}).get("candles")))
+
+
+def fetch_daily(days: int = 45) -> list[dict[str, Any]]:
+    key = quote(NIFTY_KEY, safe="")
+    to_d = datetime.now(IST).date()
+    from_d = to_d - timedelta(days=days)
+    data = _get(f"/v3/historical-candle/{key}/days/1/{to_d.isoformat()}/{from_d.isoformat()}")
+    return _daily_rows(((data.get("data") or {}).get("candles")))
+
+
+def fetch_vix() -> tuple[float | None, float | None]:
+    try:
+        key = quote(VIX_KEY, safe="")
+        data = _get(f"/v3/historical-candle/intraday/{key}/minutes/1")
+        candles = _candles(((data.get("data") or {}).get("candles")))
+        if candles:
+            level = candles[-1]["c"]
+            prev = candles[0]["o"] or level
+            return round(level, 2), round((level - prev) / prev * 100, 2) if prev else None
+    except Exception:
+        pass
+    try:
+        key = quote(VIX_KEY, safe="")
+        to_d = datetime.now(IST).date()
+        from_d = to_d - timedelta(days=10)
+        data = _get(f"/v3/historical-candle/{key}/days/1/{to_d.isoformat()}/{from_d.isoformat()}")
+        rows = _daily_rows(((data.get("data") or {}).get("candles")))
+        if len(rows) >= 2:
+            level = rows[-1]["c"]
+            prev = rows[-2]["c"] or level
+            return round(level, 2), round((level - prev) / prev * 100, 2) if prev else None
+    except Exception:
+        pass
+    return None, None
+
+
+def fetch_vix_for_date(d: date) -> tuple[float | None, float | None]:
+    try:
+        key = quote(VIX_KEY, safe="")
+        from_d = d - timedelta(days=12)
+        data = _get(f"/v3/historical-candle/{key}/days/1/{d.isoformat()}/{from_d.isoformat()}")
+        rows = _daily_rows(((data.get("data") or {}).get("candles")))
+        rows = [r for r in rows if r["date"] <= d.isoformat()]
+        if rows:
+            level = rows[-1]["c"]
+            prev = rows[-2]["c"] if len(rows) > 1 else level
+            return round(level, 2), round((level - prev) / prev * 100, 2) if prev else None
+    except Exception:
+        pass
+    return None, None
+
+
+def _leg(obj: dict[str, Any] | None) -> dict[str, Any]:
+    obj = obj or {}
+    md = obj.get("market_data") or {}
+    gk = obj.get("option_greeks") or {}
+    oi = float(md.get("oi") or 0)
+    prev_oi = float(md.get("prev_oi") or 0)
+    ltp = float(md.get("ltp") or 0)
+    close = float(md.get("close_price") or 0)
+    bid = float(md.get("bid_price") or 0)
+    ask = float(md.get("ask_price") or 0)
+    if ask <= 0 and ltp > 0:
+        ask = ltp
+    if bid <= 0 and ltp > 0:
+        bid = max(ltp - 0.05, 0.05)
+    mid = (bid + ask) / 2 if bid and ask else ltp
+    return {
+        "oi": int(oi), "chg_oi": int(oi - prev_oi), "prev_oi": int(prev_oi),
+        "ltp": round(ltp, 2), "iv": round(float(gk.get("iv") or 0), 2),
+        "volume": int(md.get("volume") or 0),
+        "bid": round(bid, 2), "ask": round(ask, 2), "mid": round(mid, 2),
+        "spread_pct": round((ask - bid) / mid * 100, 3) if mid > 0 and ask >= bid else 999.0,
+        "bid_qty": int(md.get("bid_qty") or 0), "ask_qty": int(md.get("ask_qty") or 0),
+        "change_pct": round((ltp - close) / close * 100, 2) if close else 0.0,
+        "delta": round(float(gk.get("delta") or 0), 4),
+        "gamma": round(float(gk.get("gamma") or 0), 6),
+        "theta": round(float(gk.get("theta") or 0), 2),
+    }
+
+
+def fetch_option_chain(expiry: str = "current_week") -> dict[str, Any]:
+    data = _get("/v2/option/chain", params={
+        "instrument_key": NIFTY_KEY,
+        "expiry_date": expiry,
+    })
+    rows = data.get("data") or []
+    if not rows and expiry == "current_week":
+        # On weekends/holidays Upstox may not resolve current_week; the next
+        # weekly expiry is the active contract.
+        data = _get("/v2/option/chain", params={
+            "instrument_key": NIFTY_KEY,
+            "expiry_date": "next_week",
+        })
+        rows = data.get("data") or []
+    if not rows:
+        raise UpstoxError("Upstox returned an empty option chain.")
+    strikes: dict[float, dict[str, Any]] = {}
+    spot = 0.0
+    exp = None
+    for row in rows:
+        strike = float(row.get("strike_price") or 0)
+        if strike <= 0:
+            continue
+        spot = spot or float(row.get("underlying_spot_price") or 0)
+        exp = exp or row.get("expiry")
+        item = strikes.setdefault(strike, {"strike": strike, "ce": None, "pe": None})
+        item["ce"] = _leg(row.get("call_options"))
+        item["pe"] = _leg(row.get("put_options"))
+    if len(strikes) < 5:
+        raise UpstoxError("Upstox option chain is incomplete.")
+    return {
+        "expiry": exp,
+        "expiries": [exp] if exp else [],
+        "spot": spot,
+        "strikes": sorted(strikes.values(), key=lambda s: s["strike"]),
+        "source": "upstox",
+    }
+
+
+def _prior_and_week(daily: list[dict[str, Any]], d: date) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    prior_rows = [r for r in daily if r["date"] < d.isoformat()]
+    prior = None
+    if prior_rows:
+        last = prior_rows[-1]
+        prior = {"date": last["date"], "high": last["h"], "low": last["l"], "close": last["c"]}
+    # weekly_ohlc() expects a list of daily rows, not an aggregate.
+    weekly = [r for r in daily if r["date"] < d.isoformat()][-10:]
+    return prior, weekly
+
+
+def live_snapshot() -> dict[str, Any]:
+    """Return the same shape MarketService expects from its live path."""
+    now = datetime.now(IST)
+    data_date = now.date()
+    candles = fetch_intraday_1m()
+    if len(candles) < 5:
+        # Weekend / holiday / pre-open: use the most recent completed session
+        # instead of dropping into the simulator.
+        data_date = previous_trading_day(now.date())
+        candles = fetch_historical_1m(data_date)
+    if len(candles) < 5:
+        raise UpstoxError("Upstox returned no Nifty candles for today or the previous session.")
+    daily = fetch_daily(60)
+    prior, weekly = _prior_and_week(daily, data_date)
+    vix, vix_change = fetch_vix_for_date(data_date)
+    if vix is None:
+        vix, vix_change = fetch_vix()
+    chain = fetch_option_chain("current_week")
+    spot = float(candles[-1]["c"])
+    return {
+        "candles": candles,
+        "spot": spot,
+        "prior": prior,
+        "weekly": weekly,
+        "vix": vix,
+        "vix_change_pct": vix_change,
+        "option_chain": chain,
+        "source": "upstox",
+        "data_date": data_date.isoformat(),
+    }
+
+
+def historical_snapshot(d: date) -> dict[str, Any]:
+    candles = fetch_historical_1m(d)
+    if len(candles) < 30:
+        raise UpstoxError(f"Upstox has no 1-minute Nifty candles for {d}.")
+    daily = fetch_daily(max(60, (datetime.now(IST).date() - d).days + 15))
+    prior, weekly = _prior_and_week(daily, d)
+    vix, vix_change = fetch_vix_for_date(d)
+    return {
+        "candles": candles,
+        "prior": prior,
+        "prior_week": weekly,
+        "vix": vix,
+        "vix_change_pct": vix_change,
+    }
+
+
+def test_connection() -> dict[str, Any]:
+    cfg = config()
+    if not cfg["token"]:
+        return {"ok": False, "error": "No Upstox access token configured."}
+    started = _time.perf_counter()
+    try:
+        data = _get("/v2/user/profile")
+        prof = (data.get("data") or {})
+        quote_data = _get("/v2/market-quote/ltp", params={"instrument_key": NIFTY_KEY})
+        ltp = None
+        rows = quote_data.get("data") or {}
+        for _, value in rows.items():
+            ltp = value.get("last_price")
+            break
+        return {
+            "ok": True,
+            "http_status": 200,
+            "latency_ms": round((_time.perf_counter() - started) * 1000, 1),
+            "user": prof.get("user_name") or prof.get("user_id") or "Upstox user",
+            "ltp": ltp,
+            "note": "Read-only market data. No orders are placed.",
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc), "latency_ms": round((_time.perf_counter() - started) * 1000, 1)}
+
+
+def authorization_url(state: str) -> str:
+    cfg = config()
+    if not cfg["client_id"]:
+        raise UpstoxError("Upstox API key is not configured.")
+    params = {
+        "response_type": "code",
+        "client_id": cfg["client_id"],
+        "redirect_uri": cfg["redirect_uri"],
+        "state": state,
+    }
+    return f"{BASE}/v2/login/authorization/dialog?{urlencode(params)}"
+
+
+def exchange_code(code: str) -> dict[str, Any]:
+    cfg = config()
+    if not (cfg["client_id"] and cfg["client_secret"] and cfg["redirect_uri"]):
+        raise UpstoxError("Upstox API key, secret and redirect URI are required.")
+    data = {
+        "code": code,
+        "client_id": cfg["client_id"],
+        "client_secret": cfg["client_secret"],
+        "redirect_uri": cfg["redirect_uri"],
+        "grant_type": "authorization_code",
+    }
+    with httpx.Client(timeout=TIMEOUT) as client:
+        resp = client.post(
+            f"{BASE}/v2/login/authorization/token",
+            data=data,
+            headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
+        )
+    if resp.status_code >= 400:
+        raise UpstoxError(f"Upstox token exchange failed: HTTP {resp.status_code} {resp.text[:200]}")
+    return resp.json()
+
+
+def token_expiry() -> str:
+    now = datetime.now(IST)
+    nxt = now.replace(hour=3, minute=30, second=0, microsecond=0)
+    if now >= nxt:
+        nxt += timedelta(days=1)
+    return nxt.isoformat()

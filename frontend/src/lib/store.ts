@@ -1,0 +1,809 @@
+"use client";
+
+import { create } from "zustand";
+import { toast } from "sonner";
+import { api, WS_BASE } from "./api";
+import type {
+  AnalyticsData, DailyState, Dataset, PaperAccount, PaperOrder, PaperPosition, PaperTrade, PracticeResult,
+  ProviderInfo, ReplayData, Settings, Signal, Snapshot,
+} from "./types";
+
+type AutoScan = "off" | "1m" | "2m" | "3m" | "4m" | "5m" | "6m" | "7m" | "10m" | "15m";
+
+interface ScanEvent {
+  event: string;
+  node?: string;
+  message?: string;
+  ts?: string;
+  latency_ms?: number;
+  model?: string;
+  grounded?: boolean;
+}
+
+export interface CallAlert {
+  id: string;
+  kind: "BUY" | "SELL";
+  side: "CALL" | "PUT" | "EXIT";
+  title: string;
+  contract?: string;
+  entry?: number;
+  sl?: number;
+  tp?: number;
+  ltp?: number;
+  pnl?: number;
+  reason?: string;
+  confidence?: number;
+  note?: string;
+  at: number;
+}
+
+interface State {
+  snapshot: Snapshot | null;
+  signals: Signal[];
+  latestSignal: Signal | null;
+  paperTrades: PaperTrade[];
+  paperAccount: PaperAccount | null;
+  paperPositions: PaperPosition[];
+  paperOrders: PaperOrder[];
+  paperHistory: any[];
+  practice: PracticeResult | null;
+  loadingPractice: boolean;
+  datasets: Dataset[];
+  loadingDatasets: boolean;
+  importingDataset: boolean;
+  daily: DailyState | null;
+  settings: Settings | null;
+  providers: Record<string, ProviderInfo>;
+  analytics: AnalyticsData | null;
+  replay: ReplayData | null;
+  replayMode: boolean;
+  replayStep: number;
+  scanning: boolean;
+  scanEvents: ScanEvent[];
+  loadingAnalytics: boolean;
+  loadingReplay: boolean;
+  error: string | null;
+  booted: boolean;
+  callAlert: CallAlert | null;
+  pushCallAlert: (alert: Omit<CallAlert, "id" | "at">) => void;
+  clearCallAlert: () => void;
+
+  chartTf: string;
+  showPivots: boolean;
+  showVwap: boolean;
+  showEma: boolean;
+  showOiWalls: boolean;
+  pivotRef: "spot" | "futures";
+  overlay: "fib" | "classic" | "camarilla" | "weekly";
+  autoScan: AutoScan;
+  scenario: string;
+  simTime: string;
+
+  settingsOpen: boolean;
+  riskOpen: boolean;
+  drawerOpen: boolean;
+  drawerTab: "news" | "lab" | "replay" | "practice" | "data";
+  view: "signals" | "replay" | "paper";
+
+  hydrate: () => Promise<void>;
+  fetchState: (opts?: { silent?: boolean }) => Promise<void>;
+  scan: (ai?: boolean, silent?: boolean) => Promise<void>;
+  takePaper: (id: number) => Promise<void>;
+  dismiss: (id: number) => Promise<void>;
+  closeTrade: (id: number, reason?: string) => Promise<void>;
+  resetPaper: (startingCash?: number) => Promise<void>;
+  runPractice: (source?: string, days?: number, startingCash?: number, useAi?: boolean) => Promise<PracticeResult | null>;
+  fetchPractice: () => Promise<void>;
+  fetchDatasets: () => Promise<void>;
+  importDataset: (body: any) => Promise<any>;
+  importDatasetUrl: (body: any) => Promise<any>;
+  fetchYahooDataset: (body: any) => Promise<any>;
+  fetchUpstoxDataset: (body: any) => Promise<any>;
+  upstoxLoginUrl: () => Promise<any>;
+  testUpstox: () => Promise<any>;
+  chainArchive: any;
+  fetchChainArchive: () => Promise<void>;
+  captureChain: () => Promise<any>;
+  validationLock: any;
+  validation: any;
+  loadingValidation: boolean;
+  fetchValidationLock: () => Promise<void>;
+  runWalkforward: (body: any) => Promise<any>;
+  deleteDataset: (id: string) => Promise<void>;
+  runDatasetPractice: (ids: string[], constraints?: any, startingCash?: number, useAi?: boolean) => Promise<PracticeResult | null>;
+  loadDatasetChart: (id: string, tf?: string) => Promise<void>;
+  resetDaily: () => Promise<void>;
+  lockDay: () => Promise<void>;
+  saveRisk: (patch: Partial<Settings["risk"]>) => Promise<void>;
+  saveSettings: (patch: any) => Promise<boolean>;
+  setMode: (mode: "paper" | "signal") => Promise<void>;
+  testAI: (role: string, cfg: any) => Promise<any>;
+  listModels: (role: string, cfg: any) => Promise<any>;
+  fetchProviders: () => Promise<void>;
+  fetchAnalytics: (refresh?: boolean) => Promise<void>;
+  refreshBacktest: () => Promise<void>;
+  loadReplay: (date: string, tf?: string) => Promise<void>;
+  setReplayStep: (n: number) => void;
+  setReplayMode: (on: boolean) => void;
+
+  setChartTf: (tf: string) => void;
+  setPivotRef: (ref: "spot" | "futures") => void;
+  setOverlay: (o: "fib" | "classic" | "camarilla" | "weekly") => void;
+  toggle: (k: "showPivots" | "showVwap" | "showEma" | "showOiWalls") => void;
+  setAutoScan: (v: AutoScan) => void;
+  setScenario: (v: string) => void;
+  setSimTime: (v: string) => void;
+  setSettingsOpen: (v: boolean) => void;
+  setRiskOpen: (v: boolean) => void;
+  setView: (v: "signals" | "replay" | "paper") => void;
+  setDecisionMode: (mode: "5m" | "1m" | "hybrid") => Promise<void>;
+  setDecisionCadence: (minutes: number, confirm1m: boolean) => Promise<void>;
+  setDrawer: (open: boolean, tab?: "news" | "lab" | "replay" | "practice" | "data") => void;
+  beep: (kind?: "up" | "down") => void;
+}
+
+let stateInFlight = false;
+let lastStateAt = 0;
+const seenClosedPositions = new Set<number>();
+
+export const useStore = create<State>()((set, get) => ({
+  snapshot: null,
+  signals: [],
+  latestSignal: null,
+  paperTrades: [],
+  paperAccount: null,
+  paperPositions: [],
+  paperOrders: [],
+  paperHistory: [],
+  practice: null,
+  loadingPractice: false,
+  datasets: [],
+  loadingDatasets: false,
+  importingDataset: false,
+  daily: null,
+  settings: null,
+  providers: {},
+  analytics: null,
+  replay: null,
+  replayMode: false,
+  replayStep: 9999,
+  scanning: false,
+  scanEvents: [],
+  loadingAnalytics: false,
+  loadingReplay: false,
+  error: null,
+  booted: false,
+  callAlert: null,
+  chainArchive: null,
+  validationLock: null,
+  validation: null,
+  loadingValidation: false,
+
+  chartTf: "5m",
+  showPivots: true,
+  showVwap: true,
+  showEma: true,
+  showOiWalls: true,
+  pivotRef: "spot",
+  overlay: "fib",
+  autoScan: "5m",
+  scenario: "auto",
+  simTime: "",
+  settingsOpen: false,
+  riskOpen: false,
+  drawerOpen: false,
+  drawerTab: "news",
+  view: "signals",
+
+  hydrate: async () => {
+    try {
+      const s = await api.settings();
+      set({
+        settings: s,
+        scenario: s?.ui?.scenario || "auto",
+        simTime: s?.ui?.sim_time || "",
+        pivotRef: (s?.ui?.pivot_ref as any) || "spot",
+        autoScan: (s?.ui?.auto_scan as any) || "5m",
+      });
+    } catch {}
+    await get().fetchState({ silent: true });
+  },
+
+  fetchState: async (opts) => {
+    if (stateInFlight) return;
+    if (!opts?.silent && Date.now() - lastStateAt < 1200) return;
+    stateInFlight = true;
+    try {
+      const wasBooted = get().booted;
+      const prevOpen = new Set((get().paperPositions || []).map((p) => Number(p.id)));
+      const data = await api.state(get().scenario, get().simTime || undefined);
+      lastStateAt = Date.now();
+      set({
+        snapshot: data.snapshot,
+        signals: data.signals || [],
+        paperTrades: data.paper_trades || [],
+        paperAccount: data.paper_account || null,
+        paperPositions: data.paper_positions || [],
+        paperOrders: data.paper_orders || [],
+        paperHistory: data.paper_trade_history || [],
+        daily: data.daily,
+        settings: data.settings,
+        booted: true,
+        error: null,
+      });
+      // A position that disappeared was closed by SL/TP/profit-lock/momentum/
+      // square-off. Surface it as a real SELL call, with the broker's reason.
+      if (wasBooted && prevOpen.size) {
+        const nowOpen = new Set((data.paper_positions || []).map((p: any) => Number(p.id)));
+        const history: any[] = data.paper_trade_history || [];
+        for (const id of prevOpen) {
+          if (nowOpen.has(id) || seenClosedPositions.has(id)) continue;
+          const closed = history.find((t) => Number(t.id) === id);
+          if (!closed) continue;
+          seenClosedPositions.add(id);
+          get().pushCallAlert({
+            kind: "SELL",
+            side: "EXIT",
+            title: "POSITION CLOSED",
+            contract: `NIFTY ${closed.expiry || ""} ${Math.round(Number(closed.strike || 0))} ${closed.option_type || ""}`.trim(),
+            entry: Number(closed.avg_price || 0),
+            ltp: Number(closed.exit_price || 0),
+            pnl: Number(closed.realized_pnl || 0),
+            reason: String(closed.exit_reason || "CLOSED"),
+            note: `Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · ${closed.qty || ""} qty`,
+          });
+        }
+      }
+      if (!get().providers || Object.keys(get().providers).length === 0) get().fetchProviders();
+    } catch (e: any) {
+      set({ error: String(e?.message || e), booted: true });
+    } finally {
+      stateInFlight = false;
+    }
+  },
+
+  scan: async (ai = true, silent = false) => {
+    if (get().scanning) return;
+    const scanId = Math.random().toString(36).slice(2, 12);
+    set({ scanning: true, scanEvents: [] });
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(`${WS_BASE}/ws/scan/${scanId}`);
+      ws.onmessage = (ev) => {
+        try {
+          const parsed = JSON.parse(ev.data);
+          set((s) => ({ scanEvents: [...s.scanEvents, parsed].slice(-60) }));
+        } catch {}
+      };
+      await new Promise((r) => setTimeout(r, 120));
+      const sig: Signal = await api.scan(
+        { ai, scenario: get().scenario, pivot_ref: get().pivotRef, sim_time: get().simTime || undefined },
+        scanId,
+      );
+      const prev = get().signals;
+      set({
+        latestSignal: sig,
+        signals: sig.action?.startsWith("BUY")
+          ? [sig, ...prev.filter((s) => s.id !== sig.id)].slice(0, 12)
+          : prev,
+        scanning: false,
+      });
+      if (sig.action?.startsWith("BUY")) {
+        if (sig.duplicate_of) {
+          if (!silent) toast.info("Existing setup still active", { description: sig.cooldown_note || "Same contract — card reused." });
+        } else {
+          get().pushCallAlert({
+            kind: "BUY",
+            side: sig.action === "BUY_CE" ? "CALL" : "PUT",
+            title: sig.action === "BUY_CE" ? "BUY CALL" : "BUY PUT",
+            contract: sig.contract?.contract_label,
+            entry: sig.contract?.premium,
+            sl: sig.contract?.stop_loss?.premium,
+            tp: sig.contract?.target?.premium,
+            confidence: sig.confidence,
+            note: `${sig.contract?.lots || 0} lot(s) · ${sig.contract?.quantity || 0} qty · risk ₹${Number(sig.contract?.max_loss || 0).toFixed(0)}`,
+          });
+          toast.success(`${sig.action === "BUY_CE" ? "CALL" : "PUT"} signal · ${sig.confidence}/100`, {
+            description: `${sig.contract?.contract_label} · ${sig.contract?.lots} lot(s) · SL ₹${sig.contract?.stop_loss.premium}`,
+          });
+          // The full-screen CallAlert owns the BUY/SELL sound, so do not also
+          // fire the short toast beep (that would double-play).
+          try {
+            if (typeof Notification !== "undefined" && Notification.permission === "granted" && (sig.confidence || 0) >= 70) {
+              new Notification(`Sanyam · ${sig.action === "BUY_CE" ? "CALL" : "PUT"} ${sig.confidence}/100`, {
+                body: `${sig.contract?.contract_label} · ${sig.contract?.lots} lot(s) · target ₹${sig.contract?.target.premium}`,
+                tag: `niftysignal-${sig.contract?.contract_label}`,
+              });
+            }
+          } catch {}
+        }
+      } else if (!silent) {
+        toast.info("NO TRADE — engine is waiting", {
+          description: (sig.no_trade_reasons || [])[0] || "No qualified setup.",
+        });
+      }
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      set({ scanning: false, error: String(e?.message || e) });
+      toast.error("Scan failed", { description: String(e?.message || e) });
+    } finally {
+      ws?.close();
+    }
+  },
+
+  takePaper: async (id) => {
+    try {
+      const res = await api.takePaper(id);
+      const pos = res.position || {};
+      toast.success("Paper fill", {
+        description: `${pos.contract || "NIFTY option"} · ${pos.lots || ""} lot(s) @ ₹${res.fill_price ?? pos.avg_price} · SL ₹${pos.sl} · TP ₹${pos.tp}`,
+      });
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Could not open paper trade", { description: String(e?.message || e) });
+    }
+  },
+
+  dismiss: async (id) => {
+    try {
+      await api.dismiss(id);
+      set((s) => ({ signals: s.signals.filter((x) => x.id !== id), latestSignal: s.latestSignal?.id === id ? null : s.latestSignal }));
+      toast.info("Signal skipped", { description: "Logged to the shadow counterfactual tracker." });
+    } catch (e: any) {
+      toast.error("Could not dismiss signal", { description: String(e?.message || e) });
+    }
+  },
+
+  closeTrade: async (id, reason = "MANUAL") => {
+    try {
+      const t = await api.closeTrade(id, { reason });
+      const pnl = t?.realized_pnl ?? t?.closed_position?.realized_pnl;
+      toast.success("Paper position closed", { description: pnl != null ? `Net P&L ₹${Number(pnl).toFixed(2)}` : undefined });
+      await get().fetchState({ silent: true });
+      if (get().drawerOpen) get().fetchAnalytics();
+    } catch (e: any) {
+      toast.error("Close failed", { description: String(e?.message || e) });
+    }
+  },
+
+  resetPaper: async (startingCash = 100000) => {
+    try {
+      await api.resetPaper(startingCash);
+      seenClosedPositions.clear();
+      toast.success("Paper account reset", { description: `Cash ₹${Number(startingCash).toLocaleString("en-IN")}` });
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Reset failed", { description: String(e?.message || e) });
+    }
+  },
+
+  runPractice: async (source = "simulator", days = 10, startingCash = 100000, useAi = false) => {
+    if (get().loadingPractice) return null;
+    set({ loadingPractice: true });
+    try {
+      const result = await api.runPractice({ source, days, starting_cash: startingCash, use_ai: useAi });
+      set({ practice: result, drawerOpen: true, drawerTab: "practice" });
+      const m = result.metrics || {};
+      toast.success(`Practice complete · ${result.sessions} sessions`, {
+        description: `Net ₹${Number(m.net_pnl || 0).toLocaleString("en-IN")} · ${m.trades} trades · win ${m.win_rate ?? "—"}%`,
+      });
+      return result;
+    } catch (e: any) {
+      toast.error("Practice run failed", { description: String(e?.message || e) });
+      return null;
+    } finally {
+      set({ loadingPractice: false });
+    }
+  },
+
+  fetchPractice: async () => {
+    try {
+      const res = await api.practiceLatest();
+      if (res?.result) set({ practice: res.result });
+    } catch {}
+  },
+
+  fetchDatasets: async () => {
+    if (get().loadingDatasets) return;
+    set({ loadingDatasets: true });
+    try {
+      const res = await api.datasets();
+      set({ datasets: res.datasets || [] });
+    } catch (e: any) {
+      toast.error("Could not load datasets", { description: String(e?.message || e) });
+    } finally {
+      set({ loadingDatasets: false });
+    }
+  },
+
+  importDataset: async (body) => {
+    set({ importingDataset: true });
+    try {
+      const res = await api.importDataset(body);
+      toast.success("Dataset imported", { description: `${res.dataset.name} · ${res.dataset.date} · quality ${res.dataset.quality?.score ?? "—"}/100` });
+      await get().fetchDatasets();
+      return res.dataset;
+    } catch (e: any) {
+      toast.error("Dataset import failed", { description: String(e?.message || e) });
+      throw e;
+    } finally {
+      set({ importingDataset: false });
+    }
+  },
+
+  importDatasetUrl: async (body) => {
+    set({ importingDataset: true });
+    try {
+      const res = await api.importDatasetUrl(body);
+      toast.success("URL dataset imported", { description: `${res.dataset.name} · ${res.dataset.date}` });
+      await get().fetchDatasets();
+      return res.dataset;
+    } catch (e: any) {
+      toast.error("URL import failed", { description: String(e?.message || e) });
+      throw e;
+    } finally {
+      set({ importingDataset: false });
+    }
+  },
+
+  fetchUpstoxDataset: async (body) => {
+    set({ importingDataset: true });
+    try {
+      const res = await api.fetchUpstoxDataset(body);
+      toast.success("Upstox 1m dataset imported", { description: `${res.dataset.name} · ${res.dataset.date}` });
+      await get().fetchDatasets();
+      return res.dataset;
+    } catch (e: any) {
+      toast.error("Upstox import failed", { description: String(e?.message || e) });
+      throw e;
+    } finally {
+      set({ importingDataset: false });
+    }
+  },
+
+  upstoxLoginUrl: async () => {
+    try {
+      return await api.upstoxLoginUrl();
+    } catch (e: any) {
+      toast.error("Could not start Upstox login", { description: String(e?.message || e) });
+      return null;
+    }
+  },
+
+  testUpstox: async () => {
+    try {
+      return await api.testUpstox();
+    } catch (e: any) {
+      return { ok: false, error: String(e?.message || e) };
+    }
+  },
+
+  fetchValidationLock: async () => {
+    try {
+      set({ validationLock: await api.validationLock() });
+    } catch {}
+  },
+
+  runWalkforward: async (body) => {
+    if (get().loadingValidation) return null;
+    set({ loadingValidation: true });
+    try {
+      const result = await api.walkforward(body);
+      set({ validation: result });
+      toast.success(`Walk-forward: ${result.status}`, {
+        description: `${result.test?.metrics?.trades || 0} test trades · net ₹${Math.round(result.test?.metrics?.net_pnl || 0).toLocaleString("en-IN")}`,
+      });
+      return result;
+    } catch (e: any) {
+      toast.error("Walk-forward failed", { description: String(e?.message || e) });
+      return null;
+    } finally {
+      set({ loadingValidation: false });
+    }
+  },
+
+  fetchChainArchive: async () => {
+    try {
+      const data = await api.chainArchiveStatus();
+      set({ chainArchive: data });
+    } catch {}
+  },
+
+  captureChain: async () => {
+    try {
+      const res = await api.captureChain();
+      await get().fetchChainArchive();
+      toast.success("Option chain captured", { description: `${res.strikes || 0} strikes · local archive` });
+      return res;
+    } catch (e: any) {
+      toast.error("Chain capture failed", { description: String(e?.message || e) });
+      return null;
+    }
+  },
+
+  fetchYahooDataset: async (body) => {
+    set({ importingDataset: true });
+    try {
+      const res = await api.fetchYahooDataset(body);
+      toast.success("Yahoo 1m dataset imported", { description: `${res.dataset.name} · ${res.dataset.date}` });
+      await get().fetchDatasets();
+      return res.dataset;
+    } catch (e: any) {
+      toast.error("Yahoo import failed", { description: String(e?.message || e) });
+      throw e;
+    } finally {
+      set({ importingDataset: false });
+    }
+  },
+
+  deleteDataset: async (id) => {
+    try {
+      await api.deleteDataset(id);
+      set({ datasets: get().datasets.filter((d) => d.id !== id) });
+      toast.info("Dataset deleted");
+    } catch (e: any) {
+      toast.error("Delete failed", { description: String(e?.message || e) });
+    }
+  },
+
+  runDatasetPractice: async (ids, constraints, startingCash, useAi = false) => {
+    if (!ids.length || get().loadingPractice) return null;
+    set({ loadingPractice: true });
+    try {
+      const result = await api.runPractice({
+        dataset_ids: ids,
+        starting_cash: startingCash || get().settings?.risk?.capital || 100000,
+        constraints: constraints || undefined,
+        use_ai: useAi,
+      });
+      set({ practice: result, drawerOpen: true, drawerTab: "practice" });
+      const m = result.metrics || {};
+      toast.success(`Dataset practice · ${result.sessions} session(s)`, {
+        description: `Net ₹${Number(m.net_pnl || 0).toLocaleString("en-IN")} · ${m.trades} trades · win ${m.win_rate ?? "—"}%`,
+      });
+      return result;
+    } catch (e: any) {
+      toast.error("Dataset practice failed", { description: String(e?.message || e) });
+      return null;
+    } finally {
+      set({ loadingPractice: false });
+    }
+  },
+
+  loadDatasetChart: async (id, tf = "5m") => {
+    set({ loadingReplay: true });
+    try {
+      const data = await api.replay("", tf, id);
+      set({ replay: data, replayMode: true, replayStep: data.candles.length, drawerOpen: true, drawerTab: "replay" });
+      toast.success(`Dataset chart loaded · ${data.date}`, { description: `${data.signals.length} signal(s) · ${data.source}` });
+    } catch (e: any) {
+      toast.error("Dataset chart failed", { description: String(e?.message || e) });
+    } finally {
+      set({ loadingReplay: false });
+    }
+  },
+
+  resetDaily: async () => {
+    try {
+      const res = await api.resetDaily();
+      set({ daily: res.daily });
+      toast.success("Daily lock reset", { description: "New signals are allowed again. Trade within your plan." });
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Reset failed", { description: String(e?.message || e) });
+    }
+  },
+
+  lockDay: async () => {
+    try {
+      const res = await api.lockDaily();
+      set({ daily: res.daily });
+      toast.success("Stopped for today", { description: "New entries are blocked until you reset the daily lock." });
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Could not lock the day", { description: String(e?.message || e) });
+    }
+  },
+
+  saveRisk: async (patch) => {
+    const current = get().settings;
+    if (!current) return;
+    const risk = { ...current.risk, ...patch };
+    set({ settings: { ...current, risk } });
+    try {
+      const saved = await api.saveSettings({ risk });
+      set({ settings: saved });
+      toast.success("Risk settings applied", { description: "Re-running the quant engine with new sizing." });
+      await get().scan(false);
+    } catch (e: any) {
+      toast.error("Could not save risk settings", { description: String(e?.message || e) });
+    }
+  },
+
+  saveSettings: async (patch) => {
+    try {
+      const saved = await api.saveSettings(patch);
+      set({
+        settings: saved,
+        scenario: saved?.ui?.scenario || get().scenario,
+        simTime: saved?.ui?.sim_time || "",
+        autoScan: (saved?.ui?.auto_scan as any) || get().autoScan,
+      });
+      toast.success("Settings saved");
+      return true;
+    } catch (e: any) {
+      toast.error("Save failed", { description: String(e?.message || e) });
+      return false;
+    }
+  },
+
+  setMode: async (mode) => {
+    const s = get().settings;
+    if (!s) return;
+    try {
+      const saved = await api.saveSettings({ risk: { ...s.risk, mode } });
+      set({ settings: saved });
+      toast.info(mode === "paper" ? "Paper mode active" : "Signal-only mode active", {
+        description: "No orders are ever placed by Sanyam.",
+      });
+    } catch (e: any) {
+      toast.error("Mode change failed", { description: String(e?.message || e) });
+    }
+  },
+
+  testAI: async (role, cfg) => {
+    try {
+      return await api.testAI({ role, config: cfg });
+    } catch (e: any) {
+      return { ok: false, error: String(e?.message || e), diagnostic: "Request failed before reaching the provider." };
+    }
+  },
+
+  listModels: async (role, cfg) => {
+    try {
+      return await api.listModels({ role, config: cfg });
+    } catch (e: any) {
+      toast.error("Could not load models", { description: String(e?.message || e) });
+      return null;
+    }
+  },
+
+  fetchProviders: async () => {
+    try {
+      const data = await api.providers();
+      set({ providers: data.providers || {} });
+    } catch {}
+  },
+
+  fetchAnalytics: async (refresh = false) => {
+    if (get().loadingAnalytics) return;
+    set({ loadingAnalytics: true });
+    try {
+      const data = await api.analytics(refresh);
+      set({ analytics: data });
+    } catch (e: any) {
+      toast.error("Analytics unavailable", { description: String(e?.message || e) });
+    } finally {
+      set({ loadingAnalytics: false });
+    }
+  },
+
+  refreshBacktest: async () => {
+    set({ loadingAnalytics: true });
+    try {
+      await api.backtestRefresh(20);
+      const data = await api.analytics(true);
+      set({ analytics: data });
+      toast.success("Backtest refreshed", { description: "20 deterministic sessions re-evaluated." });
+    } catch (e: any) {
+      toast.error("Backtest failed", { description: String(e?.message || e) });
+    } finally {
+      set({ loadingAnalytics: false });
+    }
+  },
+
+  loadReplay: async (date, tf = "5m") => {
+    set({ loadingReplay: true });
+    try {
+      const data = await api.replay(date, tf);
+      set({ replay: data, replayMode: true, replayStep: data.candles.length, drawerOpen: true, drawerTab: "replay" });
+      toast.success(`Replay loaded · ${data.date}`, { description: `${data.signals.length} signal(s) · ${data.scenario} session` });
+    } catch (e: any) {
+      toast.error("Replay failed", { description: String(e?.message || e) });
+    } finally {
+      set({ loadingReplay: false });
+    }
+  },
+
+  setReplayStep: (n) => set({ replayStep: n }),
+  setReplayMode: (on) => set({ replayMode: on, replayStep: on ? get().replay?.candles.length || 9999 : 9999 }),
+
+  setChartTf: (tf) => set({ chartTf: tf }),
+  setPivotRef: (ref) => {
+    set({ pivotRef: ref });
+    get().fetchState({ silent: true });
+  },
+  setOverlay: (o) => set({ overlay: o }),
+  toggle: (k) => set((s) => ({ [k]: !s[k] } as any)),
+  setAutoScan: (v) => {
+    set({ autoScan: v });
+    try {
+      if (v !== "off" && typeof Notification !== "undefined" && Notification.permission === "default") {
+        Notification.requestPermission().catch(() => {});
+      }
+    } catch {}
+    if (v !== "off" && get().settings?.ui.sound_alerts) {
+      toast.info(`Auto-scan ${v} armed`, { description: "High-confidence setups trigger a sound + toast." });
+    }
+  },
+  setScenario: (v) => {
+    set({ scenario: v });
+    api.saveSettings({ ui: { scenario: v } }).catch(() => {});
+    get().fetchState({ silent: true });
+  },
+  setSimTime: (v) => {
+    set({ simTime: v });
+    get().fetchState({ silent: true });
+  },
+  setSettingsOpen: (v) => set({ settingsOpen: v }),
+  setRiskOpen: (v) => set({ riskOpen: v }),
+  setView: (v) => set({ view: v }),
+
+  setDecisionMode: async (mode) => {
+    await get().setDecisionCadence(mode === "1m" ? 1 : 5, mode === "hybrid");
+  },
+
+  setDecisionCadence: async (minutes, confirm1m) => {
+    const current = get().settings;
+    if (!current) return;
+    const mins = Math.max(1, Math.min(15, Math.round(Number(minutes) || 5)));
+    const mode = mins === 5 && !confirm1m ? "5m" : mins === 1 && !confirm1m ? "1m" : confirm1m ? "hybrid" : "custom";
+    const auto = `${mins}m` as AutoScan;
+    const risk = {
+      ...current.risk,
+      decision_mode: mode,
+      decision_minutes: mins,
+      entry_confirmation: confirm1m ? "1m" : "none",
+    };
+    const ui = { ...current.ui, auto_scan: auto };
+    try {
+      const saved = await api.saveSettings({ risk, ui });
+      set({ settings: saved, autoScan: auto });
+      toast.success(`Decision engine: ${confirm1m ? `${mins}m + 1m confirmation` : `${mins}m`}`, {
+        description: `Live auto-scan set to ${mins} minute(s).`,
+      });
+    } catch (e: any) {
+      toast.error("Could not change decision engine", { description: String(e?.message || e) });
+    }
+  },
+  setDrawer: (open, tab) => {
+    set({ drawerOpen: open, drawerTab: tab || get().drawerTab });
+    if (open && !get().analytics) get().fetchAnalytics();
+    if (open && (tab || get().drawerTab) === "practice" && !get().practice) get().fetchPractice();
+    if (open && (tab || get().drawerTab) === "data") get().fetchDatasets();
+  },
+
+  pushCallAlert: (alert) => {
+    set({ callAlert: { ...alert, id: Math.random().toString(36).slice(2, 12), at: Date.now() } });
+  },
+
+  clearCallAlert: () => set({ callAlert: null }),
+
+  beep: (kind = "up") => {
+    try {
+      const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.value = kind === "up" ? 880 : 440;
+      gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.09, ctx.currentTime + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.25);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.28);
+    } catch {}
+  },
+}));

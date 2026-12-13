@@ -1,0 +1,570 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  CandlestickSeries, ColorType, CrosshairMode, LineSeries, LineStyle, createChart, createSeriesMarkers,
+} from "lightweight-charts";
+import { BarChart3, ChevronRight, Eye, EyeOff, Layers, Pause, Play, RotateCcw, Waves } from "lucide-react";
+import clsx from "clsx";
+import { useStore } from "@/lib/store";
+import { fmt } from "@/lib/api";
+import { Chip, Segmented, Tip } from "./ui/Bits";
+
+const IST_OFFSET = 19800;
+
+function ema(values: number[], period: number): number[] {
+  const k = 2 / (period + 1);
+  const out: number[] = [];
+  values.forEach((v, i) => out.push(i === 0 ? v : v * k + out[i - 1] * (1 - k)));
+  return out;
+}
+
+/** ISO timestamp -> IST wall-clock epoch seconds. Naive timestamps are IST. */
+function istEpoch(iso?: string | null): number | null {
+  if (!iso) return null;
+  let s = String(iso).trim();
+  if (!/[zZ]|[+-]\d{2}:?\d{2}$/.test(s)) s += "+05:30";
+  s = s.replace(/(\.\d{3})\d+/, "$1");
+  const ms = Date.parse(s);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+}
+
+/** Snap an event timestamp to the nearest visible candle. */
+function nearestCandle(candles: any[], ts: number | null): any | null {
+  if (ts == null || !candles.length) return null;
+  let best: any = null;
+  let bestDiff = Infinity;
+  for (const c of candles) {
+    const d = Math.abs(Number(c.t) - ts);
+    if (d < bestDiff) { bestDiff = d; best = c; }
+  }
+  // Do not pin a previous day's signal onto today's chart.
+  return best && bestDiff <= 900 ? best : null;
+}
+
+function shortReason(reason?: string | null): string {
+  const r = String(reason || "").toUpperCase();
+  if (r.includes("TARGET")) return "TGT";
+  if (r === "SL" || r.includes("STOP")) return "SL";
+  if (r.includes("PROFIT_LOCK")) return "LOCK";
+  if (r.includes("MOMENTUM")) return "MOM";
+  if (r.includes("SQUARE")) return "SQOFF";
+  return "EXIT";
+}
+
+export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
+  const {
+    snapshot, chartTf, setChartTf, showPivots, showVwap, showEma, showOiWalls, toggle,
+    overlay, setOverlay, pivotRef, setPivotRef, replay, replayMode, replayStep, setReplayStep, setReplayMode,
+    signals, paperHistory, paperPositions,
+  } = useStore();
+  const effPivots = minimal ? true : showPivots;
+  const effVwap = minimal ? true : showVwap;
+  const effEma = minimal ? true : showEma;
+  const effOiWalls = minimal ? true : showOiWalls;
+  const box = useRef<HTMLDivElement>(null);
+  const [showPatterns, setShowPatterns] = useState(true);
+  const [showCalls, setShowCalls] = useState(true);
+  const [playing, setPlaying] = useState(false);
+  const [selectedCandle, setSelectedCandle] = useState<{
+    candle: any;
+    time: string;
+    change: number;
+    changePct: number;
+    range: number;
+    calls: any[];
+    trades: any[];
+    positions: any[];
+  } | null>(null);
+
+  const chartData = useMemo(() => {
+    if (replayMode && replay) {
+      const candles = replay.candles.slice(0, Math.max(1, Math.min(replayStep, replay.candles.length)));
+      return { candles, pivots: replay.pivots as any, signals: replay.signals.filter((s) => s.chart_time <= (candles[candles.length - 1]?.t || 0)), calls: [], trades: [], positions: [], source: "replay" as const };
+    }
+    const candles = snapshot?.candles?.[chartTf] || [];
+    const dayPivots = snapshot?.pivots?.day;
+    const pivots = overlay === "fib"
+      ? dayPivots?.fib
+      : overlay === "classic"
+        ? dayPivots?.classic
+        : overlay === "camarilla"
+          ? dayPivots?.camarilla
+          : snapshot?.pivots?.weekly?.fib;
+    return {
+      candles, pivots: pivots as any, cpr: dayPivots?.cpr as any, signals: [],
+      calls: signals || [], trades: paperHistory || [], positions: paperPositions || [],
+      source: "live" as const,
+    };
+  }, [snapshot, chartTf, overlay, replay, replayMode, replayStep, signals, paperHistory, paperPositions]);
+
+  const last = chartData.candles[chartData.candles.length - 1];
+  const prev = chartData.candles[chartData.candles.length - 2];
+  const ind = snapshot?.indicators?.[chartTf];
+  const up = (last?.c ?? 0) >= (prev?.c ?? 0);
+  const tradingDate = snapshot?.meta?.trading_date;
+  const activeCall: any = ((chartData.calls as any[]) || []).find((s: any) =>
+    String(s.action || "").startsWith("BUY") &&
+    String(s.created_at || "").slice(0, 10) === tradingDate
+  );
+  const callPlan = activeCall?.setup?.trigger_level
+    ? {
+        name: activeCall.setup.name,
+        entry: Number(activeCall.setup.trigger_level.price),
+        targets: (activeCall.setup.targets || []).slice(0, 2).map((t: any) => Number(t.price)).filter((n: number) => Number.isFinite(n) && n > 0),
+      }
+    : null;
+
+  useEffect(() => {
+    if (!playing) return;
+    const t = setInterval(() => {
+      const total = replay?.candles.length || 0;
+      const next = useStore.getState().replayStep + 1;
+      if (next >= total) { setPlaying(false); setReplayStep(total); }
+      else setReplayStep(next);
+    }, 220);
+    return () => clearInterval(t);
+  }, [playing, replay, setReplayStep]);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !chartData.candles.length) return;
+    const chart = createChart(el, {
+      width: el.clientWidth,
+      height: el.clientHeight,
+      layout: {
+        background: { type: ColorType.Solid, color: "transparent" },
+        textColor: "#b3b3bd",
+        fontSize: 11.5,
+        fontFamily: "JetBrains Mono, monospace",
+        attributionLogo: false,
+      },
+      grid: {
+        vertLines: { color: "rgba(58,50,37,0.42)", style: LineStyle.Dotted },
+        horzLines: { color: "rgba(58,50,37,0.42)", style: LineStyle.Dotted },
+      },
+      rightPriceScale: { borderColor: "#2a2a32", scaleMargins: { top: 0.08, bottom: 0.12 } },
+      timeScale: { borderColor: "#2a2a32", timeVisible: true, secondsVisible: false, rightOffset: 4, barSpacing: 7 },
+      crosshair: {
+        mode: CrosshairMode.Normal,
+        vertLine: { color: "#4a4a55", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#2a2a32" },
+        horzLine: { color: "#4a4a55", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#2a2a32" },
+      },
+      handleScale: { axisPressedMouseMove: true },
+    });
+
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: "#22c55e", downColor: "#ef4444", borderVisible: false,
+      wickUpColor: "#22c55e", wickDownColor: "#ef4444",
+      priceLineColor: "#b3b3bd", priceLineStyle: LineStyle.Dotted,
+    });
+    series.setData(chartData.candles.map((c) => ({
+      time: (c.t + IST_OFFSET) as any, open: c.o, high: c.h, low: c.l, close: c.c,
+    })));
+
+    const closes = chartData.candles.map((c) => c.c);
+    if (effEma && closes.length > 3) {
+      [["#d4d4d8", 9], ["#ff8a3d", 21], ["#ff8a3d", 50]].forEach(([color, period], i) => {
+        const line = chart.addSeries(LineSeries, { color: color as string, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
+        line.setData(chartData.candles.map((c, idx) => ({ time: (c.t + IST_OFFSET) as any, value: ema(closes, period as number)[idx] })));
+      });
+    }
+
+    if (effVwap && chartData.candles.length > 2) {
+      let pv = 0, vv = 0;
+      const vals = chartData.candles.map((c) => {
+        const tp = (c.h + c.l + c.c) / 3;
+        pv += tp * (c.v || 0); vv += c.v || 0;
+        return { time: (c.t + IST_OFFSET) as any, value: vv ? pv / vv : tp };
+      });
+      const vwapLine = chart.addSeries(LineSeries, { color: "#a1a1aa", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
+      vwapLine.setData(vals);
+    }
+
+    if (effPivots && chartData.pivots) {
+      const levels = chartData.pivots as Record<string, number>;
+      const colors: Record<string, string> = {
+        R3: "#ef4444", R2: "#f87171", R1: "#fca5a5", P: "#ff8a3d",
+        S1: "#86efac", S2: "#86efac", S3: "#22c55e",
+        H4: "#ef4444", H3: "#fca5a5", H2: "#fecaca", H1: "#fee2e2",
+        L1: "#dcfce7", L2: "#bbf7d0", L3: "#4ade80", L4: "#22c55e",
+      };
+      const order = overlay === "camarilla"
+        ? ["H4", "H3", "H2", "H1", "L1", "L2", "L3", "L4"]
+        : ["R3", "R2", "R1", "P", "S1", "S2", "S3"];
+      order.forEach((name) => {
+        const price = Number(levels?.[name]);
+        if (!Number.isFinite(price)) return;
+        series.createPriceLine({
+          price, color: colors[name] || "#85858f", lineWidth: 1,
+          lineStyle: name === "P" ? LineStyle.Solid : LineStyle.Dashed,
+          axisLabelVisible: name === "P", title: name,
+        });
+      });
+      if (overlay === "classic" && chartData.cpr) {
+        ([["CPR TC", chartData.cpr.tc], ["CPR P", chartData.cpr.pivot], ["CPR BC", chartData.cpr.bc]] as [string, number][]).forEach(([name, price]) => {
+          if (!Number.isFinite(Number(price))) return;
+          series.createPriceLine({ price: Number(price), color: "#d4d4d8", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: name });
+        });
+      }
+    }
+
+    if (effOiWalls && snapshot?.option_chain) {
+      const walls = snapshot.option_chain.walls;
+      if (walls?.resistance_strike) {
+        series.createPriceLine({ price: Number(walls.resistance_strike), color: "#ef444488", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: "CE WALL" });
+      }
+      if (walls?.support_strike) {
+        series.createPriceLine({ price: Number(walls.support_strike), color: "#22c55e88", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: "PE WALL" });
+      }
+    }
+
+    // Current actionable call's spot trigger and pivot targets. Option premiums
+    // are deliberately not drawn on the spot chart.
+    if (showCalls && chartData.source === "live") {
+      const tradingDate = snapshot?.meta?.trading_date;
+      const call: any = (chartData.calls || []).find((s: any) =>
+        String(s.action || "").startsWith("BUY") &&
+        String(s.created_at || "").slice(0, 10) === tradingDate
+      );
+      const setup = call?.setup || {};
+      const trigger = Number(setup?.trigger_level?.price);
+      if (Number.isFinite(trigger) && trigger > 0) {
+        series.createPriceLine({
+          price: trigger, color: "#d4d4d8", lineWidth: 2, lineStyle: LineStyle.Solid,
+          axisLabelVisible: true, title: "CALL ENTRY",
+        });
+      }
+    }
+
+    const allMarkers: any[] = [];
+
+    if (showPatterns && chartData.source === "live") {
+      const pats = snapshot?.patterns?.[chartTf] || [];
+      pats.filter((p) => p.strength >= 3).slice(-3).forEach((p) => {
+        const candle = chartData.candles[p.index];
+        if (!candle) return;
+        allMarkers.push({
+          time: (candle.t + IST_OFFSET) as any,
+          position: p.bias === "bullish" ? ("belowBar" as const) : ("aboveBar" as const),
+          color: p.bias === "bullish" ? "#22c55e" : p.bias === "bearish" ? "#ef4444" : "#ff8a3d",
+          shape: p.bias === "bullish" ? ("arrowUp" as const) : p.bias === "bearish" ? ("arrowDown" as const) : ("circle" as const),
+          text: minimal ? "" : p.name.replace("Bullish ", "").replace("Bearish ", "").replace("Inside Bar Compression", "IB"),
+          size: 1,
+        });
+      });
+    }
+
+    if (chartData.source === "replay" && chartData.signals.length) {
+      chartData.signals.forEach((s: any) => {
+        allMarkers.push({
+          time: (s.chart_time + IST_OFFSET) as any,
+          position: s.action === "BUY_CE" ? ("belowBar" as const) : ("aboveBar" as const),
+          color: s.outcome === "WIN" ? "#22c55e" : s.outcome === "LOSS" ? "#ef4444" : "#ff8a3d",
+          shape: s.action === "BUY_CE" ? ("arrowUp" as const) : ("arrowDown" as const),
+          text: `${s.action === "BUY_CE" ? "CE" : "PE"} ${s.outcome}`,
+          size: 1.2,
+        });
+      });
+    }
+
+    if (showCalls && chartData.source === "live") {
+      const candles = chartData.candles;
+      const positions = chartData.positions || [];
+      const trades = (chartData.trades || []).slice(0, 24);
+      // A call that was traded is represented by its entry marker instead of
+      // both a signal arrow and a buy arrow on the same candle.
+      const tradedSignalIds = new Set<number>();
+      [...positions, ...trades].forEach((p: any) => {
+        const id = Number(p.signal_id);
+        if (id) tradedSignalIds.add(id);
+      });
+
+      (chartData.calls || []).slice(0, 14).forEach((s: any) => {
+        if (s.id && tradedSignalIds.has(Number(s.id))) return;
+        const c = nearestCandle(candles, istEpoch(s.created_at));
+        if (!c) return;
+        if (s.action === "BUY_CE" || s.action === "BUY_PE") {
+          const isCall = s.action === "BUY_CE";
+          allMarkers.push({
+            time: (c.t + IST_OFFSET) as any,
+            position: isCall ? ("belowBar" as const) : ("aboveBar" as const),
+            color: isCall ? "#22c55e" : "#ef4444",
+            shape: isCall ? ("arrowUp" as const) : ("arrowDown" as const),
+            text: `${isCall ? "CE" : "PE"}${s.confidence ? ` ${s.confidence}` : ""}`,
+            size: 1.4,
+          });
+        } else if (s.action === "NO_TRADE") {
+          allMarkers.push({
+            time: (c.t + IST_OFFSET) as any,
+            position: "aboveBar" as const,
+            color: "#b3b3bd",
+            shape: "circle" as const,
+            text: "WAIT",
+            size: 0.6,
+          });
+        }
+      });
+
+      positions.forEach((p: any) => {
+        const c = nearestCandle(candles, istEpoch(p.entry_ts));
+        if (!c) return;
+        const isCall = String(p.option_type).toUpperCase() === "CE";
+        allMarkers.push({
+          time: (c.t + IST_OFFSET) as any,
+          position: isCall ? ("belowBar" as const) : ("aboveBar" as const),
+          color: "#d4d4d8",
+          shape: isCall ? ("arrowUp" as const) : ("arrowDown" as const),
+          text: `OPEN ${Math.round(Number(p.strike))}${p.option_type}`,
+          size: 1.2,
+        });
+      });
+
+      trades.forEach((t: any) => {
+        const type = String(t.option_type || "").toUpperCase();
+        const isCall = type === "CE";
+        const entry = nearestCandle(candles, istEpoch(t.entry_ts));
+        if (entry) {
+          allMarkers.push({
+            time: (entry.t + IST_OFFSET) as any,
+            position: isCall ? ("belowBar" as const) : ("aboveBar" as const),
+            color: "#d4d4d8",
+            shape: isCall ? ("arrowUp" as const) : ("arrowDown" as const),
+            text: `BUY ${Math.round(Number(t.strike))}${type}`,
+            size: 1,
+          });
+        }
+        const exit = nearestCandle(candles, istEpoch(t.exit_ts));
+        if (exit) {
+          const pnl = Number(t.realized_pnl || 0);
+          const pnlText = `${pnl >= 0 ? "+" : ""}${(Math.round(pnl / 100) / 10).toFixed(1)}k`;
+          allMarkers.push({
+            time: (exit.t + IST_OFFSET) as any,
+            position: pnl >= 0 ? ("aboveBar" as const) : ("belowBar" as const),
+            color: pnl >= 0 ? "#22c55e" : "#ef4444",
+            shape: "square" as const,
+            text: `${shortReason(t.exit_reason)} ${pnlText}`,
+            size: 1,
+          });
+        }
+      });
+    }
+
+    // lightweight-charts requires chronological markers. Merge markers that
+    // land on the same candle/side so the chart stays readable.
+    const merged = new Map<string, any>();
+    for (const m of allMarkers) {
+      const key = `${m.time}:${m.position}`;
+      const row = merged.get(key);
+      if (row) {
+        if (!String(row.text).includes(String(m.text))) row.text = `${row.text} · ${m.text}`;
+      } else {
+        merged.set(key, { ...m });
+      }
+    }
+    const markers = [...merged.values()].sort((a, b) => Number(a.time) - Number(b.time));
+    if (markers.length) createSeriesMarkers(series, markers as any);
+
+    const clickHandler = (param: any) => {
+      if (!param?.time) { setSelectedCandle(null); return; }
+      const candle = nearestCandle(chartData.candles, Number(param.time) - IST_OFFSET);
+      if (!candle) { setSelectedCandle(null); return; }
+      const idx = chartData.candles.findIndex((x: any) => Number(x.t) === Number(candle.t));
+      const prevCandle = idx > 0 ? chartData.candles[idx - 1] : null;
+      const change = prevCandle ? Number(candle.c) - Number(prevCandle.c) : 0;
+      const changePct = prevCandle?.c ? (change / Number(prevCandle.c)) * 100 : 0;
+      const atCandle = (iso: any) => {
+        const ts = istEpoch(iso);
+        return ts != null && nearestCandle([candle], ts)?.t === candle.t;
+      };
+      const payload = {
+        candle,
+        time: candle.time || "",
+        change,
+        changePct,
+        range: Number(candle.h) - Number(candle.l),
+        calls: (chartData.calls || []).filter((s: any) => atCandle(s.created_at)),
+        trades: (chartData.trades || []).filter((t: any) => atCandle(t.entry_ts) || atCandle(t.exit_ts)),
+        positions: (chartData.positions || []).filter((p: any) => atCandle(p.entry_ts)),
+      };
+      setSelectedCandle((cur) => (cur?.candle?.t === candle.t ? null : payload));
+    };
+    chart.subscribeClick(clickHandler);
+
+    chart.timeScale().fitContent();
+    const ro = new ResizeObserver(() => {
+      if (!box.current) return;
+      chart.applyOptions({ width: box.current.clientWidth, height: box.current.clientHeight });
+    });
+    ro.observe(el);
+    return () => {
+      chart.unsubscribeClick(clickHandler);
+      ro.disconnect();
+      chart.remove();
+    };
+  }, [chartData, effPivots, effVwap, effEma, effOiWalls, showPatterns, showCalls, snapshot, chartTf, minimal]);
+
+  const totalReplay = replay?.candles.length || 0;
+
+  return (
+    <section className="panel flex flex-col h-full min-h-0 overflow-hidden">
+      <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-line)] flex-wrap">
+        <div className="flex items-center gap-1.5">
+          <BarChart3 size={13} className="text-[var(--color-up)]" />
+          <span className="text-[12px] font-bold tracking-wide">NIFTY 50</span>
+          <span className="text-[10.5px] text-[var(--color-dim)]">· {pivotRef === "spot" ? "SPOT" : "FUTURES"}</span>
+          {replayMode && <Chip tone="violet" className="!text-[10.5px]">REPLAY {replay?.date || ""}</Chip>}
+        </div>
+        <div className="num text-[16px] font-bold">{fmt.num(last?.c, 2)}</div>
+        <span className={clsx("num text-[11px]", up ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+          {fmt.num((last?.c || 0) - (prev?.c || 0), 2)}
+        </span>
+
+        <div className="flex-1" />
+
+        <Tip text="Chart timeframe. Signals are still evaluated on completed candles, not the current partial bar." side="bottom">
+          <Segmented value={chartTf} onChange={setChartTf} options={["1m", "3m", "5m", "15m"].map((v) => ({ value: v, label: v }))} />
+        </Tip>
+        {!minimal && (
+          <>
+            <Tip text="Use spot or futures as the pivot reference." side="bottom">
+              <Segmented value={pivotRef} onChange={(v) => setPivotRef(v as any)} options={[{ value: "spot", label: "SPOT" }, { value: "futures", label: "FUT" }]} />
+            </Tip>
+            <Tip text="Choose the pivot overlay: Fibonacci, classic, Camarilla or previous week." side="bottom">
+              <Segmented value={overlay} onChange={(v) => setOverlay(v as any)} options={[{ value: "fib", label: "FIB" }, { value: "classic", label: "CLASSIC" }, { value: "camarilla", label: "CAM" }, { value: "weekly", label: "WEEKLY" }]} />
+            </Tip>
+          </>
+        )}
+      </div>
+
+      <div className="flex items-center gap-1 px-3 py-1.5 border-b border-[var(--color-line)] text-[11px] flex-wrap">
+        <Toggle on={showCalls} onClick={() => setShowCalls((v) => !v)} label="CALLS / DECISIONS" color="#22c55e" tip="Show or hide call arrows, WAIT dots, paper entries, exits and the current call plan." />
+        {minimal ? (
+          <span className="text-[var(--color-dim)] flex items-center gap-2">
+            <span className="w-1.5 h-1.5 rounded-full bg-[#ff8a3d]" /> Pivots
+            <span className="w-1.5 h-1.5 rounded-full bg-[#a1a1aa]" /> VWAP
+            <span className="w-1.5 h-1.5 rounded-full bg-[#d4d4d8]" /> EMA
+            <span className="w-1.5 h-1.5 rounded-full bg-[#f87171]" /> OI walls
+            <span className="w-1.5 h-1.5 rounded-full bg-[#ff8a3d]" /> Patterns
+          </span>
+        ) : (
+          <>
+            <Toggle on={showPivots} onClick={() => toggle("showPivots")} label="PIVOTS" color="#ff8a3d" tip="Daily pivot levels from the previous session." />
+            <Toggle on={showVwap} onClick={() => toggle("showVwap")} label="VWAP" color="#a1a1aa" tip="Volume-weighted average price for the visible session." />
+            <Toggle on={showEma} onClick={() => toggle("showEma")} label="EMA" color="#d4d4d8" tip="EMA 9 / 21 / 50 ribbon. Alignment is part of the trend context." />
+            <Toggle on={showOiWalls} onClick={() => toggle("showOiWalls")} label="OI WALLS" color="#f87171" tip="Highest call and put open-interest strikes from the live chain." />
+            <Toggle on={showPatterns} onClick={() => setShowPatterns((v) => !v)} label="PATTERNS" color="#ff8a3d" tip="Candlestick patterns that passed the strength filter." />
+          </>
+        )}
+        <div className="flex-1" />
+        {chartData.source === "live" && (
+          <span className="text-[var(--color-dim)] flex items-center gap-1">
+            <Waves size={10} /> RSI {fmt.num(ind?.rsi14, 1)} · ATR {fmt.num(ind?.atr14, 1)}
+            <span className="hidden xl:inline text-[var(--color-dim)]/80">· click a candle for OHLC</span>
+            {!minimal && <> · VWAP {fmt.num(ind?.vwap?.vwap, 2)} · VolZ {fmt.num(ind?.volume_z, 2)}</>}
+          </span>
+        )}
+        {chartData.source === "replay" && (
+          <button className="btn btn-ghost !py-0.5 !text-[11px]" onClick={() => { setReplayMode(false); setPlaying(false); }}>
+            <RotateCcw size={10} /> Exit replay
+          </button>
+        )}
+      </div>
+
+      <div className="relative flex-1 min-h-[180px]" ref={box}>
+        {!chartData.candles.length && (
+          <div className="absolute inset-0 flex items-center justify-center text-[12px] text-[var(--color-dim)]">Waiting for the first snapshot…</div>
+        )}
+        <div className="absolute left-2.5 top-2 z-10 pointer-events-none rounded-md border border-[var(--color-line)] bg-[#08080a]/85 px-2 py-1.5 text-[11px] leading-relaxed backdrop-blur">
+          <div className="flex gap-2 num">
+            <span className="text-[var(--color-dim)]">O</span><span>{fmt.num(last?.o, 1)}</span>
+            <span className="text-[var(--color-dim)]">H</span><span className="text-[var(--color-up)]">{fmt.num(last?.h, 1)}</span>
+            <span className="text-[var(--color-dim)]">L</span><span className="text-[var(--color-down)]">{fmt.num(last?.l, 1)}</span>
+            <span className="text-[var(--color-dim)]">C</span><span className={up ? "text-[var(--color-up)]" : "text-[var(--color-down)]"}>{fmt.num(last?.c, 1)}</span>
+          </div>
+          <div className="flex gap-2 num mt-0.5 text-[var(--color-muted)]">
+            <span>EMA {ind?.ema_alignment || "—"}</span>
+            <span>·</span><span>{ind?.vwap?.above ? "Above VWAP" : "Below VWAP"}</span>
+          </div>
+          {showCalls && callPlan && (
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-white/5 pt-1 text-[10.5px]">
+              <span className="num text-[#d4d4d8]">CALL ENTRY {fmt.num(callPlan.entry, 1)}</span>
+              {callPlan.targets.map((t: number, i: number) => (
+                <span key={i} className="num text-[var(--color-up)]">T{i + 1} {fmt.num(t, 1)}</span>
+              ))}
+              <span className="text-[var(--color-dim)]">{callPlan.name}</span>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {selectedCandle && (
+        <div className="border-t border-[var(--color-line)] bg-[#0b0b0e] px-3 py-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px]">
+          <span className="num font-semibold text-[var(--color-orange)]">{selectedCandle.time || "—"}</span>
+          <span className="num text-[var(--color-muted)]">
+            O {fmt.num(selectedCandle.candle.o, 1)} · H {fmt.num(selectedCandle.candle.h, 1)} · L {fmt.num(selectedCandle.candle.l, 1)} · C {fmt.num(selectedCandle.candle.c, 1)}
+          </span>
+          <span className={clsx("num font-medium", selectedCandle.change >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+            {selectedCandle.change >= 0 ? "+" : ""}{fmt.num(selectedCandle.change, 1)} ({selectedCandle.change >= 0 ? "+" : ""}{fmt.num(selectedCandle.changePct, 2)}%)
+          </span>
+          <span className="text-[var(--color-dim)] num">Range {fmt.num(selectedCandle.range, 1)}</span>
+          <span className="text-[var(--color-dim)] num">Vol {Number(selectedCandle.candle.v || 0) > 0 ? fmt.num(selectedCandle.candle.v, 0) : "—"}</span>
+          <div className="flex-1" />
+          {[...selectedCandle.calls, ...selectedCandle.positions, ...selectedCandle.trades].length === 0 ? (
+            <span className="text-[var(--color-dim)]">No call or trade on this candle.</span>
+          ) : (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {selectedCandle.calls.map((s, i) => (
+                <Chip key={`c${i}`} tone={String(s.action).startsWith("BUY") ? (s.action === "BUY_CE" ? "up" : "down") : "muted"}>
+                  {String(s.action).startsWith("BUY") ? `${s.action === "BUY_CE" ? "CE" : "PE"} ${s.confidence}` : "WAIT"}
+                </Chip>
+              ))}
+              {selectedCandle.positions.map((p, i) => (
+                <Chip key={`p${i}`} tone="info">OPEN {Math.round(Number(p.strike))}{p.option_type}</Chip>
+              ))}
+              {selectedCandle.trades.map((t, i) => (
+                <Chip key={`t${i}`} tone={Number(t.realized_pnl || 0) >= 0 ? "up" : "down"}>
+                  {t.exit_reason || "TRADE"} {Number(t.realized_pnl || 0) >= 0 ? "+" : ""}{fmt.inr(t.realized_pnl)}
+                </Chip>
+              ))}
+            </div>
+          )}
+          <Tip text="Clear the selected candle." side="left">
+            <button className="btn btn-ghost !px-2 !py-1 !text-[10.5px]" onClick={() => setSelectedCandle(null)}>Clear</button>
+          </Tip>
+        </div>
+      )}
+
+      {replayMode && replay && (
+        <div className="border-t border-[var(--color-line)] bg-[#111114] px-3 py-2 flex items-center gap-2">
+          <button className="btn !px-2 !py-1" title={playing ? "Pause replay" : "Play replay"} onClick={() => setPlaying((v) => !v)}>
+            {playing ? <Pause size={12} /> : <Play size={12} />}
+          </button>
+          <span className="text-[11px] text-[var(--color-dim)] num w-[76px]">{chartData.candles[chartData.candles.length - 1]?.time || "—"}</span>
+          <input
+            type="range" title="Scrub through the replay." min={5} max={totalReplay} value={Math.min(replayStep, totalReplay)}
+            onChange={(e) => { setPlaying(false); setReplayStep(Number(e.target.value)); }}
+            className="flex-1 accent-[#22c55e]"
+          />
+          <span className="text-[11px] text-[var(--color-muted)] num">{Math.min(replayStep, totalReplay)}/{totalReplay}</span>
+          <span className="text-[10.5px] text-[var(--color-dim)]">Replay {replay.date} · {replay.scenario}</span>
+          <Segmented value="5m" onChange={() => {}} options={[{ value: "5m", label: "5m" }]} size="xs" />
+        </div>
+      )}
+    </section>
+  );
+}
+
+function Toggle({ on, onClick, label, color, tip }: { on: boolean; onClick: () => void; label: string; color: string; tip?: string }) {
+  const button = (
+    <button
+      onClick={onClick}
+      className={clsx("flex items-center gap-1 rounded px-1.5 py-0.5 border transition", on ? "border-[var(--color-line2)] bg-[#1e1e24] text-[var(--color-fg)]" : "border-transparent text-[var(--color-dim)]")}
+    >
+      {on ? <Eye size={10} /> : <EyeOff size={10} />}
+      <span className="w-1.5 h-1.5 rounded-full" style={{ background: on ? color : "#3a3a45" }} />
+      {label}
+    </button>
+  );
+  return tip ? <Tip text={tip} side="bottom">{button}</Tip> : button;
+}
