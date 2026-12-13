@@ -36,6 +36,7 @@ async def execute_scan(
     use_ai: bool = True,
     scan_id: str | None = None,
     sim_time: str | None = None,
+    origin: str = "manual",
 ) -> dict[str, Any]:
     channel = f"scan:{scan_id}" if scan_id else None
 
@@ -46,6 +47,12 @@ async def execute_scan(
 
     if channel:
         await emit({"event": "scan_start", "pivot_ref": pivot_ref})
+
+    try:
+        from backend.services import paper_sessions
+        paper_sessions.ensure_session()
+    except Exception:
+        paper_sessions = None
 
     settings = get_settings(redact=False)
     constraints = dict(settings.get("risk") or {})
@@ -135,6 +142,9 @@ async def execute_scan(
                         f"{created.strftime('%H:%M')} IST. Reusing the existing card (15-min cooldown)."
                     )
                     signal["id"] = prev.get("id")
+                    if paper_sessions:
+                        paper_sessions.log_feed(snap, signal, origin)
+                        paper_sessions.log_decision(signal, origin, skip_reason="duplicate_signal")
                     return signal
         except Exception as exc:
             log.debug("cooldown check skipped: %s", exc)
@@ -145,6 +155,9 @@ async def execute_scan(
     await asyncio.to_thread(log_scan_event, "scan", f"{signal['action']} {signal.get('confidence')}")
     if channel:
         await emit({"event": "scan_saved", "signal_id": signal_id})
+    if paper_sessions:
+        paper_sessions.log_feed(snap, signal, origin)
+        paper_sessions.log_decision(signal, origin)
     return signal
 
 

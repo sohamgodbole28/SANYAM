@@ -203,6 +203,21 @@ class PaperBroker:
             )
         return self.account()
 
+    def set_wallet(self, starting_cash: float, reset_realized: bool = False) -> dict[str, Any]:
+        """Set the wallet for a new paper session without deleting trade history."""
+        cash = max(float(starting_cash), 0.0)
+        now = datetime.now(IST).isoformat()
+        with self._lock, self.conn:
+            acct = self.conn.execute("SELECT realized FROM pb_account WHERE book=?", (self.book,)).fetchone()
+            realized = 0.0 if reset_realized else float((acct or {})["realized"] or 0)
+            self.conn.execute(
+                "INSERT INTO pb_account(book, starting_cash, cash, realized, created_at, updated_at) "
+                "VALUES(?,?,?,?,?,?) ON CONFLICT(book) DO UPDATE SET starting_cash=excluded.starting_cash, "
+                "cash=excluded.cash, realized=excluded.realized, updated_at=excluded.updated_at",
+                (self.book, cash, cash, realized, now, now),
+            )
+        return self.account()
+
     def _account_row(self) -> dict[str, Any]:
         row = self.conn.execute("SELECT * FROM pb_account WHERE book=?", (self.book,)).fetchone()
         return dict(row) if row else {}

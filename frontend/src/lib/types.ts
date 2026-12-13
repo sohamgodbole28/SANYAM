@@ -562,8 +562,41 @@ export interface AiRole {
   has_key?: boolean;
 }
 
+export interface PaperSettings {
+  mode: "manual" | "autonomous";
+  wallet_mode: "continue" | "new";
+  starting_cash: number;
+  autonomous_scan_seconds: number;
+  autonomous_use_ai: boolean;
+  feed_log_seconds: number;
+  log_feed: boolean;
+}
+
+export interface PaperSession {
+  date: string;
+  mode: string;
+  wallet_mode: string;
+  starting_cash: number;
+  ending_cash?: number | null;
+  ending_equity?: number | null;
+  realized_pnl?: number | null;
+  trades?: number | null;
+  today_trades?: number;
+  status: "open" | "closed" | string;
+  created_at?: string;
+  closed_at?: string | null;
+  current_cash?: number;
+  current_equity?: number;
+  current_realized?: number;
+  day_pnl?: number;
+  open_positions?: number;
+  day_return_pct?: number;
+  logs_dir?: string;
+}
+
 export interface Settings {
   risk: RiskSettings;
+  paper?: PaperSettings;
   ai: {
     enabled: boolean;
     fallback_to_fast: boolean;

@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { api, WS_BASE } from "./api";
 import type {
-  AnalyticsData, DailyState, Dataset, PaperAccount, PaperOrder, PaperPosition, PaperTrade, PracticeResult,
+  AnalyticsData, DailyState, Dataset, PaperAccount, PaperOrder, PaperPosition, PaperSession, PaperTrade, PracticeResult,
   ProviderInfo, ReplayData, Settings, Signal, Snapshot,
 } from "./types";
 
@@ -46,6 +46,8 @@ interface State {
   paperPositions: PaperPosition[];
   paperOrders: PaperOrder[];
   paperHistory: any[];
+  paperSession: PaperSession | null;
+  paperSessions: PaperSession[];
   practice: PracticeResult | null;
   loadingPractice: boolean;
   datasets: Dataset[];
@@ -92,6 +94,10 @@ interface State {
   dismiss: (id: number) => Promise<void>;
   closeTrade: (id: number, reason?: string) => Promise<void>;
   resetPaper: (startingCash?: number) => Promise<void>;
+  fetchPaperSession: () => Promise<void>;
+  configurePaperSession: (patch: any) => Promise<void>;
+  setPaperMode: (mode: "manual" | "autonomous") => Promise<void>;
+  startPaperSession: (walletMode: "continue" | "new", startingCash: number) => Promise<void>;
   runPractice: (source?: string, days?: number, startingCash?: number, useAi?: boolean) => Promise<PracticeResult | null>;
   fetchPractice: () => Promise<void>;
   fetchDatasets: () => Promise<void>;
@@ -145,6 +151,7 @@ interface State {
 let stateInFlight = false;
 let lastStateAt = 0;
 const seenClosedPositions = new Set<number>();
+const seenOpenPositions = new Set<number>();
 
 export const useStore = create<State>()((set, get) => ({
   snapshot: null,
@@ -155,6 +162,8 @@ export const useStore = create<State>()((set, get) => ({
   paperPositions: [],
   paperOrders: [],
   paperHistory: [],
+  paperSession: null,
+  paperSessions: [],
   practice: null,
   loadingPractice: false,
   datasets: [],
@@ -226,18 +235,47 @@ export const useStore = create<State>()((set, get) => ({
         paperPositions: data.paper_positions || [],
         paperOrders: data.paper_orders || [],
         paperHistory: data.paper_trade_history || [],
+        paperSession: data.paper_session || null,
         daily: data.daily,
         settings: data.settings,
         booted: true,
         error: null,
       });
+      const positions: any[] = data.paper_positions || [];
+      const nowOpen = new Set(positions.map((p: any) => Number(p.id)));
+      // A new paper position appeared (manual or autonomous). Surface it as a
+      // real BUY alert with the filled contract and risk levels.
+      if (!wasBooted) {
+        nowOpen.forEach((id) => seenOpenPositions.add(id));
+      } else {
+        for (const p of positions) {
+          const id = Number(p.id);
+          if (seenOpenPositions.has(id) || seenClosedPositions.has(id)) continue;
+          seenOpenPositions.add(id);
+          // A manual fill follows the user's click and the signal alert they
+          // already saw. Only autonomous entries need a fresh full-screen alert.
+          if (p.meta?.origin !== "autonomous") continue;
+          const isCall = String(p.option_type || "").toUpperCase() === "CE";
+          get().pushCallAlert({
+            kind: "BUY",
+            side: isCall ? "CALL" : "PUT",
+            title: isCall ? "BUY CALL" : "BUY PUT",
+            contract: p.contract || `NIFTY ${p.expiry || ""} ${Math.round(Number(p.strike || 0))} ${p.option_type || ""}`.trim(),
+            entry: Number(p.avg_price || 0),
+            ltp: Number(p.ltp || p.avg_price || 0),
+            sl: Number(p.sl || 0),
+            tp: Number(p.tp || 0),
+            note: `AUTO PAPER · ${p.lots ? `${p.lots} lot(s) · ` : ""}${p.qty || ""} qty`,
+          });
+        }
+      }
       // A position that disappeared was closed by SL/TP/profit-lock/momentum/
       // square-off. Surface it as a real SELL call, with the broker's reason.
       if (wasBooted && prevOpen.size) {
-        const nowOpen = new Set((data.paper_positions || []).map((p: any) => Number(p.id)));
         const history: any[] = data.paper_trade_history || [];
         for (const id of prevOpen) {
           if (nowOpen.has(id) || seenClosedPositions.has(id)) continue;
+          seenOpenPositions.delete(id);
           const closed = history.find((t) => Number(t.id) === id);
           if (!closed) continue;
           seenClosedPositions.add(id);
@@ -253,6 +291,11 @@ export const useStore = create<State>()((set, get) => ({
             note: `Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · ${closed.qty || ""} qty`,
           });
         }
+      }
+      // Keep the open-position memory in sync even if a position vanished
+      // without a matching history row yet.
+      for (const id of Array.from(seenOpenPositions)) {
+        if (!nowOpen.has(id)) seenOpenPositions.delete(id);
       }
       if (!get().providers || Object.keys(get().providers).length === 0) get().fetchProviders();
     } catch (e: any) {
@@ -366,10 +409,51 @@ export const useStore = create<State>()((set, get) => ({
     }
   },
 
+  fetchPaperSession: async () => {
+    try {
+      const res = await api.paperSession();
+      set({ paperSession: res.session || null, paperSessions: res.recent || [] });
+    } catch {}
+  },
+
+  configurePaperSession: async (patch) => {
+    try {
+      const res = await api.configurePaperSession(patch);
+      set((s) => ({
+        paperSession: res.session || s.paperSession,
+        settings: s.settings ? { ...s.settings, paper: res.paper } : s.settings,
+      }));
+      toast.success("Paper engine updated", { description: res.paper?.mode === "autonomous" ? "Autonomous paper mode is ON." : "Manual paper mode is ON." });
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Could not update paper engine", { description: String(e?.message || e) });
+    }
+  },
+
+  setPaperMode: async (mode) => {
+    await get().configurePaperSession({ mode });
+  },
+
+  startPaperSession: async (walletMode, startingCash) => {
+    try {
+      const res = await api.startPaperSession({ wallet_mode: walletMode, starting_cash: startingCash });
+      const amount = Number(res.session?.starting_cash ?? startingCash);
+      set({ paperSession: res.session || get().paperSession });
+      toast.success("Paper session wallet set", {
+        description: `₹${amount.toLocaleString("en-IN")} ${walletMode === "continue" ? "continued from the previous session" : "new fund"}.`,
+      });
+      await get().fetchState({ silent: true });
+      await get().fetchPaperSession();
+    } catch (e: any) {
+      toast.error("Could not set session wallet", { description: String(e?.message || e) });
+    }
+  },
+
   resetPaper: async (startingCash = 100000) => {
     try {
       await api.resetPaper(startingCash);
       seenClosedPositions.clear();
+      seenOpenPositions.clear();
       toast.success("Paper account reset", { description: `Cash ₹${Number(startingCash).toLocaleString("en-IN")}` });
       await get().fetchState({ silent: true });
     } catch (e: any) {

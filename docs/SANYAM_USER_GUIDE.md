@@ -247,7 +247,14 @@ The three top-level tabs are **Signals**, **Replay** and **Paper**. Settings is 
 3. Confirm the feed is fresh and the header shows **LIVE/UPSTOX**.
 4. Check **Event risk**, India VIX and the news panel.
 5. Confirm your risk settings and daily lock status.
-6. Keep the browser tab open and the machine awake.
+6. Set today's paper wallet on **Paper → Account → Paper session**:
+   **Continue previous wallet** or **Start with new fund** → **Apply today's wallet**.
+7. Choose **Manual** or **Auto** on the mode toggle (header or Paper desk).
+   In **Auto**, confirm the scan cadence, feed cadence and whether the AI audit
+   should run. Then press **Save auto controls**.
+8. Keep the browser tab open and the machine awake. In **Auto**, the backend keeps
+   running even if the browser is closed; the browser is only needed to watch and
+   to change settings.
 
 ### At the open
 
@@ -261,17 +268,23 @@ The three top-level tabs are **Signals**, **Replay** and **Paper**. Settings is 
 
 1. Watch **Today's Call**.
 2. Read the **Why**, **Context** and **AI audit** tabs.
-3. If the call qualifies, take a **paper trade** or **skip** it.
-4. Let the paper broker manage the stop and target.
-5. Use **Stop for today** if you notice yourself forcing trades.
+3. In **Manual**, take a **paper trade** or **skip** it. In **Auto**, entries are
+   placed for you on the saved strategy, subject to every risk guard.
+4. Let the paper broker manage the stop and target. Each open position is
+   monitored independently.
+5. Use **Stop for today** if you notice yourself forcing trades. It stops both
+   manual and autonomous entries for the day.
 6. Do not override the risk plan.
 
 ### After the close
 
 1. Review **Paper → Account** and the closed trades.
-2. Open **Replay** and inspect the decision trace if needed.
-3. Check the chain archive captured the day.
-4. Back up `data/` if the day matters to you.
+2. Open **Paper → Sessions** and inspect the day's decisions, orders, feed and
+   events. The final `session.json` is written at 15:30.
+3. Open **Replay** and inspect the decision trace if needed.
+4. Check the chain archive captured the day.
+5. Back up `data/` if the day matters to you — it contains the paper database,
+   the day-wise session logs and the option-chain archive.
 
 ---
 
@@ -289,7 +302,8 @@ The header is the only permanent control strip.
 | **AI / NO AI** | Whether an AI audit is configured and enabled | The deterministic engine remains authoritative |
 | **Signals** | Go to the live chart and call | Default screen |
 | **Replay** | Go to replay/backtest playback | Uses the same engine and paper broker |
-| **Paper** | Go to the paper account and data tools | Account, Backtest, Validation, Data |
+| **Paper** | Go to the paper account and data tools | Account, Sessions, Backtest, Validation, Data |
+| **Manual / Auto** | Switches the paper engine mode | Manual: you place entries. Auto: the backend places paper entries on the saved strategy. Exits are always monitored |
 | **Stop for today** | Manual kill switch | Blocks new entries for the rest of the day; existing positions keep their stop/target |
 | **Resume day** | Clears the daily lock | Use deliberately; it also clears an auto lock for the day |
 | **Refresh** | Runs a fresh scan | Uses the configured AI setting |
@@ -485,9 +499,85 @@ Open **Paper** in the header.
 | **SIMULATED FILLS** | Confirms every fill is paper-only |
 | **RISK ARMED** | Risk guards are active |
 | **DAILY LOCK** | New entries are blocked today |
-| **Reset icon** | Resets the paper account, positions, orders and paper history |
+| **Manual / Auto** | Switches the paper engine between manual entries and autonomous paper trading |
+| **Reset icon** | Resets the paper account, positions, orders and paper history (day logs are kept) |
 
-### 10.2 Account tab
+### 10.2 Manual vs autonomous paper engine
+
+The paper account has two modes. The toggle sits in the header **and** on the
+Paper desk.
+
+| Mode | What happens |
+|---|---|
+| **Manual** | Sanyam suggests the call. You place the paper order yourself with **Paper Trade**. Open positions are still monitored and exited by the engine. |
+| **Autonomous** | The backend scans on the saved strategy and risk settings and opens paper positions automatically while the market is open. The same independent monitor handles every exit. |
+
+Autonomous mode is paper-only and guarded:
+
+- it runs only on trading days between 09:15 and 15:30 IST;
+- it needs a fresh market feed; a stale Upstox snapshot suppresses new buys;
+- it obeys daily loss cap, max trades/day, loss-streak pause, **Stop for today**
+  and **Max open positions**;
+- it skips duplicate signals and a contract that is already open;
+- it uses exactly the same decision engine, confluence, sizing and charges as
+  the manual card;
+- the browser auto-scan pauses while autonomous mode is on, so the backend is
+  the single source of decisions.
+
+While autonomous mode is on, the manual **Paper Trade** button is disabled. Switch
+back to **Manual** to place orders yourself. Exits never wait for the mode.
+
+#### Setting the wallet
+
+Do this **before the first trade** of the day:
+
+1. Open **Paper → Account → Paper session**.
+2. Choose **Continue previous wallet** or **Start with new fund**.
+3. For a new fund, type the amount (minimum ₹1,000).
+4. Press **Apply today's wallet**.
+
+After the first trade the button becomes **Save for next session** — a day that
+has already traded cannot be rewritten. **Continue** uses the previous session's
+ending equity. **New fund** keeps trade history but starts the session's realized
+P&L at zero.
+
+#### Autonomous controls
+
+| Control | Meaning |
+|---|---|
+| **Scan every** | How often the backend looks for a new entry (15–300 seconds; default 60) |
+| **Feed snapshot every** | How often the live tape is written to the day log (1–30 minutes; default 5) |
+| **AI audit in auto** | Let the configured AI audit confirm, downgrade or veto a signal. Off by default; the deterministic engine remains authoritative |
+| **Save auto controls** | Persists the cadence and AI choice |
+
+The engine still reads strategy, risk, RR preset, profit lock and exit settings
+from **Settings**. Changing them applies to the next scan.
+
+### 10.3 Day-wise session logs
+
+Every scan, order, feed snapshot and lifecycle event is appended to
+`data/sessions/YYYY-MM-DD/`:
+
+| File | What it records |
+|---|---|
+| `feed.jsonl` | Spot, VIX, PCR, max pain, walls, session phase, feed health and source |
+| `decisions.jsonl` | Action, confidence, setup, contract, entry/stop/target, confluence, AI verdict, no-trade reasons, skip reason |
+| `orders.jsonl` | Every simulated BUY/SELL with quantity, fill price, charges, exit reason and realized P&L |
+| `events.jsonl` | Session start/close, mode changes, wallet changes, auto entries/rejections, market phase, errors |
+| `session.json` | Final summary written at 15:30 |
+
+Open **Paper → Sessions** to review a day:
+
+- pick the day at the top;
+- switch between **Decisions**, **Orders**, **Market feed** and **Events**;
+- click any decision row to inspect the complete JSON record;
+- **Pause** stops the 8-second auto-refresh, **Reload** fetches now;
+- **Export** downloads that day's log as JSONL.
+
+Logs are local and excluded from git. They are not deleted by a paper-account
+reset; only the broker’s positions/orders are reset.
+
+### 10.4 Account tab
 
 | Card | Meaning |
 |---|---|
@@ -520,7 +610,7 @@ Closed positions with:
 - exit reason,
 - net realised P&L.
 
-### 10.3 Backtest tab
+### 10.5 Backtest tab
 
 | Control | What it does |
 |---|---|
@@ -542,7 +632,7 @@ Closed positions with:
 | **Loss-control** | On | 8 | 10% | 22% |
 | **Max-profit** | On | 8 | 10% | 25% |
 
-### 10.4 Validation tab
+### 10.6 Validation tab
 
 The locked walk-forward check. It needs at least four imported sessions to run.
 
@@ -559,7 +649,7 @@ The locked walk-forward check. It needs at least four imported sessions to run.
 | **Test daily results** | Daily P&L on the held-out window |
 | **Out-of-sample trades** | Trades the locked profile produced on unseen sessions |
 
-### 10.5 Data tab
+### 10.7 Data tab
 
 #### Import a session
 
@@ -1260,7 +1350,16 @@ The current sample is small. More sessions are needed before calling the edge du
 5. **Live hybrid confirmation is not fully automated.**
 6. **Daily Upstox token refresh is manual.**
 7. **The AI can be slow.** Reasoning models may take 20–40 seconds.
-8. **No guarantee.** Markets change; a backtest is not a promise.
+8. **Autonomous mode is snapshot-driven.** It scans on the configured cadence
+   (15–300 seconds) and fills at the current option bid/ask, not on ticks. The
+   day log is a feed-snapshot log, not a raw tick tape.
+9. **The backend must stay running for autonomous entries and exits.** The
+   browser can be closed once the backend is up; it is only the control and
+   monitoring surface.
+10. **In-memory day state is rebuilt from the database.** A restart keeps the
+    paper account, positions and log files. A session already traded is not
+    rewound.
+11. **No guarantee.** Markets change; a backtest is not a promise.
 
 ---
 

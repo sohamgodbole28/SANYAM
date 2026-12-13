@@ -75,6 +75,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "token_updated_at": "", "token_expires_at": "",
         "read_only": True, "status": "not_configured",
     },
+    "paper": {
+        "mode": "manual",
+        "wallet_mode": "continue",
+        "starting_cash": 100000.0,
+        "autonomous_scan_seconds": 60,
+        "autonomous_use_ai": False,
+        "feed_log_seconds": 300,
+        "log_feed": True,
+    },
     "ui": {
         "pivot_ref": "spot",
         "pivot_overlay": "fib",
@@ -177,6 +186,20 @@ def ensure_db() -> None:
                 created_at TEXT NOT NULL,
                 event TEXT NOT NULL,
                 detail TEXT
+            );
+            CREATE TABLE IF NOT EXISTS paper_sessions (
+                date TEXT PRIMARY KEY,
+                mode TEXT NOT NULL DEFAULT 'manual',
+                wallet_mode TEXT NOT NULL DEFAULT 'continue',
+                starting_cash REAL NOT NULL,
+                ending_cash REAL,
+                ending_equity REAL,
+                realized_pnl REAL DEFAULT 0,
+                trades INTEGER DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'open',
+                created_at TEXT NOT NULL,
+                closed_at TEXT,
+                meta TEXT
             );
             """
         )

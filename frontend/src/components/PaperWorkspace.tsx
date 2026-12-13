@@ -2,13 +2,16 @@
 
 import { useEffect, useState } from "react";
 import {
-  Database, FlaskConical, RefreshCw, RotateCcw, ShieldCheck, Wallet,
+  Database, FlaskConical, RefreshCw, RotateCcw, ScrollText, ShieldCheck, Wallet,
 } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
 import DataWorkspace from "./DataWorkspace";
 import ValidationPanel from "./ValidationPanel";
+import PaperSessionCard from "./PaperSessionCard";
+import PaperModeToggle from "./PaperModeToggle";
+import PaperSessionLogs from "./PaperSessionLogs";
 import { Chip, SectionTitle, Spinner, Tip } from "./ui/Bits";
 
 const PROFILES: Record<string, { label: string; patch: any }> = {
@@ -25,7 +28,7 @@ export default function PaperWorkspace() {
     fetchPractice, daily, settings,
   } = useStore();
   const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
-  const [tab, setTab] = useState<"account" | "practice" | "validation" | "data">("account");
+  const [tab, setTab] = useState<"account" | "logs" | "practice" | "validation" | "data">("account");
   const [profile, setProfile] = useState("max_profit");
   const [sessions, setSessions] = useState(7);
 
@@ -73,6 +76,7 @@ export default function PaperWorkspace() {
         <nav className="flex items-center gap-0.5">
           {[
             { id: "account", label: "Account", icon: <Wallet size={11} />, tip: "Open paper position, orders and closed trades." },
+            { id: "logs", label: "Sessions", icon: <ScrollText size={11} />, tip: "Day-wise feed, decision, order and event logs. Every scan is kept on disk." },
             { id: "practice", label: "Backtest", icon: <FlaskConical size={11} />, tip: "Run the production engine over imported sessions with full charges and next-minute fills." },
             { id: "validation", label: "Validation", icon: <ShieldCheck size={11} />, tip: "Locked walk-forward profiles and out-of-sample checks." },
             { id: "data", label: "Data", icon: <Database size={11} />, tip: "Upstox imports, datasets, chain archive and data quality." },
@@ -84,6 +88,7 @@ export default function PaperWorkspace() {
             </Tip>
           ))}
         </nav>
+        <PaperModeToggle compact />
         <Tip text="Reset the paper account to its starting cash. This clears paper positions, orders and closed paper history." side="bottom">
           <button className="btn btn-ghost !px-2 !py-1.5" onClick={() => resetPaper(paperAccount?.starting_cash || 100000)} aria-label="Reset paper account">
             <RotateCcw size={12} />
@@ -92,14 +97,16 @@ export default function PaperWorkspace() {
       </div>
 
       {tab === "account" && (
-        <div className="grid grid-cols-1 xl:grid-cols-[1.1fr_1fr] gap-3">
-          <div className="space-y-3">
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <Stat label="Equity" value={fmt.inr(equity)} tone="up" />
-              <Stat label="Cash" value={fmt.inr(paperAccount?.cash)} />
-              <Stat label="Realized" value={fmt.inr(paperAccount?.realized_pnl)} tone={(paperAccount?.realized_pnl || 0) >= 0 ? "up" : "down"} />
-              <Stat label="Open" value={String(paperAccount?.open_positions ?? 0)} />
-            </div>
+        <div className="space-y-3">
+          <PaperSessionCard />
+          <div className="grid grid-cols-1 xl:grid-cols-[1.1fr_1fr] gap-3">
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <Stat label="Equity" value={fmt.inr(equity)} tone="up" />
+                <Stat label="Cash" value={fmt.inr(paperAccount?.cash)} />
+                <Stat label="Realized" value={fmt.inr(paperAccount?.realized_pnl)} tone={(paperAccount?.realized_pnl || 0) >= 0 ? "up" : "down"} />
+                <Stat label="Open" value={String(paperAccount?.open_positions ?? 0)} />
+              </div>
 
             <div className="rounded-xl border border-[var(--color-line)] bg-[#111114] p-3">
               <div className="flex items-center justify-between">
@@ -177,7 +184,10 @@ export default function PaperWorkspace() {
             </div>
           </div>
         </div>
+        </div>
       )}
+
+      {tab === "logs" && <PaperSessionLogs />}
 
       {tab === "practice" && (
         <div className="space-y-3">

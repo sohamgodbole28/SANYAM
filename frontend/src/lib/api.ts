@@ -39,6 +39,14 @@ export const api = {
   paperPositions: () => request<any>("/api/paper/positions"),
   paperOrders: () => request<any>("/api/paper/orders"),
   paperOrder: (body: any) => request<any>("/api/paper/orders", { method: "POST", body: JSON.stringify(body) }),
+  paperSession: () => request<any>("/api/paper/session"),
+  configurePaperSession: (body: any) =>
+    request<any>("/api/paper/session/config", { method: "POST", body: JSON.stringify(body) }),
+  startPaperSession: (body: any) =>
+    request<any>("/api/paper/session/start", { method: "POST", body: JSON.stringify(body) }),
+  paperSessions: (limit = 30) => request<any>(`/api/paper/sessions?limit=${limit}`),
+  paperSessionLogs: (date: string, kind = "decisions", tail = 200) =>
+    request<any>(`/api/paper/sessions/${date}/logs?kind=${kind}&tail=${tail}`),
   closeTrade: (id: number, body: any = {}) =>
     request<any>(`/api/paper/positions/${id}/close`, { method: "POST", body: JSON.stringify(body) }),
   resetPaper: (startingCash = 100000) =>

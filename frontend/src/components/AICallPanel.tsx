@@ -38,13 +38,14 @@ function actionLabel(sig: Signal | null) {
 
 export default function AICallPanel() {
   const {
-    latestSignal, signals, snapshot, scanning, scan, takePaper, dismiss, daily, setView, paperAccount, settings,
+    latestSignal, signals, snapshot, scanning, scan, takePaper, dismiss, daily, setView, paperAccount, settings, setPaperMode,
   } = useStore();
   const [tab, setTab] = useState<CallTab>("why");
   const sig = latestSignal || signals[0] || null;
   const isBuy = !!sig?.action?.startsWith("BUY") && !!sig.contract;
   const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
   const atCapacity = (paperAccount?.open_positions ?? 0) >= maxOpen;
+  const autoPaper = (settings?.paper?.mode || "manual") === "autonomous";
   const label = actionLabel(sig);
   const c = sig?.contract;
   const ctx = sig?.context;
@@ -312,10 +313,21 @@ export default function AICallPanel() {
       </div>
 
       <div className="shrink-0 border-t border-[var(--color-line)] p-3 space-y-2 bg-[#111114]">
+        {autoPaper && (
+          <div className="flex items-center gap-2 rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-orange)] animate-pulse" />
+            <span className="text-[10.5px] text-[var(--color-muted)]">
+              Autonomous paper is ON — entries are placed for you every {Number((settings?.paper as any)?.autonomous_scan_seconds || 60)}s while the market is open.
+            </span>
+            <button className="ml-auto text-[10px] font-semibold text-[var(--color-orange)] hover:underline" onClick={() => setPaperMode("manual")}>
+              Switch to Manual
+            </button>
+          </div>
+        )}
         {isBuy ? (
           <div className="grid grid-cols-2 gap-2">
-            <Tip className="w-full" text={atCapacity ? `Maximum open positions reached (${maxOpen}). Close one or raise Max open positions in Settings.` : "Open a simulated paper position at the current ask plus slippage. No real order is sent."} side="top">
-              <button className="btn btn-primary w-full !text-[12px]" onClick={trade} disabled={!sig?.id || !!daily?.locked || atCapacity}>
+            <Tip className="w-full" text={autoPaper ? "Autonomous paper mode is ON. Switch to Manual in the header or Paper page to place this order yourself." : atCapacity ? `Maximum open positions reached (${maxOpen}). Close one or raise Max open positions in Settings.` : "Open a simulated paper position at the current ask plus slippage. No real order is sent."} side="top">
+              <button className="btn btn-primary w-full !text-[12px]" onClick={trade} disabled={!sig?.id || !!daily?.locked || atCapacity || autoPaper}>
                 <Wallet size={12} /> Paper Trade
               </button>
             </Tip>

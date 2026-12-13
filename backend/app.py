@@ -33,6 +33,16 @@ from backend.services.signals import (
 )
 from backend.services.snapshot import build_snapshot
 from backend.services.paper_service import account_view, close_position, open_signal
+from backend.services.autonomous import autonomous_loop
+from backend.services.paper_sessions import (
+    ensure_session,
+    maybe_close_session,
+    read_logs,
+    recent_sessions,
+    session_summary,
+    set_paper_settings,
+    start_session,
+)
 from backend.services.market_context import current_snapshot
 from backend.paper.broker import live_broker, quote_from_snapshot
 from backend.replay.practice import run_practice, latest_practice
@@ -63,13 +73,16 @@ log = logging.getLogger("niftysignal")
 
 _scan_lock = asyncio.Lock()
 _monitor_task: asyncio.Task | None = None
+_auto_task: asyncio.Task | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_db()
-    global _monitor_task
+    global _monitor_task, _auto_task
+    ensure_session()
     _monitor_task = asyncio.create_task(_monitor_loop())
+    _auto_task = asyncio.create_task(autonomous_loop())
 
     async def warm():
         try:
@@ -81,6 +94,8 @@ async def lifespan(app: FastAPI):
     yield
     if _monitor_task:
         _monitor_task.cancel()
+    if _auto_task:
+        _auto_task.cancel()
 
 
 async def _monitor_loop() -> None:
@@ -94,6 +109,7 @@ async def _monitor_loop() -> None:
         try:
             await asyncio.sleep(delay)
             await monitor_paper_trades()
+            await asyncio.to_thread(maybe_close_session)
         except asyncio.CancelledError:
             break
         except Exception as exc:
@@ -191,6 +207,7 @@ async def state(
             "paper_positions": paper["positions"],
             "paper_orders": paper["orders"],
             "paper_trade_history": paper.get("trade_history") or [],
+            "paper_session": session_summary(paper.get("account")),
             "daily": lock,
             "settings": get_settings(redact=True),
             "expiries": nifty_expiries(datetime.now(IST).date(), 6),
@@ -269,6 +286,12 @@ async def dismiss(signal_id: int) -> dict[str, Any]:
     if not sig:
         raise HTTPException(404, "Signal not found")
     shadow = await asyncio.to_thread(record_shadow, sig)
+    try:
+        from backend.services.paper_sessions import log_event
+        contract = (sig.get("contract") or {}).get("contract_label") or ""
+        await asyncio.to_thread(log_event, "signal_skipped", f"#{signal_id} {sig.get('action') or ''} {contract}".strip())
+    except Exception:
+        pass
     return {"ok": True, "shadow": shadow,
             "note": "Signal skipped and logged for the counterfactual tracker."}
 
@@ -354,7 +377,68 @@ async def close_trade(trade_id: int, payload: dict[str, Any] = Body(default={}))
 async def paper_reset(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
     starting = float(payload.get("starting_cash") or 100000)
     await asyncio.to_thread(live_broker().reset, starting)
+    try:
+        from backend.services.paper_sessions import log_event
+        await asyncio.to_thread(log_event, "paper_reset", f"₹{starting:,.2f}")
+    except Exception:
+        pass
     return await asyncio.to_thread(lambda: account_view(None))
+
+
+@app.get("/api/paper/session")
+async def paper_session() -> dict[str, Any]:
+    session = await asyncio.to_thread(session_summary)
+    return {
+        "session": session,
+        "recent": await asyncio.to_thread(recent_sessions, 30),
+        "mode": (get_settings(redact=True).get("paper") or {}).get("mode", "manual"),
+    }
+
+
+@app.post("/api/paper/session/config")
+async def paper_session_config(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+    allowed = {"mode", "wallet_mode", "starting_cash", "autonomous_scan_seconds",
+               "autonomous_use_ai", "feed_log_seconds", "log_feed"}
+    patch = {k: payload[k] for k in allowed if k in payload}
+    if "mode" in patch and patch["mode"] not in {"manual", "autonomous"}:
+        raise HTTPException(400, "mode must be manual or autonomous")
+    if "wallet_mode" in patch and patch["wallet_mode"] not in {"continue", "new"}:
+        raise HTTPException(400, "wallet_mode must be continue or new")
+    if "starting_cash" in patch:
+        patch["starting_cash"] = max(1000.0, float(patch["starting_cash"]))
+    if "autonomous_scan_seconds" in patch:
+        patch["autonomous_scan_seconds"] = max(15, min(int(patch["autonomous_scan_seconds"]), 300))
+    if "feed_log_seconds" in patch:
+        patch["feed_log_seconds"] = max(60, min(int(patch["feed_log_seconds"]), 1800))
+    paper = await asyncio.to_thread(set_paper_settings, patch)
+    return {"ok": True, "paper": paper, "session": await asyncio.to_thread(session_summary)}
+
+
+@app.post("/api/paper/session/start")
+async def paper_session_start(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+    wallet_mode = str(payload.get("wallet_mode") or "continue")
+    starting_cash = float(payload.get("starting_cash") or 100000)
+    mode = payload.get("mode")
+    try:
+        session = await asyncio.to_thread(start_session, wallet_mode, starting_cash, mode)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    await asyncio.to_thread(set_paper_settings, {"wallet_mode": wallet_mode, "starting_cash": starting_cash})
+    return {"ok": True, "session": session}
+
+
+@app.get("/api/paper/sessions")
+async def paper_sessions_list(limit: int = 30) -> dict[str, Any]:
+    return {"sessions": await asyncio.to_thread(recent_sessions, max(1, min(int(limit), 200)))}
+
+
+@app.get("/api/paper/sessions/{day}/logs")
+async def paper_session_logs(day: str, kind: str = "decisions", tail: int = 200) -> dict[str, Any]:
+    try:
+        logs = await asyncio.to_thread(read_logs, day, kind, tail)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return {"date": day, "kind": kind, "logs": logs}
 
 
 @app.post("/api/paper/monitor")
@@ -365,6 +449,11 @@ async def monitor() -> dict[str, Any]:
 @app.post("/api/daily/reset")
 async def daily_reset() -> dict[str, Any]:
     settings = await asyncio.to_thread(reset_daily_lock)
+    try:
+        from backend.services.paper_sessions import log_event
+        await asyncio.to_thread(log_event, "daily_resume", "Manual resume")
+    except Exception:
+        pass
     risk = settings.get("risk") or {}
     return {"ok": True, "daily": daily_lock_state(float(risk.get("daily_max_loss") or 8000))}
 
@@ -373,6 +462,11 @@ async def daily_reset() -> dict[str, Any]:
 async def daily_lock() -> dict[str, Any]:
     """Manual kill switch for the rest of the trading day."""
     settings = await asyncio.to_thread(lock_daily)
+    try:
+        from backend.services.paper_sessions import log_event
+        await asyncio.to_thread(log_event, "daily_stop", "Manual stop for today")
+    except Exception:
+        pass
     risk = settings.get("risk") or {}
     return {"ok": True, "daily": daily_lock_state(float(risk.get("daily_max_loss") or 8000))}
 

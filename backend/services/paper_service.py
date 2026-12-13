@@ -40,6 +40,11 @@ def _enrich_position(pos: dict[str, Any], mark: dict[str, Any] | None) -> dict[s
 
 
 def account_view(snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
+    try:
+        from backend.services.paper_sessions import ensure_session
+        ensure_session()
+    except Exception:
+        pass
     broker = live_broker()
     marks = _marks(broker, snapshot) if snapshot else {}
     positions = broker.positions(open_only=True)
@@ -57,7 +62,7 @@ def account_view(snapshot: dict[str, Any] | None = None) -> dict[str, Any]:
     }
 
 
-def open_signal(signal: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, Any]:
+def open_signal(signal: dict[str, Any], snapshot: dict[str, Any], origin: str = "manual") -> dict[str, Any]:
     contract = signal.get("contract") or {}
     if not contract:
         return {"ok": False, "error": "Signal has no contract."}
@@ -67,6 +72,11 @@ def open_signal(signal: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, A
     health = (snapshot.get("meta") or {}).get("feed_health") or {}
     if not health.get("ok") and not (snapshot.get("meta") or {}).get("simulated"):
         return {"ok": False, "error": health.get("reason") or "Feed is stale; paper entry blocked."}
+    try:
+        from backend.services.paper_sessions import ensure_session
+        ensure_session()
+    except Exception:
+        pass
     broker = live_broker()
     try:
         from backend.store import get_settings
@@ -109,15 +119,27 @@ def open_signal(signal: dict[str, Any], snapshot: dict[str, Any]) -> dict[str, A
             "session": session.get("label"),
             "feed": health.get("feed_label"),
             "source": (snapshot.get("meta") or {}).get("source"),
+            "origin": origin,
         },
     )
     if not res.get("ok"):
         return res
     res["position"] = _enrich_position(broker.get_position(int(res["position_id"])) or {}, q)
+    try:
+        from backend.services import paper_sessions
+        paper_sessions.log_order(
+            "BUY", contract.get("contract_label") or f"{contract.get('strike')} {contract.get('option_type')}",
+            int(contract.get("quantity") or res.get("qty") or 0), res.get("fill_price"),
+            (res.get("charges") or {}).get("total"), "SIGNAL_ENTRY", int(res["position_id"]), None, origin,
+        )
+        paper_sessions.log_event("paper_entry", contract.get("contract_label") or "paper entry", origin=origin,
+                                 position_id=int(res["position_id"]))
+    except Exception:
+        pass
     return res
 
 
-def close_position(position_id: int, snapshot: dict[str, Any], reason: str = "MANUAL") -> dict[str, Any]:
+def close_position(position_id: int, snapshot: dict[str, Any], reason: str = "MANUAL", origin: str = "manual") -> dict[str, Any]:
     broker = live_broker()
     pos = broker.get_position(position_id)
     if not pos or pos["status"] != "OPEN":
@@ -129,6 +151,15 @@ def close_position(position_id: int, snapshot: dict[str, Any], reason: str = "MA
     res = broker.close_position(position_id, q, now, reason)
     if res.get("ok"):
         res["closed_position"] = broker.get_position(position_id)
+        try:
+            from backend.services import paper_sessions
+            paper_sessions.log_order(
+                "SELL", f"{pos.get('strike')} {pos.get('option_type')}", int(pos.get("qty") or 0),
+                res.get("fill_price"), (res.get("charges") or {}).get("total"), reason,
+                int(position_id), res.get("realized_pnl"), origin,
+            )
+        except Exception:
+            pass
         sid = pos.get("signal_id")
         if sid:
             try:
@@ -169,6 +200,11 @@ def mark_live(snapshot: dict[str, Any]) -> dict[str, Any]:
             micro = micro_momentum(candles_tf[-4:], 3)
     except Exception:
         pass
+    try:
+        from backend.services.paper_sessions import ensure_session
+        ensure_session()
+    except Exception:
+        pass
     closed = broker.mark_to_market(
         marks,
         now=datetime.now(IST).isoformat(),
@@ -187,4 +223,16 @@ def mark_live(snapshot: dict[str, Any]) -> dict[str, Any]:
         micro_direction=micro.get("direction"),
         micro_score=float(micro.get("score") or 0),
     )
+    for res in closed.get("closed") or []:
+        try:
+            from backend.services import paper_sessions
+            pos = broker.get_position(int(res.get("position_id") or 0)) or {}
+            paper_sessions.log_order(
+                "SELL", f"{pos.get('strike')} {pos.get('option_type')}", int(pos.get("qty") or 0),
+                res.get("fill_price"), (res.get("charges") or {}).get("total"),
+                str(pos.get("exit_reason") or "AUTO_EXIT"), int(res.get("position_id") or 0),
+                res.get("realized_pnl"), "auto_exit",
+            )
+        except Exception:
+            pass
     return {"checked": len(positions), **closed}

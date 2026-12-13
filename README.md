@@ -86,7 +86,7 @@ Nothing in the backend, signal engine, risk logic or paper broker changed for th
 The default screen is deliberately small:
 
 - **Signals** — the Nifty chart with pivots, VWAP/EMA, OI walls, candlestick patterns and **call/decision markers**: CE/PE calls, WAIT dots, paper entries, exits and realised P&L, plus **one clear call**: BUY CALL / BUY PUT / WAIT, entry, stop, target, size and confidence. The **CALLS / DECISIONS** toggle hides or restores the markers.
-- **Paper** — a separate desk for the simulated account, orders, closed trades, backtests and imported data.
+- **Paper** — a separate desk for the simulated account, orders, closed trades, backtests and imported data, plus **manual/autonomous** mode, the day's wallet, **day-wise session logs** and previous-session history.
 - **Auto Replay** — choose a date, capital, per-trade loss and daily loss; if the date is not imported it fetches the entire day automatically (Upstox first, Yahoo fallback), runs the real causal backtest, then steps through every decision at 0.5×–8× speed. A **global decision engine** selector in Settings and Replay offers **5m**, **1m**, **5m+1m**, and any custom 1–15 minute cadence; analysis remains 5m/15m. Every call and WAIT row is clickable for a full decision trace: execution, rationale, all confluence checks, market context, AI audit and 1m confirmation. **AI OFF/ON** audits actionable calls and shows the confidence change or veto. A **policy** selector decides whether a downgrade is advisory (confidence only), vetoes the call, or halves size. A Live/Replay toggle returns to the current-market call view with the same engine.
 - **Settings** — strategy, risk, AI providers, broker/data and simulator controls live behind one gear button. Risk includes a one-switch **1:1 rupee reward/risk** target, custom cadence, AI audit cap, behavioural guards (max trades/day, consecutive-loss pause) and Upstox token/chain-archive controls. The header carries a **Stop for today** button that blocks new entries until you explicitly resume.
 
@@ -112,6 +112,10 @@ Every actionable card answers, in one screen:
 | Invalidation | `5m close back below R2 (26,158) or PCR flips down` |
 | Gates | Spread, charges, staleness, event risk, expiry, R:R |
 | AI audit | Verdict, model, latency, grounding status, veto |
+
+**Paper engine:** manual or autonomous execution on the same card, a wallet that
+rolls over (or starts fresh) each day, independently monitored multi-positions,
+and day-wise logs of every feed snapshot, decision, order and event.
 
 ---
 
@@ -308,6 +312,67 @@ new entry filter.
 
 Try it: take an actionable signal → **Paper Trade** → **Paper Book**; or use
 the REST endpoint below. There is still no real order endpoint.
+
+### Manual vs autonomous paper engine
+
+Sanyam can run the paper account in two modes. The toggle is in the header and
+on the Paper desk:
+
+| Mode | Behaviour |
+|---|---|
+| **Manual** | The engine still scans and suggests calls. You decide when to press **Paper Trade**. Stops, targets and the exit monitor still run on every open position. |
+| **Autonomous** | A backend loop scans on the saved strategy/risk settings during market hours and opens paper positions by itself. Exits stay with the same independent monitor (SL, target, profit lock, momentum, 15:25 square-off). |
+
+The autonomous loop is deliberately conservative:
+
+- paper orders only — there is no real broker order path,
+- only on a trading day, 09:15–15:30 IST,
+- only when the saved feed is fresh and the market session is open,
+- the saved strategy, confluence, sizing and risk settings are used unchanged,
+- daily loss cap, max trades/day, loss-streak pause, **Stop for today** and
+  `max_open_positions` all still apply,
+- duplicate signals and the exact same contract already open are skipped,
+- stale Upstox snapshots suppress new buys rather than inventing a fill,
+- the browser auto-scan pauses in autonomous mode so decisions are not duplicated.
+
+#### Wallet roll-over
+
+Set the wallet before the first trade of the day, on **Paper → Account →
+Paper session**:
+
+| Wallet rule | Meaning |
+|---|---|
+| **Continue previous wallet** | Start today with the previous session's ending equity. This is the default. |
+| **Start with new fund** | Start today with the amount you type. Trade history is kept; realized P&L for the new session starts at zero. |
+
+After the first trade the choice is saved for the next session — it cannot
+rewrite a day that has already traded. The paper account is never mixed with the
+real broker account.
+
+#### Day-wise logs
+
+Everything is written under `data/sessions/YYYY-MM-DD/`:
+
+| File | Contents |
+|---|---|
+| `feed.jsonl` | Five-minute heartbeat snapshots (spot, VIX, PCR, max pain, walls, session, feed health) plus a snapshot for every scan |
+| `decisions.jsonl` | Every scan: action, setup, contract, entry/stop/target, confluence tier, AI verdict, no-trade reasons, skip reason, market context |
+| `orders.jsonl` | Every simulated BUY/SELL: quantity, fill, charges, exit reason, realized P&L |
+| `events.jsonl` | Session start/close, mode changes, wallet changes, autonomous entries/rejections, market phase, errors |
+| `session.json` | Final day summary written at 15:30 |
+
+The **Paper → Sessions** tab shows these day by day with live refresh, full
+decision detail on click, and JSONL export. Logs are local and gitignored.
+
+```http
+GET  /api/paper/session                    # today's session + recent sessions
+POST /api/paper/session/config             # mode, scan cadence, feed cadence, AI in auto
+POST /api/paper/session/start              # continue or new-fund wallet
+GET  /api/paper/sessions?limit=30
+GET  /api/paper/sessions/2026-12-14/logs?kind=decisions&tail=200
+```
+
+`kind` is `feed`, `decisions`, `orders` or `events`.
 
 ### How exits decide (and why the default is not “exit on a down candle”)
 
@@ -534,6 +599,11 @@ Buttons are intentionally explicit: every control maps to a backend action or a 
 | GET/POST | `/api/paper/orders` | order ledger / manual paper order |
 | POST | `/api/paper/positions/{id}/close` | close a paper position at bid |
 | POST | `/api/paper/reset` | reset the paper account |
+| GET | `/api/paper/session` | today's paper session + recent sessions |
+| POST | `/api/paper/session/config` | manual/autonomous mode, scan and feed cadence |
+| POST | `/api/paper/session/start` | continue the previous wallet or start a new fund |
+| GET | `/api/paper/sessions` | day-wise session history |
+| GET | `/api/paper/sessions/{day}/logs` | `feed` / `decisions` / `orders` / `events` for a day |
 | POST | `/api/practice/run` | run causal historical paper practice |
 | GET | `/api/practice/latest` | last practice result |
 | GET | `/api/datasets` | imported past-day datasets |
@@ -565,10 +635,10 @@ There is deliberately **no real-broker order endpoint**. `/api/paper/orders` onl
 ## Verification
 
 ```bash
-NIFTY_SIM=1 .venv/bin/python -m unittest discover -s tests -v
+NIFTY_SIM=0 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-34 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay and practice smoke tests.
+84 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), and wallet roll-over (continue vs new fund).
 
 Manual end-to-end checks performed:
 - Backend + frontend start with zero console errors.

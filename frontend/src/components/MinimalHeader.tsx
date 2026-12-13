@@ -5,6 +5,7 @@ import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
 import { Chip, Dot, Tip } from "./ui/Bits";
+import PaperModeToggle from "./PaperModeToggle";
 
 export default function MinimalHeader() {
   const {
@@ -101,6 +102,8 @@ export default function MinimalHeader() {
         </nav>
 
         <div className="h-8 w-px bg-[var(--color-line)] hidden sm:block" />
+
+        {view !== "paper" && <PaperModeToggle compact />}
 
         {daily?.locked ? (
           <Tip text={daily.reason_label || "Trading is locked for today."} side="bottom">
