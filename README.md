@@ -6,6 +6,8 @@ A human-in-the-loop decision-support terminal for intraday Nifty 50 options. It 
 
 > **This application never places, modifies, or cancels orders.** There is no order endpoint in the backend. Execution is manual in your broker terminal. It is educational/research software, not investment advice.
 
+> **Full user guide:** [docs/SANYAM_USER_GUIDE.md](docs/SANYAM_USER_GUIDE.md) — screen-by-screen controls, every setting, daily workflow, troubleshooting and PDF-ready sections.
+
 ## Quick start (one click)
 
 **Prerequisites:** Python **3.10+** and Node.js **20+**. Git is only needed if you want to clone/update the repo.
