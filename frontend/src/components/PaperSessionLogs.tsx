@@ -6,6 +6,7 @@ import clsx from "clsx";
 import { api, fmt } from "@/lib/api";
 import { useStore } from "@/lib/store";
 import { Chip, SectionTitle, Spinner, Stat, Tip } from "./ui/Bits";
+import HypothesisCard from "./HypothesisCard";
 
 type Kind = "decisions" | "orders" | "feed" | "events";
 
@@ -278,6 +279,7 @@ export default function PaperSessionLogs({ onTrace }: { onTrace?: (id: number) =
             </div>
           </div>
 
+          <HypothesisCard h={detail.hypothesis} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="rounded-lg border border-[var(--color-line)] bg-[#111114] p-2.5 space-y-1 text-[10.5px]">
               <div className="flex items-center gap-2 flex-wrap">

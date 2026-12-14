@@ -126,6 +126,7 @@ def log_decision(
         "warnings": (signal.get("warnings") or [])[:5],
         "ai": {"verdict": ai.get("verdict"), "adjustment": ai.get("confidence_adjustment"), "key_risk": ai.get("key_risk")},
         "duplicate_of": signal.get("duplicate_of"),
+        "hypothesis": signal.get("hypothesis"),
         "skip_reason": skip_reason,
         "execution": execution,
         "scan_meta": {

@@ -9,6 +9,7 @@ import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
 import type { Signal } from "@/lib/types";
 import { Chip, Hint, SectionTitle, Tip } from "./ui/Bits";
+import HypothesisCard from "./HypothesisCard";
 
 type CallTab = "why" | "context" | "audit" | "recent";
 
@@ -231,6 +232,7 @@ export default function AICallPanel() {
 
         {tab === "context" && sig && (
           <div className="space-y-3 animate-in">
+            <HypothesisCard h={(sig as any).hypothesis} />
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-[var(--color-muted)]">
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Setup</span><span className="text-right">{sig.setup?.name || "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Timeframe</span><span>{sig.setup?.timeframe || "—"}</span></div>

@@ -102,6 +102,7 @@ export interface IndicatorSet {
   ema50: Num;
   ema_slope_pct: Num;
   ema_alignment: string;
+  ema_alignment_basis?: string;
   vwap: { vwap: number; upper1: number; lower1: number; upper2: number; lower2: number; above: boolean } | null;
   rsi14: Num;
   macd: any;
@@ -244,6 +245,7 @@ export interface Signal {
   created_at?: string;
   generated_at?: string;
   confidence_kind?: "setup" | "setup_wait" | "readiness" | "preopen" | string;
+  hypothesis?: any;
   status?: string;
   action: "BUY_CE" | "BUY_PE" | "NO_TRADE" | string;
   direction: string | null;

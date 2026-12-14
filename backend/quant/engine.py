@@ -1134,6 +1134,184 @@ def market_readiness(snap: dict) -> dict[str, Any]:
     return chosen
 
 
+def _nearest_above(levels: dict[str, float], spot: float) -> tuple[str, float] | None:
+    vals = [(n, float(p)) for n, p in levels.items() if float(p) > spot]
+    return min(vals, key=lambda x: x[1]) if vals else None
+
+
+def _nearest_below(levels: dict[str, float], spot: float) -> tuple[str, float] | None:
+    vals = [(n, float(p)) for n, p in levels.items() if float(p) < spot]
+    return max(vals, key=lambda x: x[1]) if vals else None
+
+
+def _next_target(levels: dict[str, float], trigger: float, side: str) -> tuple[str, float] | None:
+    if side == "bullish":
+        vals = [(n, float(p)) for n, p in levels.items() if float(p) > trigger]
+        return min(vals, key=lambda x: x[1]) if vals else None
+    vals = [(n, float(p)) for n, p in levels.items() if float(p) < trigger]
+    return max(vals, key=lambda x: x[1]) if vals else None
+
+
+def _hypothesis_preopen(snap: dict) -> dict[str, Any]:
+    return {
+        "state": "preopen",
+        "direction": None,
+        "headline": "Pre-open: wait for 09:15 and the first completed 5-minute candle.",
+        "needs": [
+            "Regular session opens at 09:15.",
+            "Wait for the first 5-minute candle to complete around 09:20.",
+            "Then require a pivot break/retest or a rejection/bounce pattern.",
+        ],
+        "success_path": [
+            "Pre-open prices are indicative; they are not an entry trigger.",
+            "The normal setup engine starts after the open.",
+        ],
+        "invalidation": "No live entries during pre-open; stale or indicative prices suppress calls.",
+    }
+
+
+def _wait_hypothesis(
+    snap: dict,
+    constraints: dict[str, Any],
+    ctx: dict[str, Any] | None,
+    best_candidate: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    levels = _safe_levels(snap)
+    spot = float((snap.get("spot") or {}).get("price") or 0)
+    bias = str((ctx or {}).get("bias") or (best_candidate or {}).get("side") or "bearish")
+    side = str((best_candidate or {}).get("side") or bias)
+    if best_candidate:
+        trig = best_candidate.get("trigger_level") or {}
+        name = str(trig.get("name") or "")
+        trigger = float(trig.get("price") or 0)
+        state = "blocked"
+    else:
+        level = _nearest_below(levels, spot) if side == "bearish" else _nearest_above(levels, spot)
+        if level is None:
+            side = "bullish" if side == "bearish" else "bearish"
+            level = _nearest_above(levels, spot) if side == "bullish" else _nearest_below(levels, spot)
+        name, trigger = level if level else ("—", 0.0)
+        state = "waiting"
+    direction_word = "below" if side == "bearish" else "above"
+    option = "PE" if side == "bearish" else "CE"
+    target = _next_target(levels, trigger, side) if trigger else None
+    distance = abs(spot - trigger) if trigger else 0.0
+    distance_pct = round(distance / spot * 100, 2) if spot else 0.0
+    floor = int(constraints.get("min_confluence") or 6)
+    min_premium = float(constraints.get("min_premium") or 55)
+    max_spread = float(constraints.get("max_spread_pct") or 1.5)
+    htf = (ctx or {}).get("htf") or {}
+    htf_basis = htf.get("ema_basis") or "ema"
+    needs = [
+        f"Price: a completed 5m close {direction_word} {name} {trigger:,.2f} "
+        f"({distance:,.0f} pts / {distance_pct:.2f}% from spot).",
+        "Volume: expansion on the trigger candle (volume z ≥ 1.5; midday chop needs a multi-sigma move).",
+        f"OI: {'Call' if side == 'bearish' else 'Put'} writers active and PCR "
+        f"{'falling' if side == 'bearish' else 'rising'} at the level.",
+        f"Confluence: at least {floor}/12 checks"
+        + (f"; currently {(ctx or {}).get('passed')}/{(ctx or {}).get('total')}."
+           if (ctx or {}).get("total") else "."),
+        f"HTF: 15m trend should be {side}; now {htf.get('ema') or 'n/a'} ({htf_basis}).",
+        f"Contract: premium ≥ ₹{min_premium:.0f}, spread ≤ {max_spread:.1f}%, charges and entry zone pass.",
+        "Risk: no daily lock, position capacity available, and not in the last 10 minutes.",
+        "Entry: wait for the close/retest; do not chase the first tick.",
+    ]
+    if best_candidate and best_candidate.get("blocked_reasons"):
+        needs = [f"Remove the blocker: {r}" for r in (best_candidate.get("blocked_reasons") or [])[:4]] + needs
+    success = [
+        f"Trigger: 5m close {direction_word} {name} {trigger:,.2f}.",
+        f"Confirmation: retest holds {name}, volume expands and OI confirms {side}.",
+        f"Entry: ATM/near {option}; stop beyond {name}; "
+        + (f"first target {target[0]} {target[1]:,.2f}." if target else "first pivot target."),
+    ]
+    alternate = None
+    if not best_candidate:
+        other = "bullish" if side == "bearish" else "bearish"
+        other_level = _nearest_above(levels, spot) if other == "bullish" else _nearest_below(levels, spot)
+        if other_level:
+            other_name, other_price = other_level
+            other_target = _next_target(levels, other_price, other)
+            alternate = {
+                "direction": other,
+                "trigger": {
+                    "name": other_name, "price": round(other_price, 2),
+                    "condition": f"5m close {'above' if other == 'bullish' else 'below'} {other_name}",
+                    "distance_points": round(abs(spot - other_price), 2),
+                    "distance_pct": round(abs(spot - other_price) / spot * 100, 2) if spot else 0.0,
+                },
+                "target": {"name": other_target[0], "price": round(other_target[1], 2)} if other_target else None,
+            }
+    if best_candidate:
+        headline = (
+            f"The best setup ({best_candidate.get('name')}) is blocked. "
+            f"It needs a clean close {direction_word} {name} {trigger:,.2f} and removal of the failed checks."
+        )
+    else:
+        headline = (
+            f"No setup armed. Price is mid-range; the nearest {side} trigger is "
+            f"{name} {trigger:,.2f}, {distance:,.0f} pts ({distance_pct:.2f}%) away. "
+            f"Readiness is context, not a trigger."
+        )
+    return {
+        "state": state,
+        "direction": side,
+        "headline": headline,
+        "trigger": {"name": name, "price": round(trigger, 2), "distance_points": round(distance, 2),
+                    "distance_pct": distance_pct, "condition": f"5m close {direction_word} {name}"},
+        "target": {"name": target[0], "price": round(target[1], 2)} if target else None,
+        "spot": round(spot, 2),
+        "needs": needs,
+        "success_path": success,
+        "alternate": alternate,
+        "invalidation": (
+            f"Failed trigger: 5m close back {'above' if side == 'bearish' else 'below'} {name}, "
+            f"OI/PCR flips, or no volume expansion. No trade if the level is not reclaimed."
+        ),
+    }
+
+
+def _buy_hypothesis(snap: dict, best: dict[str, Any], contract: dict[str, Any], confidence: int) -> dict[str, Any]:
+    levels = _safe_levels(snap)
+    spot = float((snap.get("spot") or {}).get("price") or 0)
+    side = str(best.get("side") or "bullish")
+    trig = best.get("trigger_level") or {}
+    name = str(trig.get("name") or "trigger")
+    trigger = float(trig.get("price") or spot)
+    direction_word = "above" if side == "bullish" else "below"
+    target = _next_target(levels, trigger, side)
+    option = "CE" if side == "bullish" else "PE"
+    htf = (best.get("context") or {}).get("htf") or {}
+    needs = [
+        f"Hold {direction_word} {name} {trigger:,.2f}; a 5m close back inside invalidates the setup.",
+        f"Volume/OI should stay aligned with the {side} side.",
+        f"Entry must remain inside the card zone (₹{((best.get('entry_zone') or {}).get('low') or 0):,.2f} – ₹{((best.get('entry_zone') or {}).get('high') or 0):,.2f}).",
+        f"HTF: 15m trend {htf.get('ema') or 'n/a'} ({htf.get('ema_basis') or 'ema'}).",
+    ]
+    success = [
+        f"Entry: ₹{float(contract.get('premium') or 0):,.2f} ({option}); stop ₹{float((contract.get('stop_loss') or {}).get('premium') or 0):,.2f}.",
+        f"Target: ₹{float((contract.get('target') or {}).get('premium') or 0):,.2f} net after charges.",
+        "The trade succeeds if price continues away from the trigger and the hard stop is respected.",
+    ]
+    return {
+        "state": "actionable",
+        "direction": side,
+        "headline": (
+            f"Actionable {side} setup: {best.get('name')} at {name} {trigger:,.2f}; "
+            f"{best.get('score')}/100, confluence {(best.get('confluence') or {}).get('tier') or '—'} "
+            f"{(best.get('confluence') or {}).get('passed')}/{(best.get('confluence') or {}).get('total')}."
+        ),
+        "trigger": {"name": name, "price": round(trigger, 2),
+                    "distance_points": round(abs(spot - trigger), 2),
+                    "distance_pct": round(abs(spot - trigger) / spot * 100, 2) if spot else 0.0,
+                    "condition": f"5m close {direction_word} {name}"},
+        "target": {"name": target[0], "price": round(target[1], 2)} if target else None,
+        "spot": round(spot, 2),
+        "needs": needs,
+        "success_path": success,
+        "invalidation": _invalidation(snap, best),
+    }
+
+
 def generate_signal(
     snap: dict,
     constraints: dict[str, Any] | None = None,
@@ -1167,6 +1345,7 @@ def generate_signal(
             "generated_at": datetime.now(IST).isoformat(),
             "event_risk": snap.get("event_risk") or {},
             "entry_window": _entry_window(session_now),
+            "hypothesis": _hypothesis_preopen(snap),
         }
 
     candidates: list[dict[str, Any]] = []
@@ -1247,6 +1426,7 @@ def generate_signal(
             "candidates": candidates,
             "context": ctx,
             "confluence": confluence,
+            "hypothesis": _wait_hypothesis(snap, constraints, ctx, best_candidate),
             "no_trade_reasons": no_trade_reasons,
             "warnings": warnings,
             "constraints": constraints,
@@ -1274,6 +1454,7 @@ def generate_signal(
             "candidates": candidates,
             "context": ctx,
             "confluence": best.get("confluence"),
+            "hypothesis": _wait_hypothesis(snap, constraints, ctx, best),
             "no_trade_reasons": no_trade_reasons,
             "warnings": best["warnings"] + [
                 "The setup is valid but the contract is not executable within your budget/risk and charge gates."
@@ -1333,6 +1514,7 @@ def generate_signal(
         "contract": contract,
         "confidence": confidence,
         "confidence_kind": "setup",
+        "hypothesis": _buy_hypothesis(snap, best, contract, confidence),
         "confidence_breakdown": best["parts"],
         "context": best.get("context"),
         "confluence": best.get("confluence"),

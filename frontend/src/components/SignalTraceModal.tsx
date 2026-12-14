@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import clsx from "clsx";
 import { api, fmt } from "@/lib/api";
 import { Chip, SectionTitle, Spinner } from "./ui/Bits";
+import HypothesisCard from "./HypothesisCard";
 
 export type TraceExecution = {
   contract?: string;
@@ -161,6 +162,7 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
                 )}
               </div>
 
+              <HypothesisCard h={(sig as any).hypothesis} />
               <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-3">
                 <SectionTitle>Why this call was taken</SectionTitle>
                 {rationale.length ? rationale.map((x, i) => (

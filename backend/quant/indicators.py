@@ -289,11 +289,22 @@ def compute_indicators(candles: list[dict], tf_minutes: int = 5) -> dict[str, An
     adx_val = adx(candles)
     slope = ema_slope(candles, 21, 5)
     alignment = "neutral"
-    if e9 and e21 and e50:
-        if e9 > e21 > e50 and last > e9:
-            alignment = "bullish"
-        elif e9 < e21 < e50 and last < e9:
-            alignment = "bearish"
+    alignment_basis = "neutral"
+    if e9 and e21:
+        if e50:
+            if e9 > e21 > e50 and last > e9:
+                alignment = "bullish"
+            elif e9 < e21 < e50 and last < e9:
+                alignment = "bearish"
+            alignment_basis = "ema9/21/50"
+        else:
+            # 15m EMA50 needs 25 bars; warm up from the 15m EMA9/21 until then
+            # instead of reporting a permanent neutral and failing HTF all day.
+            if e9 > e21 and last > e9:
+                alignment = "bullish"
+            elif e9 < e21 and last < e9:
+                alignment = "bearish"
+            alignment_basis = "ema9/21 (ema50 warming)"
     return {
         "ltp": round(last, 2),
         "ema9": round(e9, 2) if e9 else None,
@@ -301,6 +312,7 @@ def compute_indicators(candles: list[dict], tf_minutes: int = 5) -> dict[str, An
         "ema50": round(e50, 2) if e50 else None,
         "ema_slope_pct": slope,
         "ema_alignment": alignment,
+        "ema_alignment_basis": alignment_basis,
         "vwap": vw,
         "rsi14": rsi_val,
         "macd": macd_val,

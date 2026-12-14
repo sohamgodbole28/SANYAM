@@ -386,7 +386,15 @@ readiness** score built from the same 12 independent checks:
 - the **Sessions** decision log stores the same 12 checks for every five-second
   probe, so the audit trail is complete;
 - the latest live decision is shown in memory between saved signals, so the
-  card updates as the check set changes.
+  card updates as the check set changes;
+- every decision carries a **trade hypothesis**: the nearest trigger, how far
+  away it is, what must happen (close, volume, OI, confluence, HTF, contract and
+  risk gates), the success path and the invalidation. An alternate path shows
+  the other side of the range.
+
+The 15m HTF check now uses **EMA9/21 while EMA50 is warming**, and falls back to
+5m RSI when 15m RSI is not ready. This removes the old structural fail that made
+the check impossible for most of the session.
 
 READY is market alignment, not trade confidence. A high readiness with no
 completed-bar setup is still a WAIT.
@@ -700,7 +708,7 @@ There is deliberately **no real-broker order endpoint**. `/api/paper/orders` onl
 NIFTY_SIM=0 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-104 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), wallet roll-over (continue vs new fund), the session-start route (holiday save + amount validation), SQLite connection lifecycle, feed-health labels, the pre-open gate, V3 candle aggregation / option-chain overlay, the fast-scan defaults/dedupe key, the 12-check WAIT readiness context, and the ephemeral latest-decision feed.
+107 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), wallet roll-over (continue vs new fund), the session-start route (holiday save + amount validation), SQLite connection lifecycle, feed-health labels, the pre-open gate, V3 candle aggregation / option-chain overlay, the fast-scan defaults/dedupe key, the 12-check WAIT readiness context, the 15m HTF warm-up fallback, trigger hypotheses, and the ephemeral latest-decision feed.
 
 Manual end-to-end checks performed:
 - Backend + frontend start with zero console errors.

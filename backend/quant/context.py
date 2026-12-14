@@ -199,29 +199,39 @@ def build_context(
 
     htf = ((snap.get("indicators") or {}).get("15m") or {})
     htf_align = htf.get("ema_alignment")
-    htf_rsi = _f(htf.get("rsi14"), 50.0)
+    htf_basis = htf.get("ema_alignment_basis") or "ema"
+    htf_rsi_raw = htf.get("rsi14")
+    htf_rsi_source = "15m"
+    if htf_rsi_raw is None:
+        five = ((snap.get("indicators") or {}).get("5m") or {})
+        htf_rsi_raw = five.get("rsi14")
+        htf_rsi_source = "5m fallback" if htf_rsi_raw is not None else "unavailable"
+    htf_rsi = _f(htf_rsi_raw, 50.0)
     htf_macd = htf.get("macd") or {}
     htf_score = 0
     if htf_align == direction:
         htf_score += 2
     elif htf_align == opposite:
         htf_score -= 2
-    if direction == "bullish":
-        if 45 <= htf_rsi <= 75:
+    # Do not award an RSI point when RSI is unavailable. With the EMA9/21
+    # warming fallback, a clean trend alignment alone reaches the pass score.
+    if htf_rsi_raw is not None:
+        if direction == "bullish" and 45 <= htf_rsi <= 75:
             htf_score += 1
-        if htf_macd.get("bullish"):
+        if direction == "bearish" and 25 <= htf_rsi <= 55:
             htf_score += 1
-    else:
-        if 25 <= htf_rsi <= 55:
+    if htf_macd:
+        if direction == "bullish" and htf_macd.get("bullish"):
             htf_score += 1
-        if htf_macd.get("bullish") is False:
+        if direction == "bearish" and htf_macd.get("bullish") is False:
             htf_score += 1
+    htf_detail = (
+        f"15m EMA {htf_align or 'n/a'} ({htf_basis}); "
+        f"RSI {htf_rsi:.1f} ({htf_rsi_source}); "
+        f"MACD {'bull' if htf_macd.get('bullish') else 'bear' if htf_macd else 'n/a'}."
+    )
     checks = [
-        _check(
-            "htf_trend", htf_score >= 2, 2.0,
-            f"15m EMA {htf_align or 'n/a'}, RSI {htf_rsi:.1f}, MACD "
-            f"{'bull' if htf_macd.get('bullish') else 'bear' if htf_macd else 'n/a'}.",
-        )
+        _check("htf_trend", htf_score >= 2, 2.0, htf_detail)
     ]
 
     anchor = (ind.get("vwap") or {})
@@ -374,8 +384,11 @@ def build_context(
         "checks": checks,
         "htf": {
             "ema": htf_align,
-            "rsi": round(htf_rsi, 1),
+            "ema_basis": htf_basis,
+            "rsi": round(htf_rsi, 1) if htf_rsi_raw is not None else None,
+            "rsi_source": htf_rsi_source,
             "macd_bullish": htf_macd.get("bullish"),
+            "score": htf_score,
         },
         "volume_profile": vp,
         "opening_range": orb,

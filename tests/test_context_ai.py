@@ -18,6 +18,7 @@ from backend.quant.context import (
     volume_profile,
 )
 from backend.quant.engine import DEFAULT_CONSTRAINTS, generate_signal, market_readiness
+from backend.quant.indicators import compute_indicators
 from backend.replay.session import ReplaySession
 
 
@@ -79,6 +80,53 @@ class ContextMathTest(unittest.TestCase):
         self.assertIn(a["tier"], {"A", "B", "C", "D"})
         self.assertLessEqual(a["passed"], a["total"])
         self.assertTrue(a["checks"])
+
+
+class HtfWarmupTest(unittest.TestCase):
+    def test_ema_alignment_falls_back_to_ema9_21_while_ema50_warms(self):
+        bars = [
+            {"t": 1765000000 + i * 900, "o": 100 + i, "h": 101 + i, "l": 99 + i,
+             "c": 100.5 + i, "v": 0}
+            for i in range(15)
+        ]
+        ind = compute_indicators(bars, 15)
+        self.assertIsNone(ind["ema50"])
+        self.assertEqual(ind["ema_alignment"], "bullish")
+        self.assertIn("warming", ind["ema_alignment_basis"])
+
+    def test_htf_check_passes_when_ema50_is_warming(self):
+        snap = ReplaySession("2026-12-11", "simulator").snapshot(180)
+        snap["indicators"]["15m"] = {
+            "ema_alignment": "bullish",
+            "ema_alignment_basis": "ema9/21 (ema50 warming)",
+            "rsi14": None,
+            "macd": None,
+        }
+        bars = (snap["candles"]["5m"] or [])[:-1]
+        ind = snap["indicators"]["5m"]
+        ctx = build_context(
+            snap, bars, ind, side="bullish", setup_id="market_scan",
+            trigger_level=None, atr=20, vol_z=1.0, oi_ok=True, target_distance=40,
+        )
+        htf = next(c for c in ctx["checks"] if c["name"] == "htf_trend")
+        self.assertTrue(htf["ok"])
+        self.assertIn("warming", htf["detail"])
+
+
+class HypothesisTest(unittest.TestCase):
+    def test_decisions_carry_a_trigger_hypothesis(self):
+        session = ReplaySession("2026-12-11", "simulator")
+        states = set()
+        for i in range(20, len(session.candles), 10):
+            sig = generate_signal(session.snapshot(i), DEFAULT_CONSTRAINTS)
+            h = sig.get("hypothesis")
+            self.assertIsInstance(h, dict)
+            self.assertIn(h.get("state"), {"waiting", "blocked", "actionable", "preopen"})
+            self.assertTrue(h.get("headline"))
+            self.assertTrue(h.get("needs"))
+            self.assertTrue(h.get("success_path"))
+            states.add(h["state"])
+        self.assertTrue(states)
 
 
 class MarketReadinessTest(unittest.TestCase):

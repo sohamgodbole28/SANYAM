@@ -471,6 +471,23 @@ engine is thinking while no setup is actionable. When the first completed
 For a WAIT, the same panel is titled **Market readiness** and shows the market
 bias. For a setup, it is titled **Confluence** and shows that setup's checks.
 
+At the top of the Context tab, **Trade hypothesis** explains exactly what is
+missing:
+
+- the nearest trigger and distance,
+- what must happen to trigger (close, volume, OI, confluence, HTF, contract and
+  risk gates),
+- the success path and first target,
+- the invalidation,
+- the alternate side of the range.
+
+This is generated for every decision, so a WAIT is auditable rather than just a
+zero confidence.
+
+> The 15m HTF check uses EMA9/21 while EMA50 is warming (about the first 25
+> fifteen-minute bars), and falls back to 5m RSI when 15m RSI is not ready. This
+> prevents a permanent HTF fail in the first half of the session.
+
 #### AI audit
 
 - AI verdict: CONFIRM, DOWNGRADE, WAIT or SKIPPED,
