@@ -29,6 +29,7 @@ export default function Home() {
   const scanning = useStore((s) => s.scanning);
   const signals = useStore((s) => s.signals);
   const paperMode = useStore((s) => s.settings?.paper?.mode);
+  const instantTrigger = useStore((s) => s.settings?.risk?.decision_trigger === "instant");
 
   useEffect(() => {
     hydrate();
@@ -85,15 +86,15 @@ export default function Home() {
 
   useEffect(() => {
     if (autoScan === "off") return;
-    // In autonomous paper mode the backend owns the scan cadence. Running the
-    // browser scan too would duplicate decisions and AI calls.
-    if (paperMode === "autonomous") return;
+    // In autonomous paper mode and instant-trigger mode the backend owns the
+    // scan cadence. Running the browser scan too would duplicate decisions.
+    if (paperMode === "autonomous" || instantTrigger) return;
     const interval = INTERVALS[autoScan] || (Number(String(autoScan).replace("m", "")) || 5) * 60_000;
     const t = setInterval(() => {
       if (!useStore.getState().scanning) scan(false, true);
     }, interval);
     return () => clearInterval(t);
-  }, [autoScan, scan, paperMode]);
+  }, [autoScan, scan, paperMode, instantTrigger]);
 
   useEffect(() => {
     fetchState({ silent: true });

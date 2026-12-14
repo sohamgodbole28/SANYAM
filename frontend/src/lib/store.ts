@@ -155,6 +155,7 @@ let lastLiveCandleAt = 0;
 let lastStateAt = 0;
 const seenClosedPositions = new Set<number>();
 const seenOpenPositions = new Set<number>();
+const seenInstantSignals = new Set<number>();
 
 export const useStore = create<State>()((set, get) => ({
   snapshot: null,
@@ -245,6 +246,43 @@ export const useStore = create<State>()((set, get) => ({
         booted: true,
         error: null,
       });
+      // Instant-trigger calls are saved by the backend decision loop. Surface
+      // the first one we have not alerted on yet, even if the browser did not
+      // initiate the scan.
+      const nowSignals: any[] = data.signals || [];
+      const tradingDate = String((data.snapshot?.meta || {}).trading_date || "");
+      if (!wasBooted) {
+        nowSignals.forEach((s: any) => { if (s?.id) seenInstantSignals.add(Number(s.id)); });
+      } else {
+        const fresh = nowSignals.find((s: any) =>
+          s?.id
+          && !seenInstantSignals.has(Number(s.id))
+          && String(s.action || "").startsWith("BUY")
+          && s.scan_meta?.trigger === "instant"
+          && (!tradingDate || String(s.created_at || "").slice(0, 10) === tradingDate)
+        );
+        // In autonomous mode the actual position-open alert is the trade
+        // notification; do not double-alert on the signal that caused it.
+        const manualPaper = (get().settings?.paper?.mode || "manual") !== "autonomous";
+        if (fresh) {
+          seenInstantSignals.add(Number(fresh.id));
+          if (manualPaper) get().pushCallAlert({
+            kind: "BUY",
+            side: fresh.action === "BUY_CE" ? "CALL" : "PUT",
+            title: fresh.action === "BUY_CE" ? "BUY CALL" : "BUY PUT",
+            contract: fresh.contract?.contract_label,
+            entry: fresh.contract?.premium,
+            sl: fresh.contract?.stop_loss?.premium,
+            tp: fresh.contract?.target?.premium,
+            confidence: fresh.confidence,
+            note: `INSTANT · ${fresh.contract?.lots || 0} lot(s) · ${fresh.contract?.quantity || 0} qty`,
+          });
+          if (manualPaper) toast.success(`INSTANT ${fresh.action === "BUY_CE" ? "CALL" : "PUT"} · ${fresh.confidence}/100`, {
+            description: fresh.contract?.contract_label || "Nifty option",
+          });
+        }
+      }
+
       const positions: any[] = data.paper_positions || [];
       const nowOpen = new Set(positions.map((p: any) => Number(p.id)));
       // A new paper position appeared (manual or autonomous). Surface it as a

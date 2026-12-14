@@ -37,8 +37,12 @@ async def execute_scan(
     scan_id: str | None = None,
     sim_time: str | None = None,
     origin: str = "manual",
+    persist: bool = True,
+    fast: bool = False,
 ) -> dict[str, Any]:
     channel = f"scan:{scan_id}" if scan_id else None
+    if fast:
+        use_ai = False
 
     async def emit(event: dict[str, Any]) -> None:
         event = {**event, "ts": datetime.now(IST).isoformat()}
@@ -60,7 +64,7 @@ async def execute_scan(
     constraints["daily_locked"] = lock["locked"]
 
     await emit({"event": "node_start", "node": "snapshot", "message": "Building verified market snapshot…"})
-    snap = await asyncio.to_thread(build_snapshot, pivot_ref, scenario, True, True, sim_time)
+    snap = await asyncio.to_thread(build_snapshot, pivot_ref, scenario, True, not fast, sim_time)
     await emit({"event": "node_done", "node": "snapshot", "source": snap["meta"]["source"],
                 "spot": snap["spot"]["price"], "feed": snap["meta"]["feed_health"]})
     await emit({"event": "node_start", "node": "quant_engine", "message": "Evaluating pivot / pattern / OI state machine…"})
@@ -93,8 +97,13 @@ async def execute_scan(
         "simulated": snap["meta"]["simulated"],
         "feed_health": snap["meta"]["feed_health"],
         "daily_lock": lock,
+        "trigger": "instant" if fast else "candle_close",
         "generated_at": signal.get("generated_at"),
     }
+    if fast:
+        signal.setdefault("warnings", []).insert(
+            0, "Instant trigger: evaluated on the live forming candle; the hard stop remains active."
+        )
     # Attach a compact, chart-ready market snapshot for the UI to render the
     # exact context the signal was based on.
     signal["snapshot_brief"] = {
@@ -148,6 +157,13 @@ async def execute_scan(
                     return signal
         except Exception as exc:
             log.debug("cooldown check skipped: %s", exc)
+
+    if not persist:
+        if paper_sessions:
+            paper_sessions.log_feed(snap, signal, origin)
+            paper_sessions.log_decision(signal, origin)
+        signal["persisted"] = False
+        return signal
 
     signal_id = await asyncio.to_thread(save_signal, signal)
     signal["id"] = signal_id

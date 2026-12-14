@@ -65,6 +65,12 @@ def build_snapshot(
 ) -> dict[str, Any]:
     raw = market_service.snapshot(scenario=scenario, force=force, sim_time=sim_time)
     now = datetime.now(IST)
+    if raw.get("source") != "simulated":
+        try:
+            from backend.market.feed_v3 import feed_v3
+            raw = feed_v3.overlay_snapshot(raw)
+        except Exception:
+            pass
     if raw.get("source") == "simulated":
         # The simulator's clock is the displayed trade date (e.g. the last
         # completed session on a weekend). Use that for session/expiry logic so

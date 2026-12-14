@@ -29,6 +29,27 @@ class FeedV3CandleTest(unittest.TestCase):
         self.assertEqual(agg[0]["o"], 100.0)
         self.assertEqual(agg[0]["c"], 102.0)
 
+    def test_overlay_snapshot_refreshes_price_and_candles(self):
+        feed = FeedV3()
+        base = 1_797_220_500
+        feed._update_current(100.0, base * 1000 + 5_000)
+        feed._index = {"ltp": 100.0, "cp": 98.0, "ts": base, "day": {"open": 99.0, "high": 101.0, "low": 98.5, "close": 100.0}}
+        feed._last_tick_mono = time.monotonic()
+        raw = {
+            "spot": 90.0, "spot_change": 0.0, "spot_change_pct": 0.0,
+            "prev_close": 89.0, "day_open": 90.0, "day_high": 90.0, "day_low": 90.0,
+            "candles_1m": [{"t": base, "time": "09:15", "o": 90, "h": 90, "l": 90, "c": 90, "v": 0}],
+            "timestamps": {"spot": base - 100},
+            "option_chain": None,
+            "source": "upstox",
+        }
+        out = feed.overlay_snapshot(raw)
+        self.assertEqual(out["spot"], 100.0)
+        self.assertEqual(out["prev_close"], 98.0)
+        self.assertEqual(out["day_high"], 101.0)
+        self.assertEqual(out["timestamps"]["spot"], base)
+        self.assertTrue(out["feed_v3"]["connected"] is False)  # unit instance, not connected
+
     def test_feed_payload(self):
         feed = FeedV3()
         base = 1_797_220_500

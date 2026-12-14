@@ -59,7 +59,7 @@ class MarketService:
             now = _time.time()
             cached_scenario = (self._cache or {}).get("scenario")
             scenario_matches = scenario in (None, "auto") or cached_scenario == scenario
-            if not force and not sim_time and self._cache and now - self._cache_ts < 3.0 and scenario_matches:
+            if not force and not sim_time and self._cache and now - self._cache_ts < 10.0 and scenario_matches:
                 return self._cache
             if SIM_FORCE:
                 snap = simulated_state(scenario=scenario, sim_time=sim_time)

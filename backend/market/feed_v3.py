@@ -465,6 +465,46 @@ class FeedV3:
             out["last_candle"] = self._candles_1m[-1] if self._candles_1m else None
             return out
 
+    def overlay_snapshot(self, raw: dict[str, Any]) -> dict[str, Any]:
+        """Refresh a (possibly cached) REST snapshot with the live feed.
+
+        The base chain/VIX/news can be a few seconds old; index price, candles
+        and ATM option quotes are replaced on every call so fast decision scans
+        do not need a full REST fetch each time.
+        """
+        chain = raw.get("option_chain")
+        if chain:
+            self.apply_chain(chain)
+            self.update_option_keys(chain)
+        raw["feed_v3"] = self.status()
+        snap = self.snapshot()
+        if not snap or not snap.get("fresh") or not snap.get("spot"):
+            return raw
+        price = float(snap["spot"])
+        prev = float(snap.get("prev_close") or price)
+        raw["spot"] = round(price, 2)
+        raw["spot_change"] = round(price - prev, 2)
+        raw["spot_change_pct"] = round((price - prev) / prev * 100, 2) if prev else 0.0
+        raw["prev_close"] = prev
+        day = snap.get("day") or {}
+        if day:
+            raw["day_open"] = day.get("open") or raw.get("day_open")
+            raw["day_high"] = day.get("high") or raw.get("day_high")
+            raw["day_low"] = day.get("low") or raw.get("day_low")
+        candles = snap.get("candles_1m") or []
+        if candles:
+            raw["candles_1m"] = candles
+            try:
+                raw["trading_date"] = datetime.fromtimestamp(int(candles[-1]["t"]), IST).date().isoformat()
+            except Exception:
+                pass
+        timestamps = dict(raw.get("timestamps") or {})
+        timestamps["spot"] = snap.get("ts") or time.time()
+        raw["timestamps"] = timestamps
+        raw["source"] = "upstox"
+        raw["source_label"] = "Upstox V3"
+        return raw
+
     # ------------------------------------------------------------------
     # Option overlay
     # ------------------------------------------------------------------

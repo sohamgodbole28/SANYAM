@@ -223,7 +223,7 @@ export default function SettingsModal() {
                   <div>
                     <div className="text-[12px] font-semibold">Decision engine · global</div>
                     <p className="text-[11px] text-[var(--color-dim)] mt-1 max-w-[600px] leading-relaxed">
-                      One setting for live scans, replays and backtests. 5m is the reliable default. 1m makes every-minute decisions. 5m+1m uses a 5m signal, a 1m confirmation close, and fills on the following minute.
+                      Decision timeframe for replays and backtests. 5m is the reliable default. Live calls use the Live trigger below: Instant re-evaluates every few seconds, while Candle close waits for this cadence.
                     </p>
                   </div>
                   <Chip tone="info">GLOBAL</Chip>
@@ -277,7 +277,30 @@ export default function SettingsModal() {
                     const mode = mins === 5 && !confirm ? "5m" : mins === 1 && !confirm ? "1m" : confirm ? "hybrid" : "custom";
                     setDraft({ ...draft, risk: { ...draft.risk, decision_mode: mode, decision_minutes: mins, entry_confirmation: confirm ? "1m" : "none" }, ui: { ...draft.ui, auto_scan: `${mins}m` } });
                   }}>Apply custom</button>
-                  <span className="text-[10.5px] text-[var(--color-dim)]">Live scan follows this cadence.</span>
+                  <span className="text-[10.5px] text-[var(--color-dim)]">Decision timeframe.</span>
+                </div>
+                <div className="flex items-center gap-2 mt-2 flex-wrap rounded-md border border-[#5a3a22] bg-[#1a1712] p-2">
+                  <span className="text-[10.5px] font-semibold text-[var(--color-muted)]">Live trigger</span>
+                  <select
+                    className="select !w-auto !py-1 !text-[10.5px]"
+                    value={draft.risk?.decision_trigger || "instant"}
+                    onChange={(e) => setDraft({ ...draft, risk: { ...draft.risk, decision_trigger: e.target.value as any } })}
+                  >
+                    <option value="instant">Instant (live)</option>
+                    <option value="candle_close">Candle close</option>
+                  </select>
+                  <span className="text-[10.5px] text-[var(--color-muted)]">every</span>
+                  <input
+                    type="number" min={2} max={60}
+                    className="input num !w-[58px] !py-1 !text-[11px]"
+                    value={draft.risk?.decision_scan_seconds || 5}
+                    disabled={(draft.risk?.decision_trigger || "instant") !== "instant"}
+                    onChange={(e) => setDraft({ ...draft, risk: { ...draft.risk, decision_scan_seconds: Math.max(2, Math.min(60, Number(e.target.value) || 5)) } })}
+                  />
+                  <span className="text-[10.5px] text-[var(--color-dim)]">seconds</span>
+                  <span className="text-[10.5px] text-[var(--color-dim)]">
+                    Instant evaluates the live feed as it forms; a call must repeat on two consecutive checks before it is saved or auto-traded.
+                  </span>
                 </div>
               </div>
 

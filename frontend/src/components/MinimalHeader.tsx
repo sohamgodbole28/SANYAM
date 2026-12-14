@@ -28,6 +28,8 @@ export default function MinimalHeader() {
   );
   const feed = snapshot?.meta?.feed_health;
   const feedV3: any = (snapshot?.meta as any)?.feed_v3;
+  const instantTrigger = settings?.risk?.decision_trigger === "instant";
+  const instantSeconds = Number(settings?.risk?.decision_scan_seconds || 5);
 
   const tabs = [
     { id: "signals", label: "Signals", icon: <Sparkles size={11} />, tip: "Today's call and the Nifty chart." },
@@ -88,6 +90,11 @@ export default function MinimalHeader() {
                 {snapshot?.meta?.stale ? "STALE" : !feed?.ok && !snapshot?.meta?.simulated ? "DELAYED" : snapshot?.meta?.simulated ? "SIM" : "UPSTOX"}
               </Chip>
             </Tip>
+            {instantTrigger && (
+              <Tip side="bottom" text={`Instant trigger: the backend re-evaluates the live feed every ${instantSeconds}s, and a call must repeat before it is saved or auto-traded.`}>
+                <Chip tone="warn">INSTANT {instantSeconds}s</Chip>
+              </Tip>
+            )}
             {feedV3 && (
               <Tip
                 side="bottom"

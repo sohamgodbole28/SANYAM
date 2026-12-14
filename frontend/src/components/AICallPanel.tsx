@@ -156,6 +156,11 @@ export default function AICallPanel() {
                 <Chip tone={tier === "A" ? "up" : tier === "B" ? "info" : tier === "C" ? "warn" : "down"}>CONFLUENCE {tier}</Chip>
               </Tip>
             )}
+            {(sig as any)?.scan_meta?.trigger === "instant" && (
+              <Tip text="Instant trigger: the engine re-checked the live feed and this call repeated on two consecutive checks. The stop remains mandatory.">
+                <Chip tone="warn">INSTANT</Chip>
+              </Tip>
+            )}
             {sent != null && (
               <Tip text="Deterministic sentiment from news, PCR, VIX and event risk. Positive means tailwind for calls.">
                 <Chip tone={sent > 0.12 ? "up" : sent < -0.12 ? "down" : "muted"}>SENT {sent >= 0 ? "+" : ""}{Number(sent).toFixed(2)}</Chip>

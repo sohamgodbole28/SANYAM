@@ -38,6 +38,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "sentiment_gate": True,
         "ai_policy": "advisory",
         "decision_mode": "5m",
+        "decision_trigger": "instant",
+        "decision_scan_seconds": 5,
         "rr_ratio": 0.0,
         "ai_max_calls": 4,
         "ai_budget_seconds": 240,

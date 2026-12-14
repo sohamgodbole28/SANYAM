@@ -530,6 +530,8 @@ export interface RiskSettings {
   mode: string;
   decision_mode?: "5m" | "1m" | "hybrid" | "custom";
   decision_minutes?: number;
+  decision_trigger?: "instant" | "candle_close";
+  decision_scan_seconds?: number;
   entry_confirmation?: "none" | "1m";
   ai_policy?: "advisory" | "veto_downgrade" | "half_size";
   rr_ratio?: number;

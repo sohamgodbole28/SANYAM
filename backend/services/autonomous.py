@@ -1,12 +1,15 @@
-"""Server-side autonomous paper-trader loop.
+"""Server-side decision loop and autonomous paper trader.
 
-Only paper orders are placed. The loop:
-  * respects manual/autonomous mode,
-  * runs only on a trading day during the regular session,
-  * uses the saved strategy/risk settings and the same decision engine,
-  * opens independently-sized paper positions through the normal paper service,
-  * leaves exits to the paper monitor (SL/TP/profit-lock/momentum/square-off),
-  * writes a feed heartbeat every few minutes and a decision log for every scan.
+The loop runs on the live feed in both paper modes:
+
+* ``decision_trigger = "instant"`` re-evaluates the engine every few seconds,
+  so a setup does not wait for a 2-minute browser timer or a 5-minute close.
+  A call must repeat on two consecutive checks before it is persisted or traded;
+  that filters a one-tick spike without adding the old multi-minute delay.
+* ``decision_trigger = "candle_close"`` keeps the old cadence and only scans at
+  the configured decision interval.
+
+Only paper orders are ever placed. Exits stay with the paper monitor.
 """
 
 from __future__ import annotations
@@ -26,27 +29,77 @@ from backend.services.paper_sessions import (
     maybe_close_session,
 )
 from backend.services.signals import execute_scan
-from backend.store import daily_lock_state, get_settings
+from backend.store import (
+    daily_lock_state,
+    get_settings,
+    log_scan_event,
+    save_signal,
+    update_signal_ai,
+)
 
 log = logging.getLogger(__name__)
 
 _last_mode: str | None = None
 _market_phase: str | None = None
+_pending_key: tuple | None = None
 
 
 def _at(now: datetime, hh: int, mm: int) -> bool:
     return now.time() >= datetime.strptime(f"{hh:02d}:{mm:02d}", "%H:%M").time()
 
 
+def _signal_key(signal: dict) -> tuple:
+    contract = signal.get("contract") or {}
+    return (
+        signal.get("action"),
+        (signal.get("setup") or {}).get("setup_id"),
+        contract.get("strike"),
+        contract.get("option_type"),
+    )
+
+
+async def _persist_signal(signal: dict, origin: str) -> dict:
+    signal_id = await asyncio.to_thread(save_signal, signal)
+    signal["id"] = signal_id
+    signal["persisted"] = True
+    await asyncio.to_thread(update_signal_ai, signal_id, signal)
+    await asyncio.to_thread(log_scan_event, "scan", f"{signal.get('action')} {signal.get('confidence')} {origin}")
+    try:
+        log_event("signal_confirmed", f"#{signal_id} {signal.get('action')}", origin=origin, signal_id=signal_id)
+        from backend.services import paper_sessions
+        paper_sessions.log_decision(signal, origin)
+    except Exception:
+        pass
+    return signal
+
+
+async def _try_entry(signal: dict, mode: str) -> dict:
+    latest = get_settings(redact=False)
+    if str((latest.get("paper") or {}).get("mode") or "manual") != mode:
+        return {"ok": False, "error": "paper mode changed during the scan"}
+    lock_now = daily_lock_state(float((latest.get("risk") or {}).get("daily_max_loss") or 8000))
+    if lock_now.get("locked"):
+        log_event("auto_locked", str(lock_now.get("reason_label") or lock_now.get("reason") or "locked"), mode=mode)
+        return {"ok": False, "error": "daily lock"}
+    snap = await asyncio.to_thread(current_snapshot, False, False)
+    if not ((snap.get("session") or {}).get("market_open")):
+        log_event("auto_skip", "market not open")
+        return {"ok": False, "error": "market not open"}
+    return await asyncio.to_thread(open_signal, signal, snap, "autonomous")
+
+
 async def autonomous_loop() -> None:
-    global _last_mode, _market_phase
+    global _last_mode, _market_phase, _pending_key
     last_scan = 0.0
     last_feed = 0.0
     while True:
         try:
             settings = get_settings(redact=False)
             paper = settings.get("paper") or {}
+            risk = settings.get("risk") or {}
             mode = str(paper.get("mode") or "manual").lower()
+            trigger = str(risk.get("decision_trigger") or "instant").lower()
+            scan_seconds = max(2, min(int(risk.get("decision_scan_seconds") or 5), 60))
             if mode != _last_mode:
                 log_event("auto_mode", mode, mode=mode)
                 _last_mode = mode
@@ -57,6 +110,7 @@ async def autonomous_loop() -> None:
 
             if not trading_day:
                 _market_phase = None
+                _pending_key = None
                 await asyncio.sleep(30)
                 continue
 
@@ -66,6 +120,7 @@ async def autonomous_loop() -> None:
                 _market_phase = phase
 
             if not in_session:
+                _pending_key = None
                 if _at(now, 15, 30):
                     await asyncio.to_thread(maybe_close_session)
                 await asyncio.sleep(15)
@@ -73,8 +128,7 @@ async def autonomous_loop() -> None:
 
             ensure_session()
 
-            # Feed heartbeat: one snapshot every 5 minutes (configurable) in both
-            # manual and autonomous mode, so the day's tape is always recorded.
+            # One feed heartbeat every few minutes, even when no signal fires.
             feed_every = max(60, min(int(paper.get("feed_log_seconds") or 300), 1800))
             if time.monotonic() - last_feed >= feed_every:
                 last_feed = time.monotonic()
@@ -84,61 +138,79 @@ async def autonomous_loop() -> None:
                 except Exception as exc:
                     log.debug("feed heartbeat failed: %s", exc)
 
-            if mode != "autonomous":
+            fast = trigger in {"instant", "fast"}
+            should_scan = fast or mode == "autonomous"
+            if not should_scan:
                 await asyncio.sleep(5)
                 continue
 
-            interval = max(15, min(int(paper.get("autonomous_scan_seconds") or 60), 300))
+            interval = scan_seconds if fast else max(15, min(int(paper.get("autonomous_scan_seconds") or 60), 300))
             if time.monotonic() - last_scan < interval:
-                await asyncio.sleep(2)
+                await asyncio.sleep(1)
                 continue
             last_scan = time.monotonic()
 
-            use_ai = bool(paper.get("autonomous_use_ai"))
-            signal = await execute_scan(use_ai=use_ai, origin="autonomous")
+            signal = await execute_scan(
+                use_ai=bool(paper.get("autonomous_use_ai")) and not fast,
+                origin="instant" if fast else "autonomous",
+                fast=fast,
+                persist=not fast,
+            )
             if not str(signal.get("action") or "").startswith("BUY"):
-                await asyncio.sleep(2)
+                _pending_key = None
+                await asyncio.sleep(1)
                 continue
             if signal.get("duplicate_of"):
-                log_event("auto_duplicate", f"signal #{signal.get('duplicate_of')}", mode=mode)
-                await asyncio.sleep(2)
+                _pending_key = None
+                log_event("instant_duplicate" if fast else "auto_duplicate",
+                          f"signal #{signal.get('duplicate_of')}", mode=mode)
+                await asyncio.sleep(1)
                 continue
             lock = ((signal.get("scan_meta") or {}).get("daily_lock") or {})
             if lock.get("locked"):
+                _pending_key = None
                 log_event("auto_locked", str(lock.get("reason_label") or lock.get("reason") or "locked"), mode=mode)
-                await asyncio.sleep(2)
+                await asyncio.sleep(1)
                 continue
 
-            # Re-check the operator's mode and the day lock immediately before
-            # touching the paper book: the toggle or a guard may have changed
-            # while the scan (or a slow AI audit) was running.
-            latest = get_settings(redact=False)
-            if str((latest.get("paper") or {}).get("mode") or "manual") != "autonomous":
-                await asyncio.sleep(2)
-                continue
-            lock_now = daily_lock_state(float((latest.get("risk") or {}).get("daily_max_loss") or 8000))
-            if lock_now.get("locked"):
-                log_event("auto_locked", str(lock_now.get("reason_label") or lock_now.get("reason") or "locked"), mode=mode)
-                await asyncio.sleep(2)
-                continue
-
-            snap = await asyncio.to_thread(current_snapshot, False, False)
-            if not ((snap.get("session") or {}).get("market_open")):
-                log_event("auto_skip", "market not open")
-                await asyncio.sleep(2)
-                continue
-            res = await asyncio.to_thread(open_signal, signal, snap, "autonomous")
-            if res.get("ok"):
-                log_event("auto_entry", str(signal.get("contract", {}).get("contract_label") or "paper entry"),
-                          mode=mode, signal_id=signal.get("id"), position_id=res.get("position_id"))
-            else:
-                log_event("auto_entry_rejected", str(res.get("error") or "rejected"), mode=mode,
+            if fast:
+                key = _signal_key(signal)
+                if key != _pending_key:
+                    _pending_key = key
+                    log_event("instant_pending", f"{signal.get('action')} {signal.get('contract', {}).get('contract_label') or ''}".strip(), mode=mode)
+                    await asyncio.sleep(1)
+                    continue
+                # Same call on two consecutive fast checks: persist it. In auto
+                # mode it becomes a paper entry; in manual mode it becomes a card.
+                _pending_key = None
+                signal = await _persist_signal(signal, "instant")
+                log_event("instant_call", f"#{signal.get('id')} {signal.get('action')}", mode=mode,
                           signal_id=signal.get("id"))
-            await asyncio.sleep(2)
+                if mode == "autonomous":
+                    res = await _try_entry(signal, mode)
+                    if res.get("ok"):
+                        log_event("auto_entry", str(signal.get("contract", {}).get("contract_label") or "paper entry"),
+                                  mode=mode, signal_id=signal.get("id"), position_id=res.get("position_id"))
+                    else:
+                        log_event("auto_entry_rejected", str(res.get("error") or "rejected"),
+                                  mode=mode, signal_id=signal.get("id"))
+                await asyncio.sleep(1)
+                continue
+
+            # candle_close, autonomous mode: execute_scan has already persisted it.
+            if mode == "autonomous":
+                res = await _try_entry(signal, mode)
+                if res.get("ok"):
+                    log_event("auto_entry", str(signal.get("contract", {}).get("contract_label") or "paper entry"),
+                              mode=mode, signal_id=signal.get("id"), position_id=res.get("position_id"))
+                else:
+                    log_event("auto_entry_rejected", str(res.get("error") or "rejected"),
+                              mode=mode, signal_id=signal.get("id"))
+            await asyncio.sleep(1)
         except asyncio.CancelledError:
             break
         except Exception as exc:
-            log.warning("autonomous paper loop: %s", exc)
+            log.warning("decision paper loop: %s", exc)
             try:
                 log_event("auto_error", f"{type(exc).__name__}: {exc}")
             except Exception:

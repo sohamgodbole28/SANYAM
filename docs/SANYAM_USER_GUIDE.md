@@ -842,7 +842,8 @@ The profile buttons only change the draft. Click **Save settings** to apply.
 
 ### 14.2 Decision engine (global)
 
-One setting controls live scans, replays and backtests.
+The decision cadence controls replays and backtests, and the **Candle close**
+live trigger. Live calls can instead use the **Instant** trigger below.
 
 | Control | Effect |
 |---|---|
@@ -851,11 +852,34 @@ One setting controls live scans, replays and backtests.
 | **5m + 1m confirm** | 5-minute signal, 1-minute confirmation close, fill on the following minute |
 | **Custom cadence** | Any 1–15 minute decision interval |
 | **1m confirm checkbox** | Adds a 1-minute confirmation to the custom cadence |
-| **Apply custom** | Applies the custom cadence to live scans, replays and backtests |
+| **Apply custom** | Applies the custom cadence to replays and backtests |
 
-Analysis remains multi-timeframe (1m/3m/5m/15m). The decision cadence controls when the engine is allowed to act.
+Analysis remains multi-timeframe (1m/3m/5m/15m).
 
-> **Default:** 5-minute signal. It is the most reliable profile on the current sample.
+#### Live trigger — Instant vs Candle close
+
+| Control | Meaning |
+|---|---|
+| **Instant (default)** | The backend re-evaluates the engine on the live feed every 2–60 seconds. It does not wait for the 2-minute browser timer or a candle close. |
+| **Every N seconds** | Fast-check interval; default **5 seconds**. |
+| **Candle close** | Old behaviour: act only at the selected decision cadence. |
+
+In **Instant** mode:
+
+- the backend loop runs in both **Manual** and **Auto** paper mode;
+- a call must repeat on **two consecutive checks** before it is saved or auto-traded;
+- the browser auto-scan is disabled so decisions are not duplicated;
+- instant probes use the deterministic engine without AI to stay fast;
+- hard stop, target, daily loss cap, max trades, loss streak and max open
+  positions are unchanged;
+- because the trigger is intrabar, the candle can still reverse — the stop is
+  mandatory, and the call card carries an **INSTANT** warning.
+
+The header shows **INSTANT 5s** when this mode is active. Switch to **Candle
+close** if you prefer only completed-bar decisions.
+
+> **Default:** Instant, 5 seconds. The old 5-minute decision cadence remains the
+> default for replays and backtests.
 
 ### 14.3 Risk engine fields
 
