@@ -355,22 +355,23 @@ The autonomous loop is deliberately conservative:
 - stale Upstox snapshots suppress new buys rather than inventing a fill,
 - the browser auto-scan pauses in autonomous mode so decisions are not duplicated.
 
-##### Instant trigger (default)
+##### Fast scan trigger (default, can be toggled off)
 
 The backend decision loop runs on the live feed in both manual and autonomous
 paper mode. It does not wait for the browser's old 2-minute timer:
 
 | Trigger | Behaviour |
 |---|---|
-| **Instant (default, 5s)** | Re-evaluates the engine every few seconds on the live feed. A call must repeat on two consecutive checks before it is saved or auto-traded. |
+| **Fast scan (default, 5s)** | Re-checks the engine every few seconds on the live feed. A call must repeat on two consecutive checks before it is saved or auto-traded. It is not an intrabar engine: setups still form on completed candles. |
 | **Candle close** | Keeps the old behaviour: only act at the configured decision cadence. |
 
 The interval is configurable from **2–60 seconds** in **Settings → Strategy & Risk
-→ Live trigger**. In Instant mode the browser auto-scan is disabled because the
-backend owns the cadence. Instant probes run without AI so the check stays fast;
-the engine's risk gates, hard stop, daily loss cap, trade cap and position limit
-still apply. Instant entries are intrabar and can reverse before a candle close,
-so the stop is mandatory.
+→ Fast scan trigger**. The fast scan can be toggled on/off from the header chip
+or from this setting. In fast-scan mode the browser auto-scan is disabled because
+the backend owns the cadence. Probes run without AI so the check stays fast; the
+engine's risk gates, hard stop, daily loss cap, trade cap and position limit
+still apply. Fast scan only checks more often — it does not create intrabar
+entries. The header chip reads **5S SCAN** when on and **CANDLE CLOSE** when off.
 
 ### Wallet roll-over
 
@@ -681,7 +682,7 @@ There is deliberately **no real-broker order endpoint**. `/api/paper/orders` onl
 NIFTY_SIM=0 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-101 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), wallet roll-over (continue vs new fund), the session-start route (holiday save + amount validation), SQLite connection lifecycle, feed-health labels, the pre-open gate, V3 candle aggregation / option-chain overlay, and the instant-trigger defaults/dedupe key.
+101 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), wallet roll-over (continue vs new fund), the session-start route (holiday save + amount validation), SQLite connection lifecycle, feed-health labels, the pre-open gate, V3 candle aggregation / option-chain overlay, and the fast-scan defaults/dedupe key.
 
 Manual end-to-end checks performed:
 - Backend + frontend start with zero console errors.

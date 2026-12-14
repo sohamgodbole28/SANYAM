@@ -843,7 +843,7 @@ The profile buttons only change the draft. Click **Save settings** to apply.
 ### 14.2 Decision engine (global)
 
 The decision cadence controls replays and backtests, and the **Candle close**
-live trigger. Live calls can instead use the **Instant** trigger below.
+live trigger. Live calls can instead use the **Fast scan** trigger below.
 
 | Control | Effect |
 |---|---|
@@ -856,30 +856,31 @@ live trigger. Live calls can instead use the **Instant** trigger below.
 
 Analysis remains multi-timeframe (1m/3m/5m/15m).
 
-#### Live trigger — Instant vs Candle close
+#### Fast scan — on/off (default on)
 
 | Control | Meaning |
 |---|---|
-| **Instant (default)** | The backend re-evaluates the engine on the live feed every 2–60 seconds. It does not wait for the 2-minute browser timer or a candle close. |
+| **Fast scan (default: on, 5s)** | The backend re-checks the engine on the live feed every 2–60 seconds. It does not wait for the 2-minute browser timer. It is not an intrabar engine: setups still form on completed candles. |
 | **Every N seconds** | Fast-check interval; default **5 seconds**. |
-| **Candle close** | Old behaviour: act only at the selected decision cadence. |
+| **Fast scan off / Candle close** | Old behaviour: act only at the selected decision cadence. |
 
-In **Instant** mode:
+In **Fast scan** mode:
 
 - the backend loop runs in both **Manual** and **Auto** paper mode;
 - a call must repeat on **two consecutive checks** before it is saved or auto-traded;
 - the browser auto-scan is disabled so decisions are not duplicated;
-- instant probes use the deterministic engine without AI to stay fast;
+- fast-scan probes use the deterministic engine without AI to stay fast;
 - hard stop, target, daily loss cap, max trades, loss streak and max open
   positions are unchanged;
-- because the trigger is intrabar, the candle can still reverse — the stop is
-  mandatory, and the call card carries an **INSTANT** warning.
+- fast scan only checks more often; it does not create intrabar entries, and
+  the call card carries a **FAST SCAN** badge. The stop remains mandatory.
 
-The header shows **INSTANT 5s** when this mode is active. Switch to **Candle
-close** if you prefer only completed-bar decisions.
+The header shows a clickable **5S SCAN** chip when fast scan is on, and
+**CANDLE CLOSE** when off. Click the chip to toggle it without opening Settings.
+Switch to **Candle close** if you prefer only completed-bar decisions.
 
-> **Default:** Instant, 5 seconds. The old 5-minute decision cadence remains the
-> default for replays and backtests.
+> **Default:** Fast scan on, 5 seconds. The old 5-minute decision cadence remains
+> the default for replays and backtests.
 
 ### 14.3 Risk engine fields
 

@@ -223,7 +223,7 @@ export default function SettingsModal() {
                   <div>
                     <div className="text-[12px] font-semibold">Decision engine · global</div>
                     <p className="text-[11px] text-[var(--color-dim)] mt-1 max-w-[600px] leading-relaxed">
-                      Decision timeframe for replays and backtests. 5m is the reliable default. Live calls use the Live trigger below: Instant re-evaluates every few seconds, while Candle close waits for this cadence.
+                      Decision timeframe for replays and backtests. 5m is the reliable default. Live calls use the Fast scan trigger below: Fast scan re-checks every few seconds, while Candle close waits for this cadence.
                     </p>
                   </div>
                   <Chip tone="info">GLOBAL</Chip>
@@ -280,15 +280,11 @@ export default function SettingsModal() {
                   <span className="text-[10.5px] text-[var(--color-dim)]">Decision timeframe.</span>
                 </div>
                 <div className="flex items-center gap-2 mt-2 flex-wrap rounded-md border border-[#5a3a22] bg-[#1a1712] p-2">
-                  <span className="text-[10.5px] font-semibold text-[var(--color-muted)]">Live trigger</span>
-                  <select
-                    className="select !w-auto !py-1 !text-[10.5px]"
-                    value={draft.risk?.decision_trigger || "instant"}
-                    onChange={(e) => setDraft({ ...draft, risk: { ...draft.risk, decision_trigger: e.target.value as any } })}
-                  >
-                    <option value="instant">Instant (live)</option>
-                    <option value="candle_close">Candle close</option>
-                  </select>
+                  <ToggleRow
+                    label="Fast scan trigger"
+                    checked={(draft.risk?.decision_trigger || "instant") === "instant"}
+                    onChange={(v) => setDraft({ ...draft, risk: { ...draft.risk, decision_trigger: v ? "instant" : "candle_close" } })}
+                  />
                   <span className="text-[10.5px] text-[var(--color-muted)]">every</span>
                   <input
                     type="number" min={2} max={60}
@@ -299,7 +295,7 @@ export default function SettingsModal() {
                   />
                   <span className="text-[10.5px] text-[var(--color-dim)]">seconds</span>
                   <span className="text-[10.5px] text-[var(--color-dim)]">
-                    Instant evaluates the live feed as it forms; a call must repeat on two consecutive checks before it is saved or auto-traded.
+                    Fast scan re-checks the feed on demand, but setups still form on completed candles. It is not an intrabar entry engine. Off = candle-close cadence.
                   </span>
                 </div>
               </div>

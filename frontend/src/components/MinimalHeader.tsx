@@ -10,7 +10,7 @@ import PaperModeToggle from "./PaperModeToggle";
 export default function MinimalHeader() {
   const {
     snapshot, view, setView, setSettingsOpen, scan, scanning,
-    daily, settings, lockDay, resetDaily,
+    daily, settings, lockDay, resetDaily, setFastScan,
   } = useStore();
   const spot = snapshot?.spot;
   const up = (spot?.change || 0) >= 0;
@@ -28,8 +28,8 @@ export default function MinimalHeader() {
   );
   const feed = snapshot?.meta?.feed_health;
   const feedV3: any = (snapshot?.meta as any)?.feed_v3;
-  const instantTrigger = settings?.risk?.decision_trigger === "instant";
-  const instantSeconds = Number(settings?.risk?.decision_scan_seconds || 5);
+  const fastScan = settings?.risk?.decision_trigger === "instant";
+  const scanSeconds = Number(settings?.risk?.decision_scan_seconds || 5);
 
   const tabs = [
     { id: "signals", label: "Signals", icon: <Sparkles size={11} />, tip: "Today's call and the Nifty chart." },
@@ -90,11 +90,16 @@ export default function MinimalHeader() {
                 {snapshot?.meta?.stale ? "STALE" : !feed?.ok && !snapshot?.meta?.simulated ? "DELAYED" : snapshot?.meta?.simulated ? "SIM" : "UPSTOX"}
               </Chip>
             </Tip>
-            {instantTrigger && (
-              <Tip side="bottom" text={`Instant trigger: the backend re-evaluates the live feed every ${instantSeconds}s, and a call must repeat before it is saved or auto-traded.`}>
-                <Chip tone="warn">INSTANT {instantSeconds}s</Chip>
-              </Tip>
-            )}
+            <Tip
+              side="bottom"
+              text={fastScan
+                ? `Fast scan is ON: the backend re-checks the feed every ${scanSeconds}s. It is not an intrabar engine; setups still form on completed candles. Click to switch to candle close.`
+                : "Fast scan is OFF: decisions use the candle-close cadence. Click to enable the fast feed check."}
+            >
+              <button type="button" onClick={() => setFastScan(!fastScan)} className="cursor-pointer" aria-label="Toggle fast scan">
+                <Chip tone={fastScan ? "warn" : "muted"}>{fastScan ? `${scanSeconds}S SCAN` : "CANDLE CLOSE"}</Chip>
+              </button>
+            </Tip>
             {feedV3 && (
               <Tip
                 side="bottom"

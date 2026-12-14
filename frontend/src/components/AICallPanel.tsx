@@ -157,8 +157,8 @@ export default function AICallPanel() {
               </Tip>
             )}
             {(sig as any)?.scan_meta?.trigger === "instant" && (
-              <Tip text="Instant trigger: the engine re-checked the live feed and this call repeated on two consecutive checks. The stop remains mandatory.">
-                <Chip tone="warn">INSTANT</Chip>
+              <Tip text="Fast scan: the backend re-checked the live feed. The setup still uses completed candles; this is not an intrabar entry. The stop remains mandatory.">
+                <Chip tone="warn">FAST SCAN</Chip>
               </Tip>
             )}
             {sent != null && (

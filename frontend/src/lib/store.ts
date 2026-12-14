@@ -123,6 +123,7 @@ interface State {
   resetDaily: () => Promise<void>;
   lockDay: () => Promise<void>;
   saveRisk: (patch: Partial<Settings["risk"]>) => Promise<void>;
+  setFastScan: (enabled: boolean) => Promise<void>;
   saveSettings: (patch: any) => Promise<boolean>;
   setMode: (mode: "paper" | "signal") => Promise<void>;
   testAI: (role: string, cfg: any) => Promise<any>;
@@ -155,7 +156,7 @@ let lastLiveCandleAt = 0;
 let lastStateAt = 0;
 const seenClosedPositions = new Set<number>();
 const seenOpenPositions = new Set<number>();
-const seenInstantSignals = new Set<number>();
+const seenFastScanSignals = new Set<number>();
 
 export const useStore = create<State>()((set, get) => ({
   snapshot: null,
@@ -246,17 +247,17 @@ export const useStore = create<State>()((set, get) => ({
         booted: true,
         error: null,
       });
-      // Instant-trigger calls are saved by the backend decision loop. Surface
+      // Fast-scan calls are saved by the backend decision loop. Surface
       // the first one we have not alerted on yet, even if the browser did not
       // initiate the scan.
       const nowSignals: any[] = data.signals || [];
       const tradingDate = String((data.snapshot?.meta || {}).trading_date || "");
       if (!wasBooted) {
-        nowSignals.forEach((s: any) => { if (s?.id) seenInstantSignals.add(Number(s.id)); });
+        nowSignals.forEach((s: any) => { if (s?.id) seenFastScanSignals.add(Number(s.id)); });
       } else {
         const fresh = nowSignals.find((s: any) =>
           s?.id
-          && !seenInstantSignals.has(Number(s.id))
+          && !seenFastScanSignals.has(Number(s.id))
           && String(s.action || "").startsWith("BUY")
           && s.scan_meta?.trigger === "instant"
           && (!tradingDate || String(s.created_at || "").slice(0, 10) === tradingDate)
@@ -265,7 +266,7 @@ export const useStore = create<State>()((set, get) => ({
         // notification; do not double-alert on the signal that caused it.
         const manualPaper = (get().settings?.paper?.mode || "manual") !== "autonomous";
         if (fresh) {
-          seenInstantSignals.add(Number(fresh.id));
+          seenFastScanSignals.add(Number(fresh.id));
           if (manualPaper) get().pushCallAlert({
             kind: "BUY",
             side: fresh.action === "BUY_CE" ? "CALL" : "PUT",
@@ -275,9 +276,9 @@ export const useStore = create<State>()((set, get) => ({
             sl: fresh.contract?.stop_loss?.premium,
             tp: fresh.contract?.target?.premium,
             confidence: fresh.confidence,
-            note: `INSTANT · ${fresh.contract?.lots || 0} lot(s) · ${fresh.contract?.quantity || 0} qty`,
+            note: `FAST SCAN · ${fresh.contract?.lots || 0} lot(s) · ${fresh.contract?.quantity || 0} qty`,
           });
-          if (manualPaper) toast.success(`INSTANT ${fresh.action === "BUY_CE" ? "CALL" : "PUT"} · ${fresh.confidence}/100`, {
+          if (manualPaper) toast.success(`FAST SCAN ${fresh.action === "BUY_CE" ? "CALL" : "PUT"} · ${fresh.confidence}/100`, {
             description: fresh.contract?.contract_label || "Nifty option",
           });
         }
@@ -730,6 +731,28 @@ export const useStore = create<State>()((set, get) => ({
       await get().fetchState({ silent: true });
     } catch (e: any) {
       toast.error("Could not lock the day", { description: String(e?.message || e) });
+    }
+  },
+
+  setFastScan: async (enabled) => {
+    const current = get().settings;
+    if (!current) return;
+    const risk: Settings["risk"] = {
+      ...current.risk,
+      decision_trigger: enabled ? "instant" : "candle_close",
+    };
+    set({ settings: { ...current, risk } });
+    try {
+      const saved = await api.saveSettings({ risk });
+      set({ settings: saved });
+      toast.success(enabled ? "Fast scan enabled" : "Fast scan disabled", {
+        description: enabled
+          ? `Backend re-checks the feed every ${Number(risk.decision_scan_seconds || 5)}s. Signals still use completed candles.`
+          : "Using the candle-close decision cadence.",
+      });
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Could not change the scan mode", { description: String(e?.message || e) });
     }
   },
 
