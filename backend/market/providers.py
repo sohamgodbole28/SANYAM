@@ -121,6 +121,8 @@ class MarketService:
         weekly = None
         source = None
         spot = 0.0
+        quote: dict[str, Any] = {}
+        quote_ts: int | None = None
 
         # 1) Prefer Upstox when the user has configured a token. It gives one
         # coherent source for spot, VIX and the real option chain.
@@ -131,6 +133,8 @@ class MarketService:
                 chain = u["option_chain"]
                 candles = u["candles"]
                 spot = float(u["spot"])
+                quote = u.get("quote") or {}
+                quote_ts = u.get("quote_ts")
                 prior = u.get("prior")
                 weekly = u.get("weekly")
                 vix = u.get("vix")
@@ -185,9 +189,25 @@ class MarketService:
             chain["synthetic"] = True
         chain["chain_timestamp"] = now.timestamp() if chain.get("source") != "synthetic" else None
 
-        last_ts = candles[-1]["t"] if candles else now.timestamp()
+        last_ts = quote_ts or (candles[-1]["t"] if candles else now.timestamp())
         expiry = nearest_expiry(data_date)
         fut = spot + _basis_for(spot, expiry["date"])
+        if quote:
+            net = float(quote.get("net_change") or 0.0)
+            prev_close = round(spot - net, 2)
+            spot_change = round(net, 2)
+            spot_change_pct = round((net / prev_close) * 100, 2) if prev_close else 0.0
+            q_ohlc = quote.get("ohlc") or {}
+            quote_open = float(q_ohlc.get("open") or spot)
+            quote_high = float(q_ohlc.get("high") or spot)
+            quote_low = float(q_ohlc.get("low") or spot)
+        else:
+            prev_close = (prior or {}).get("close") if prior else None
+            spot_change = round(spot - candles[0]["o"], 2) if candles else 0.0
+            spot_change_pct = round((spot - candles[0]["o"]) / candles[0]["o"] * 100, 2) if candles and candles[0]["o"] else 0.0
+            quote_open = candles[0]["o"] if candles else spot
+            quote_high = max((c["h"] for c in candles), default=spot)
+            quote_low = min((c["l"] for c in candles), default=spot)
         return {
             "source": source,
             "source_label": _source_label(source, chain),
@@ -195,16 +215,16 @@ class MarketService:
             "trading_date": data_date.isoformat(),
             "now_ist": now.isoformat(),
             "spot": round(spot, 2),
-            "spot_change": round(spot - candles[0]["o"], 2) if candles else 0.0,
-            "spot_change_pct": round((spot - candles[0]["o"]) / candles[0]["o"] * 100, 2) if candles and candles[0]["o"] else 0.0,
-            "prev_close": (prior or {}).get("close") if prior else None,
+            "spot_change": spot_change,
+            "spot_change_pct": spot_change_pct,
+            "prev_close": prev_close,
             "futures": round(fut, 2),
             "futures_change_pct": round((fut - (prior or {}).get("close", fut)) / (prior or {}).get("close", fut) * 100, 2) if prior else 0.0,
             "vix": vix,
             "vix_change_pct": vix_change,
-            "day_open": candles[0]["o"] if candles else spot,
-            "day_high": max((c["h"] for c in candles), default=spot),
-            "day_low": min((c["l"] for c in candles), default=spot),
+            "day_open": quote_open,
+            "day_high": quote_high,
+            "day_low": quote_low,
             "candles_1m": candles,
             "prior_session": prior,
             "prior_week": weekly,

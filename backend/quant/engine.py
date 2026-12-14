@@ -1067,6 +1067,33 @@ def generate_signal(
     daily_lock_reason: str | None = None,
 ) -> dict[str, Any]:
     constraints = {**DEFAULT_CONSTRAINTS, **(constraints or {})}
+    session_now = snap.get("session") or {}
+    simulated = bool((snap.get("meta") or {}).get("simulated"))
+    if session_now.get("is_trading_day") and not session_now.get("market_open") and not simulated:
+        phase = str(session_now.get("phase") or "")
+        if phase.startswith("pre_open"):
+            reason = "Pre-open: wait for the 09:15 regular session; the opening range is not a live entry window."
+        else:
+            reason = "Regular market is closed; no new live entries."
+        return {
+            "action": "NO_TRADE",
+            "direction": None,
+            "setup": None,
+            "contract": None,
+            "confidence": 0,
+            "candidates": [],
+            "confluence": None,
+            "no_trade_reasons": [reason],
+            "warnings": [
+                "The pre-open indicative price is shown for context only.",
+                "Re-scan after 09:15; the opening range needs a completed 5-minute candle.",
+            ],
+            "constraints": constraints,
+            "generated_at": datetime.now(IST).isoformat(),
+            "event_risk": snap.get("event_risk") or {},
+            "entry_window": _entry_window(session_now),
+        }
+
     candidates: list[dict[str, Any]] = []
     for tf in ("5m", "15m"):
         candidates.extend(evaluate_timeframe(snap, tf, constraints, daily_locked))

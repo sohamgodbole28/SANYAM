@@ -143,6 +143,36 @@ def fetch_daily(days: int = 45) -> list[dict[str, Any]]:
     return _daily_rows(((data.get("data") or {}).get("candles")))
 
 
+def fetch_quote() -> dict[str, Any] | None:
+    """Live/index quote, including the pre-open indicative price.
+
+    The intraday candle endpoint has no regular-session candles before 09:15,
+    so the last candle is the previous close. The market-quote endpoint updates
+    during the NSE pre-open and is the correct source for the displayed price.
+    """
+    data = _get("/v2/market-quote/quotes", params={"instrument_key": NIFTY_KEY})
+    rows = data.get("data") or {}
+    for _, value in rows.items():
+        try:
+            last = float(value.get("last_price"))
+        except (TypeError, ValueError):
+            continue
+        ohlc = value.get("ohlc") or {}
+        return {
+            "last_price": last,
+            "net_change": float(value.get("net_change") or 0.0),
+            "timestamp": value.get("timestamp"),
+            "last_trade_time": value.get("last_trade_time"),
+            "ohlc": {
+                "open": float(ohlc.get("open") or last),
+                "high": float(ohlc.get("high") or last),
+                "low": float(ohlc.get("low") or last),
+                "close": float(ohlc.get("close") or last),
+            },
+        }
+    return None
+
+
 def fetch_vix() -> tuple[float | None, float | None]:
     try:
         key = quote(VIX_KEY, safe="")
@@ -276,13 +306,39 @@ def live_snapshot() -> dict[str, Any]:
         candles = fetch_historical_1m(data_date)
     if len(candles) < 5:
         raise UpstoxError("Upstox returned no Nifty candles for today or the previous session.")
+
+    quote = None
+    try:
+        quote = fetch_quote()
+    except Exception as exc:
+        _ = exc
+
+    # Pre-open has no regular-session candles, but the quote endpoint already
+    # publishes the indicative index price. Prefer it whenever it is for a newer
+    # date than the candle set, and keep the candle timestamp otherwise.
+    candle_date = None
+    try:
+        candle_date = datetime.fromtimestamp(candles[-1]["t"], IST).date()
+    except Exception:
+        candle_date = None
+    quote_dt = None
+    if quote and quote.get("timestamp"):
+        try:
+            quote_dt = datetime.fromisoformat(str(quote["timestamp"])).astimezone(IST)
+        except Exception:
+            quote_dt = None
+    if quote_dt is not None and (candle_date is None or quote_dt.date() >= candle_date):
+        data_date = quote_dt.date()
+    elif candle_date is not None:
+        data_date = candle_date
+
     daily = fetch_daily(60)
     prior, weekly = _prior_and_week(daily, data_date)
     vix, vix_change = fetch_vix_for_date(data_date)
     if vix is None:
         vix, vix_change = fetch_vix()
     chain = fetch_option_chain("current_week")
-    spot = float(candles[-1]["c"])
+    spot = float(quote["last_price"]) if quote and quote.get("last_price") else float(candles[-1]["c"])
     return {
         "candles": candles,
         "spot": spot,
@@ -291,6 +347,8 @@ def live_snapshot() -> dict[str, Any]:
         "vix": vix,
         "vix_change_pct": vix_change,
         "option_chain": chain,
+        "quote": quote,
+        "quote_ts": int(quote_dt.timestamp()) if quote_dt else None,
         "source": "upstox",
         "data_date": data_date.isoformat(),
     }

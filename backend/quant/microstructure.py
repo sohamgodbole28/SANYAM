@@ -173,6 +173,12 @@ def time_of_day_gate(session: dict[str, Any]) -> dict[str, Any]:
     hour = int((session.get("ist_time") or "00:00:00").split(":")[0])
     minute = int((session.get("ist_time") or "00:00:00").split(":")[1])
     hm = (hour, minute)
+    if phase in {"pre_open", "pre_open_wait"}:
+        return {
+            "ok": False, "severity": "warn", "score": -20,
+            "reason": "Pre-open: wait for the 09:15 regular session.",
+            "label": "Pre-Open",
+        }
     if phase == "opening_range":
         return {
             "ok": False, "severity": "warn", "score": -12,
