@@ -30,6 +30,14 @@ from backend.ws import manager
 log = logging.getLogger(__name__)
 
 
+def _publish_live(signal: dict[str, Any], origin: str, persisted: bool) -> None:
+    try:
+        from backend.services.live_decision import set_latest
+        set_latest(signal, origin, persisted)
+    except Exception:
+        pass
+
+
 async def execute_scan(
     pivot_ref: str = "spot",
     scenario: str | None = None,
@@ -102,7 +110,7 @@ async def execute_scan(
     }
     if fast:
         signal.setdefault("warnings", []).insert(
-            0, "Instant trigger: evaluated on the live forming candle; the hard stop remains active."
+            0, "Fast scan: checked on the live feed; setups still use completed candles. The hard stop remains active."
         )
     # Attach a compact, chart-ready market snapshot for the UI to render the
     # exact context the signal was based on.
@@ -154,6 +162,7 @@ async def execute_scan(
                     if paper_sessions:
                         paper_sessions.log_feed(snap, signal, origin)
                         paper_sessions.log_decision(signal, origin, skip_reason="duplicate_signal")
+                    _publish_live(signal, origin, True)
                     return signal
         except Exception as exc:
             log.debug("cooldown check skipped: %s", exc)
@@ -163,6 +172,7 @@ async def execute_scan(
             paper_sessions.log_feed(snap, signal, origin)
             paper_sessions.log_decision(signal, origin)
         signal["persisted"] = False
+        _publish_live(signal, origin, False)
         return signal
 
     signal_id = await asyncio.to_thread(save_signal, signal)
@@ -174,6 +184,7 @@ async def execute_scan(
     if paper_sessions:
         paper_sessions.log_feed(snap, signal, origin)
         paper_sessions.log_decision(signal, origin)
+    _publish_live(signal, origin, True)
     return signal
 
 

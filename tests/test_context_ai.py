@@ -17,7 +17,7 @@ from backend.quant.context import (
     volatility_state,
     volume_profile,
 )
-from backend.quant.engine import DEFAULT_CONSTRAINTS, generate_signal
+from backend.quant.engine import DEFAULT_CONSTRAINTS, generate_signal, market_readiness
 from backend.replay.session import ReplaySession
 
 
@@ -79,6 +79,19 @@ class ContextMathTest(unittest.TestCase):
         self.assertIn(a["tier"], {"A", "B", "C", "D"})
         self.assertLessEqual(a["passed"], a["total"])
         self.assertTrue(a["checks"])
+
+
+class MarketReadinessTest(unittest.TestCase):
+    def test_wait_has_twelve_checks_and_a_score(self):
+        snap = ReplaySession("2026-12-11", "simulator").snapshot(180)
+        ctx = market_readiness(snap)
+        self.assertEqual(len(ctx["checks"]), 12)
+        self.assertGreaterEqual(ctx["score"], 0)
+        self.assertLessEqual(ctx["score"], 100)
+        self.assertIn(ctx["tier"], {"A", "B", "C", "D"})
+        self.assertLessEqual(ctx["passed"], ctx["total"])
+        self.assertIn(ctx["bias"], {"bullish", "bearish"})
+        self.assertTrue(ctx.get("market_scan"))
 
 
 class SentimentTest(unittest.TestCase):

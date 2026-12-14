@@ -12,7 +12,7 @@ import { Chip, Hint, SectionTitle, Tip } from "./ui/Bits";
 
 type CallTab = "why" | "context" | "audit" | "recent";
 
-function Ring({ value }: { value: number }) {
+function Ring({ value, label = "CONF" }: { value: number; label?: string }) {
   const tone = value >= 80 ? "#22c55e" : value >= 65 ? "#ff8a3d" : "#ef4444";
   return (
     <div className="relative w-[64px] h-[64px] shrink-0">
@@ -23,7 +23,7 @@ function Ring({ value }: { value: number }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center leading-none">
         <span className="text-[17px] font-semibold num">{value}</span>
-        <span className="text-[10.5px] text-[var(--color-dim)] tracking-[0.14em] mt-0.5">CONF</span>
+        <span className="text-[10.5px] text-[var(--color-dim)] tracking-[0.14em] mt-0.5">{label}</span>
       </div>
     </div>
   );
@@ -46,11 +46,17 @@ export default function AICallPanel() {
   const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
   const atCapacity = (paperAccount?.open_positions ?? 0) >= maxOpen;
   const autoPaper = (settings?.paper?.mode || "manual") === "autonomous";
+  const fastScan = settings?.risk?.decision_trigger === "instant";
+  const autoSeconds = fastScan
+    ? Number(settings?.risk?.decision_scan_seconds || 5)
+    : Number(settings?.paper?.autonomous_scan_seconds || 60);
   const label = actionLabel(sig);
   const c = sig?.contract;
   const ctx = sig?.context;
   const sent = ctx?.sentiment?.score;
   const tier = sig?.confluence?.tier;
+  const confidenceKind = (sig as any)?.confidence_kind;
+  const ringLabel = confidenceKind === "readiness" ? "READY" : confidenceKind === "preopen" ? "PRE-OPEN" : "CONF";
   const trend = ctx?.htf?.ema || snapshot?.indicators?.["5m"]?.ema_alignment || "neutral";
   const pattern = sig?.setup?.pattern?.name || snapshot?.patterns?.["5m"]?.slice(-1)?.[0]?.name || "—";
 
@@ -75,7 +81,7 @@ export default function AICallPanel() {
           <Hint text="One decision at a time. Sanyam shows the highest-quality setup, or WAIT if none qualifies." />
         </div>
         <span className="text-[10.5px] text-[var(--color-dim)] num">
-          {sig?.created_at ? fmt.time(sig.created_at) : scanning ? "reading…" : "live"}
+          {sig?.created_at || sig?.generated_at ? fmt.time(sig.created_at || sig.generated_at || "") : scanning ? "reading…" : "live"}
         </span>
       </div>
 
@@ -106,8 +112,13 @@ export default function AICallPanel() {
               </div>
             </div>
             {sig && (
-              <Tip text="Confidence score from the deterministic engine: setup quality, confluence, trend and option-chain confirmation. 80+ is strong, 65–79 is acceptable, below 65 is usually WAIT." side="left">
-                <Ring value={sig.confidence} />
+              <Tip
+                text={confidenceKind === "readiness"
+                  ? "Market readiness from the 12 independent confluence checks. There is no actionable setup yet; this is not a trade confidence."
+                  : "Confidence score from the deterministic engine: setup quality, confluence, trend and option-chain confirmation. 80+ is strong, 65–79 is acceptable, below 65 is usually WAIT."}
+                side="left"
+              >
+                <Ring value={sig.confidence} label={ringLabel} />
               </Tip>
             )}
           </div>
@@ -202,6 +213,11 @@ export default function AICallPanel() {
                 <b className="font-semibold">Invalidation:</b> {sig.invalidation}
               </div>
             )}
+            {!isBuy && !!(sig.no_trade_reasons || []).length && (
+              <div className="rounded-md border border-[#5a3a22] bg-[#1a1712] p-2 text-[10.5px] leading-snug text-[var(--color-warn)]">
+                <b className="font-semibold">Wait reasons:</b> {(sig.no_trade_reasons || []).slice(0, 3).join(" · ")}
+              </div>
+            )}
             {(sig.warnings || []).slice(0, 3).map((w, i) => (
               <div key={i} className="text-[10.5px] text-[var(--color-warn)] leading-snug">· {w}</div>
             ))}
@@ -247,16 +263,35 @@ export default function AICallPanel() {
               </div>
             )}
             {ctx?.checks && (
-              <div>
-                <div className="flex items-center gap-1.5 mb-1">
-                  <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Confluence {ctx.passed}/{ctx.total}</span>
-                  <Hint text="Each check is independent. A call must clear the configured minimum number of checks before it can be shown." />
+              <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-2.5">
+                <div className="flex items-center gap-1.5 flex-wrap mb-2">
+                  <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">
+                    {ctx.market_scan ? "Market readiness" : "Confluence"} {ctx.passed}/{ctx.total}
+                  </span>
+                  {ctx.tier && <Chip tone={ctx.tier === "A" ? "up" : ctx.tier === "B" ? "info" : ctx.tier === "C" ? "warn" : "down"}>TIER {ctx.tier}</Chip>}
+                  {ctx.bias && <Chip tone={ctx.bias === "bullish" ? "up" : "down"}>BIAS {String(ctx.bias).toUpperCase()}</Chip>}
+                  {ctx.score != null && (
+                    <span className="num text-[10.5px] text-[var(--color-gold)]">
+                      {ctx.market_scan ? "READINESS" : "SCORE"} {fmt.num(ctx.score, 0)}/100
+                    </span>
+                  )}
+                  <Hint text="All 12 independent checks are evaluated on the latest snapshot. Green = pass, red = fail; the note shows the measured values." />
                 </div>
-                <div className="grid grid-cols-2 gap-x-2 gap-y-1">
-                  {ctx.checks.map((chk, i) => (
-                    <div key={i} className={clsx("flex items-center gap-1", chk.ok ? "text-[var(--color-muted)]" : "text-[var(--color-down)]")} title={chk.detail}>
-                      {chk.ok ? <Check size={8} /> : <XCircle size={8} />}
-                      <span className="text-[10.5px]">{chk.name.replaceAll("_", " ")}</span>
+                <div className="space-y-1.5">
+                  {ctx.checks.map((chk: any, i: number) => (
+                    <div key={i} className="flex items-start gap-1.5 text-[10.5px]">
+                      <span className={clsx("mt-0.5 shrink-0", chk.ok ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                        {chk.ok ? <Check size={9} /> : <XCircle size={9} />}
+                      </span>
+                      <div className="min-w-0">
+                        <span className={clsx("font-semibold", chk.ok ? "text-[var(--color-muted)]" : "text-[var(--color-down)]")}>
+                          {String(chk.name || "").replaceAll("_", " ")}
+                        </span>
+                        <span className={clsx("ml-1 text-[9.5px]", chk.ok ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                          {chk.ok ? "PASS" : "FAIL"}
+                        </span>
+                        <div className="text-[9.5px] text-[var(--color-dim)] leading-snug">{chk.detail}</div>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -322,7 +357,7 @@ export default function AICallPanel() {
           <div className="flex items-center gap-2 rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-orange)] animate-pulse" />
             <span className="text-[10.5px] text-[var(--color-muted)]">
-              Autonomous paper is ON — entries are placed for you every {Number((settings?.paper as any)?.autonomous_scan_seconds || 60)}s while the market is open.
+              Autonomous paper is ON — entries are placed for you every {autoSeconds}s while the market is open.{fastScan ? " Fast scan only checks more often; setups still use completed candles." : ""}
             </span>
             <button className="ml-auto text-[10px] font-semibold text-[var(--color-orange)] hover:underline" onClick={() => setPaperMode("manual")}>
               Switch to Manual

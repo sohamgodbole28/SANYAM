@@ -70,6 +70,11 @@ async def _persist_signal(signal: dict, origin: str) -> dict:
         paper_sessions.log_decision(signal, origin)
     except Exception:
         pass
+    try:
+        from backend.services.live_decision import set_latest
+        set_latest(signal, origin, True)
+    except Exception:
+        pass
     return signal
 
 

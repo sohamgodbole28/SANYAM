@@ -35,6 +35,7 @@ from backend.services.signals import (
 from backend.services.snapshot import build_snapshot
 from backend.services.paper_service import account_view, close_position, open_signal
 from backend.services.autonomous import autonomous_loop
+from backend.services.live_decision import get_latest
 from backend.services.paper_sessions import (
     ensure_session,
     maybe_close_session,
@@ -214,6 +215,7 @@ async def state(
             "paper_orders": paper["orders"],
             "paper_trade_history": paper.get("trade_history") or [],
             "paper_session": session_summary(paper.get("account")),
+            "latest_decision": get_latest(20),
             "daily": lock,
             "settings": get_settings(redact=True),
             "expiries": nifty_expiries(datetime.now(IST).date(), 6),

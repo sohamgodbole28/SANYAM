@@ -195,7 +195,7 @@ def build_context(
     continuation = setup_id in {
         "pivot_breakout", "pivot_breakdown", "resistance_breakout",
         "support_breakdown", "bullish_retest", "bearish_retest",
-    }
+    } or setup_id == "market_scan"
 
     htf = ((snap.get("indicators") or {}).get("15m") or {})
     htf_align = htf.get("ema_alignment")
@@ -244,11 +244,17 @@ def build_context(
         f"3-bar {micro.get('direction')} score {_f(micro.get('score')):+.2f}, streak {micro.get('streak')}.",
     ))
 
-    swept = bool(trigger_level and sweep_reclaim(bars, trigger_level, side))
-    checks.append(_check(
-        "sweep_reclaim", swept, 1.5,
-        "Liquidity sweep and reclaim at the trigger." if swept else "No sweep/reclaim at the trigger.",
-    ))
+    if trigger_level is None:
+        checks.append(_check(
+            "sweep_reclaim", True, 1.5,
+            "No setup trigger in a market scan; neutral.",
+        ))
+    else:
+        swept = bool(sweep_reclaim(bars, trigger_level, side))
+        checks.append(_check(
+            "sweep_reclaim", swept, 1.5,
+            "Liquidity sweep and reclaim at the trigger." if swept else "No sweep/reclaim at the trigger.",
+        ))
 
     vp = volume_profile(bars)
     if vp.get("available"):

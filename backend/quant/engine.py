@@ -1060,6 +1060,80 @@ def _choose_contract(
     }
 
 
+def market_readiness(snap: dict) -> dict[str, Any]:
+    """Twelve-check readiness for the current market bias.
+
+    WAIT decisions previously returned confidence 0 when no setup existed. This
+    computes the independent confluence checks even when there is no candidate,
+    so the UI and the day log show what the engine is actually seeing.
+    """
+    bars = list((snap.get("candles") or {}).get("5m") or [])
+    if len(bars) > 2:
+        bars = bars[:-1]
+    levels = _safe_levels(snap)
+    spot = float((snap.get("spot") or {}).get("price") or 0)
+    chain = snap.get("option_chain") or {}
+    htf = ((snap.get("indicators") or {}).get("15m") or {})
+    htf_ema = htf.get("ema_alignment")
+    sent = snap.get("sentiment") or {}
+    sent_score = float(sent.get("score") or 0)
+    micro = micro_momentum(bars, 3) if len(bars) >= 4 else {"direction": "neutral", "score": 0.0}
+    if htf_ema in {"bullish", "bearish"}:
+        bias, bias_source = htf_ema, "15m EMA"
+    elif micro.get("direction") in {"bullish", "bearish"}:
+        bias, bias_source = micro["direction"], "3-bar micro momentum"
+    elif sent_score > 0.10:
+        bias, bias_source = "bullish", "sentiment"
+    elif sent_score < -0.10:
+        bias, bias_source = "bearish", "sentiment"
+    else:
+        bias, bias_source = "bullish", "neutral fallback"
+    if not bars:
+        return {
+            "score": 0, "tier": "D", "passed": 0, "total": 12,
+            "failed": [], "checks": [], "bias": bias, "bias_label": bias_source,
+            "market_scan": True,
+            "note": "Waiting for the first completed 5-minute candle.",
+        }
+    ind = compute_indicators(bars, 5) or {}
+    atr = float(ind.get("atr14") or 12.0)
+    vol_z = float(ind.get("volume_z") or 0.0)
+
+    def one(side: str) -> dict[str, Any]:
+        try:
+            oi = _oi_confirmation(chain, side, levels)
+            oi_ok = bool(oi.get("ok"))
+        except Exception:
+            oi_ok = False
+        distances = [
+            (float(px) - spot) if side == "bullish" else (spot - float(px))
+            for px in levels.values()
+            if (side == "bullish" and float(px) > spot) or (side == "bearish" and float(px) < spot)
+        ]
+        dist = min(distances) if distances else atr * 2.0
+        ctx = build_context(
+            snap, bars, ind, side=side, setup_id="market_scan", trigger_level=None,
+            atr=max(atr, 1.0), vol_z=vol_z, oi_ok=oi_ok,
+            target_distance=max(dist, atr * 0.6),
+        )
+        ctx["bias"] = side
+        ctx["bias_label"] = bias_source
+        ctx["target_distance"] = round(dist, 2)
+        ctx["market_scan"] = True
+        return ctx
+
+    bull = one("bullish")
+    bear = one("bearish")
+    chosen = bull if float(bull.get("score") or 0) >= float(bear.get("score") or 0) else bear
+    chosen_side = "bullish" if chosen is bull else "bearish"
+    chosen["bias"] = chosen_side
+    chosen["bias_label"] = bias_source if chosen_side == bias else "higher readiness side"
+    chosen["base_bias"] = bias
+    chosen["bull_score"] = bull.get("score")
+    chosen["bear_score"] = bear.get("score")
+    return chosen
+
+
 def generate_signal(
     snap: dict,
     constraints: dict[str, Any] | None = None,
@@ -1081,6 +1155,7 @@ def generate_signal(
             "setup": None,
             "contract": None,
             "confidence": 0,
+            "confidence_kind": "preopen",
             "candidates": [],
             "confluence": None,
             "no_trade_reasons": [reason],
@@ -1135,14 +1210,43 @@ def generate_signal(
             "Capital preservation is a position: WAIT is a valid decision.",
             "Re-scan after a 5-minute close or when price reaches the next pivot.",
         ])
+        best_candidate = candidates[0] if candidates else None
+        if best_candidate:
+            ctx = best_candidate.get("context") or market_readiness(snap)
+            ctx["bias"] = ctx.get("bias") or best_candidate.get("side")
+            confluence = best_candidate.get("confluence") or {
+                "score": ctx.get("score"), "tier": ctx.get("tier"),
+                "passed": ctx.get("passed"), "total": ctx.get("total"),
+                "failed": ctx.get("failed"),
+            }
+            confidence = int(max([c["score"] for c in candidates], default=0))
+            confidence_kind = "setup_wait"
+        else:
+            ctx = market_readiness(snap)
+            confluence = {
+                "score": ctx.get("score"), "tier": ctx.get("tier"),
+                "passed": ctx.get("passed"), "total": ctx.get("total"),
+                "failed": ctx.get("failed"),
+            }
+            confidence = int(round(float(ctx.get("score") or 0)))
+            confidence_kind = "readiness"
+            if ctx.get("checks"):
+                warnings.append(
+                    f"Market readiness {confidence}/100 for the {ctx.get('bias')} side "
+                    f"({ctx.get('bias_label')}); no actionable setup yet."
+                )
+            elif ctx.get("note"):
+                warnings.append(str(ctx.get("note")))
         return {
             "action": "NO_TRADE",
             "direction": None,
             "setup": None,
             "contract": None,
-            "confidence": int(max([c["score"] for c in candidates], default=0)),
+            "confidence": confidence,
+            "confidence_kind": confidence_kind,
             "candidates": candidates,
-            "confluence": (candidates[0].get("confluence") if candidates else None),
+            "context": ctx,
+            "confluence": confluence,
             "no_trade_reasons": no_trade_reasons,
             "warnings": warnings,
             "constraints": constraints,
@@ -1159,13 +1263,16 @@ def generate_signal(
             *detail[:3],
             f"Top setup: {best['name']} at {best['trigger_level']['name']} scored {best['score']}/100.",
         ]
+        ctx = best.get("context") or market_readiness(snap)
         return {
             "action": "NO_TRADE",
             "direction": best["side"],
             "setup": best,
             "contract": None,
             "confidence": best["score"],
+            "confidence_kind": "setup_wait",
             "candidates": candidates,
+            "context": ctx,
             "confluence": best.get("confluence"),
             "no_trade_reasons": no_trade_reasons,
             "warnings": best["warnings"] + [
@@ -1225,6 +1332,7 @@ def generate_signal(
         "setup": best,
         "contract": contract,
         "confidence": confidence,
+        "confidence_kind": "setup",
         "confidence_breakdown": best["parts"],
         "context": best.get("context"),
         "confluence": best.get("confluence"),

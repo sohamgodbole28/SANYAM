@@ -242,6 +242,8 @@ export interface Contract {
 export interface Signal {
   id?: number;
   created_at?: string;
+  generated_at?: string;
+  confidence_kind?: "setup" | "setup_wait" | "readiness" | "preopen" | string;
   status?: string;
   action: "BUY_CE" | "BUY_PE" | "NO_TRADE" | string;
   direction: string | null;
@@ -266,6 +268,13 @@ export interface Signal {
     volatility?: any;
     micro?: any;
     ignition?: any;
+    bias?: string;
+    bias_label?: string;
+    market_scan?: boolean;
+    target_distance?: number;
+    bull_score?: number;
+    bear_score?: number;
+    note?: string;
   } | null;
   setup: any | null;
   contract: Contract | null;

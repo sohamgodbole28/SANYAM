@@ -286,7 +286,10 @@ export default function PaperSessionLogs({ onTrace }: { onTrace?: (id: number) =
                 {detail.origin && <Chip tone={detail.origin === "autonomous" ? "warn" : "muted"}>{detail.origin}</Chip>}
                 {detail.confidence != null && <span className="num text-[var(--color-gold)]">confidence {detail.confidence}/100</span>}
               </div>
-              <div className="text-[var(--color-muted)]"><b>Setup:</b> {detail.setup || "none"}{detail.setup_timeframe ? ` · ${detail.setup_timeframe}` : ""}</div>
+              <div className="text-[var(--color-muted)]">
+                <b>Setup:</b> {detail.setup || "none"}{detail.setup_timeframe ? ` · ${detail.setup_timeframe}` : ""}
+                {detail.confidence_kind === "readiness" ? " · market readiness" : detail.confidence_kind === "setup_wait" ? " · best blocked setup" : ""}
+              </div>
               {detail.setup_pattern?.name && <div className="text-[var(--color-muted)]"><b>Pattern:</b> {detail.setup_pattern.name}</div>}
               <div className="text-[var(--color-muted)]"><b>Contract:</b> {detail.contract || "—"}</div>
               <div className="grid grid-cols-2 gap-x-3 gap-y-0.5 num text-[var(--color-muted)] mt-1">
@@ -340,11 +343,21 @@ export default function PaperSessionLogs({ onTrace }: { onTrace?: (id: number) =
               )}
               {!!(detail.context_checks || []).length && (
                 <div>
-                  <div className="label">12 checks</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-2 gap-y-0.5">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="label">12 checks</span>
+                    {detail.confluence?.tier && <Chip tone={detail.confluence.tier === "A" ? "up" : detail.confluence.tier === "B" ? "info" : detail.confluence.tier === "C" ? "warn" : "down"}>TIER {detail.confluence.tier}</Chip>}
+                    {detail.confluence?.score != null && <span className="num text-[9.5px] text-[var(--color-gold)]">SCORE {fmt.num(detail.confluence.score, 0)}/100</span>}
+                    {detail.confidence_kind === "readiness" && <span className="text-[9px] text-[var(--color-dim)]">no actionable setup</span>}
+                  </div>
+                  <div className="space-y-1">
                     {(detail.context_checks || []).map((c: any, i: number) => (
-                      <div key={i} className={clsx("text-[9.5px]", c.ok ? "text-[var(--color-muted)]" : "text-[var(--color-down)]")} title={c.detail}>
-                        {c.ok ? "✓" : "✕"} {String(c.name || "").replaceAll("_", " ")}
+                      <div key={i} className="flex items-start gap-1.5 text-[9.5px]">
+                        <span className={clsx("mt-0.5", c.ok ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>{c.ok ? "✓" : "✕"}</span>
+                        <div>
+                          <span className={clsx("font-semibold", c.ok ? "text-[var(--color-muted)]" : "text-[var(--color-down)]")}>{String(c.name || "").replaceAll("_", " ")}</span>
+                          <span className={clsx("ml-1", c.ok ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>{c.ok ? "PASS" : "FAIL"}</span>
+                          <div className="text-[9px] text-[var(--color-dim)] leading-snug">{c.detail}</div>
+                        </div>
                       </div>
                     ))}
                   </div>

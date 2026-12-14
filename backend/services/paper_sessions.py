@@ -93,6 +93,7 @@ def log_decision(
         "signal_id": signal.get("id"),
         "action": signal.get("action"),
         "confidence": signal.get("confidence"),
+        "confidence_kind": signal.get("confidence_kind"),
         "setup": setup.get("name"),
         "setup_id": setup.get("setup_id"),
         "setup_logic": setup.get("logic"),
@@ -114,7 +115,9 @@ def log_decision(
             "failed": (ctx.get("failed") or [])[:8],
         },
         "confidence_breakdown": signal.get("confidence_breakdown"),
-        "context_checks": ((setup.get("context") or {}).get("checks") or [])[:16],
+        "context_checks": (
+            (setup.get("context") or signal.get("context") or {}).get("checks") or []
+        )[:16],
         "rationale": (signal.get("rationale") or [])[:6],
         "invalidation": signal.get("invalidation"),
         "entry_window": signal.get("entry_window"),

@@ -233,8 +233,12 @@ export const useStore = create<State>()((set, get) => ({
       const prevOpen = new Set((get().paperPositions || []).map((p) => Number(p.id)));
       const data = await api.state(get().scenario, get().simTime || undefined);
       lastStateAt = Date.now();
+      const liveSignal = data.latest_decision?.signal
+        || (data.signals || [])[0]
+        || null;
       set({
         snapshot: data.snapshot,
+        latestSignal: liveSignal,
         signals: data.signals || [],
         paperTrades: data.paper_trades || [],
         paperAccount: data.paper_account || null,

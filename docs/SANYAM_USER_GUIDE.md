@@ -429,6 +429,12 @@ For an actionable call:
 
 For a WAIT, the card shows the primary reason — for example a stale feed, a failed confluence check, opening-range caution or event risk.
 
+WAIT decisions also carry a **READY x/100** market-readiness score and a **BIAS**
+(bullish or bearish). This is not trade confidence. It is the same set of 12
+independent checks evaluated on the latest snapshot, so you can see what the
+engine is thinking while no setup is actionable. When the first completed
+5-minute candle is not available yet, the card shows a warm-up note instead.
+
 ### 9.3 Context chips
 
 | Chip | Meaning |
@@ -457,7 +463,13 @@ For a WAIT, the card shows the primary reason — for example a stale feed, a fa
 - theta and days to expiry,
 - OI walls,
 - ADX and RSI,
-- all 12 confluence checks with pass/fail detail.
+- all 12 confluence checks with PASS/FAIL and the measured detail: 15m trend,
+  session anchor, micro-momentum, sweep/reclaim, volume profile, opening range,
+  volatility, sentiment, OI confirmation, momentum ignition, range location and
+  target geometry.
+
+For a WAIT, the same panel is titled **Market readiness** and shows the market
+bias. For a setup, it is titled **Confluence** and shows that setup's checks.
 
 #### AI audit
 
