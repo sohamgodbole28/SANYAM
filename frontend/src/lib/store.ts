@@ -804,7 +804,10 @@ export const useStore = create<State>()((set, get) => ({
   setReplayStep: (n) => set({ replayStep: n }),
   setReplayMode: (on) => set({ replayMode: on, replayStep: on ? get().replay?.candles.length || 9999 : 9999 }),
 
-  setChartTf: (tf) => set({ chartTf: tf }),
+  setChartTf: (tf) => {
+    set({ chartTf: tf });
+    try { window.localStorage.setItem("sanyam.chartTf", tf); } catch {}
+  },
   setPivotRef: (ref) => {
     set({ pivotRef: ref });
     get().fetchState({ silent: true });

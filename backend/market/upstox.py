@@ -299,13 +299,21 @@ def live_snapshot() -> dict[str, Any]:
     now = datetime.now(IST)
     data_date = now.date()
     candles = fetch_intraday_1m()
-    if len(candles) < 5:
-        # Weekend / holiday / pre-open: use the most recent completed session
-        # instead of dropping into the simulator.
+    last_candle_date = None
+    if candles:
+        try:
+            last_candle_date = datetime.fromtimestamp(candles[-1]["t"], IST).date()
+        except Exception:
+            last_candle_date = None
+    if not candles or last_candle_date != now.date():
+        # Weekend / holiday / pre-open: the intraday endpoint has no regular
+        # session for today. Use the latest completed session for chart context.
         data_date = previous_trading_day(now.date())
         candles = fetch_historical_1m(data_date)
-    if len(candles) < 5:
-        raise UpstoxError("Upstox returned no Nifty candles for today or the previous session.")
+        if not candles:
+            raise UpstoxError("Upstox returned no Nifty candles for today or the previous session.")
+    # Early in the session there may be only 1–4 completed 1-minute candles.
+    # Do not replace them with yesterday's session just because the list is short.
 
     quote = None
     try:

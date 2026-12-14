@@ -63,6 +63,19 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
   const effEma = minimal ? true : showEma;
   const effOiWalls = minimal ? true : showOiWalls;
   const box = useRef<HTMLDivElement>(null);
+  const tfRestored = useRef(false);
+
+  // Remember the chart timeframe across reloads. The store default is 5m, but
+  // a trader who chose 1m should not have to choose it again after a refresh.
+  useEffect(() => {
+    if (tfRestored.current) return;
+    tfRestored.current = true;
+    try {
+      const saved = window.localStorage.getItem("sanyam.chartTf");
+      if (saved && ["1m", "3m", "5m", "15m"].includes(saved) && saved !== chartTf) setChartTf(saved);
+    } catch {}
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [showPatterns, setShowPatterns] = useState(true);
   const [showCalls, setShowCalls] = useState(true);
   const [playing, setPlaying] = useState(false);
