@@ -3,8 +3,8 @@ import "./globals.css";
 import { Toaster } from "sonner";
 
 export const metadata: Metadata = {
-  title: "Sanyam · Nifty Options Terminal",
-  description: "Sanyam is a disciplined Nifty 50 options terminal for paper trading and decision support. One clear call, one chart, one risk plan. No real order execution.",
+  title: "Sanyam Experimental · Nifty Options Terminal",
+  description: "Sanyam Experimental is the isolated lab build of the disciplined Nifty 50 options terminal for paper trading and decision support. One clear call, one chart, one risk plan. No real order execution.",
 };
 
 export const viewport: Viewport = {

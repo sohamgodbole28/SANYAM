@@ -1,5 +1,5 @@
 export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE || (typeof window !== "undefined" ? `http://${window.location.hostname}:8010` : "http://127.0.0.1:8010");
+  process.env.NEXT_PUBLIC_API_BASE || (typeof window !== "undefined" ? `http://${window.location.hostname}:8011` : "http://127.0.0.1:8011");
 
 export const WS_BASE = API_BASE.replace(/^http/, "ws");
 

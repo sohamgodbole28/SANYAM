@@ -52,9 +52,10 @@ export default function MinimalHeader() {
             <div className="leading-none">
               <div className="flex items-baseline gap-2">
                 <span className="brand-word text-[19px] text-[var(--color-fg)]">SANYAM</span>
+                <span className="text-[9px] font-semibold tracking-[0.14em] px-1.5 py-0.5 rounded border border-[#ff6b2c]/50 text-[#ff6b2c] bg-[#ff6b2c]/10">EXPERIMENTAL</span>
                 <span className="hidden sm:inline text-[11px] text-[var(--color-gold)]/80">संयम</span>
               </div>
-              <div className="hidden sm:block text-[10.5px] text-[var(--color-dim)] tracking-[0.24em] mt-1.5">NIFTY OPTIONS TERMINAL</div>
+              <div className="hidden sm:block text-[10.5px] text-[var(--color-dim)] tracking-[0.24em] mt-1.5">NIFTY OPTIONS TERMINAL · LAB</div>
             </div>
           </div>
         </Tip>

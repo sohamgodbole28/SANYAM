@@ -120,13 +120,13 @@ async def _monitor_loop() -> None:
             log.debug("paper monitor: %s", exc)
 
 
-app = FastAPI(title="NiftySignal", version="1.0.0",
+app = FastAPI(title="Sanyam Experimental", version="1.0.0",
               description="Human-in-the-loop Nifty 50 options decision support. No order execution.",
               lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://localhost:3010", "http://127.0.0.1:3010"],
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:3001", "http://localhost:3010", "http://127.0.0.1:3010", "http://localhost:3011", "http://127.0.0.1:3011"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -150,7 +150,7 @@ async def health() -> dict[str, Any]:
     settings = get_settings()
     return {
         "ok": True,
-        "app": "NiftySignal",
+        "app": "Sanyam Experimental",
         "version": "1.0.0",
         "mode": "decision-support-only",
         "order_execution": False,
