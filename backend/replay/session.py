@@ -578,7 +578,7 @@ class ReplaySession:
             "expiry": self.expiry_meta,
             "expiries": nifty_expiries(self.d, 5),
             "candles": {f"{tf}m": data for tf, data in tfs.items()},
-            "scalp_candles": {f"{tf}m": warm_tfs[tf] for tf in (3, 5)},
+            "scalp_candles": {f"{tf}m": warm_tfs[tf] for tf in (1, 3, 5)},
             "indicators": indicators,
             "patterns": patterns,
             "pivots": {

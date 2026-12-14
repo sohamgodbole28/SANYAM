@@ -14,9 +14,9 @@ const PRESETS = [
 ];
 
 const STRATEGY_PRESETS = [
-  { name: "Scalp 1-lot", scalp_target_points: 17, scalp_sl_points: 9, scalp_max_lots: 1, scalp_min_adx: 20, scalp_min_atr: 12, scalp_timeframe: "5m" },
-  { name: "Scalp tight", scalp_target_points: 15, scalp_sl_points: 8, scalp_max_lots: 1, scalp_min_adx: 22, scalp_min_atr: 15, scalp_timeframe: "3m" },
-  { name: "Scalp wide", scalp_target_points: 20, scalp_sl_points: 10, scalp_max_lots: 1, scalp_min_adx: 20, scalp_min_atr: 12, scalp_timeframe: "5m" },
+  { name: "Lab best", scalp_target_points: 20, scalp_sl_points: 12, scalp_max_lots: 1, scalp_min_adx: 20, scalp_min_atr: 12, scalp_timeframe: "5m", scalp_htf_filter: true, scalp_windows: [["09:25", "15:00"]] },
+  { name: "Doc 17/9", scalp_target_points: 17, scalp_sl_points: 9, scalp_max_lots: 1, scalp_min_adx: 20, scalp_min_atr: 12, scalp_timeframe: "5m", scalp_htf_filter: false, scalp_windows: [["09:25", "11:15"], ["13:30", "15:00"]] },
+  { name: "Scalp wide", scalp_target_points: 20, scalp_sl_points: 15, scalp_max_lots: 1, scalp_min_adx: 20, scalp_min_atr: 12, scalp_timeframe: "5m", scalp_htf_filter: true, scalp_windows: [["09:25", "15:00"]] },
 ];
 
 function NumField({ label, value, onChange, prefix, suffix, step = 1, hint }: {
@@ -114,7 +114,7 @@ export default function RiskPanel() {
           ))}
         </div>
         <div className="text-[10.5px] text-[var(--color-dim)] leading-snug mb-2">
-          Scalp mode: 9/21 EMA + VWAP + ADX &gt; 20 + RSI 60/40 + ATR ≥ 12, only inside 09:25–11:15 and 13:30–15:00 IST. Target is +₹15–20 premium points; stop is capped at ₹8–10.
+          Scalp mode: 5m 9/21 EMA pullback + VWAP + ADX &gt; 20 + RSI 60/40 + ATR ≥ 12. The lab profile trades 09:25–15:00 with a 15m HTF filter, +20 premium target and a 12-point stop (the document's 17/9 is still available).
         </div>
 
         <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">₹ / % presets</span>}>Position sizing</SectionTitle>
@@ -153,9 +153,42 @@ export default function RiskPanel() {
             <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
               <span className="whitespace-nowrap">Scalp TF</span>
               <select className="input !py-1 !text-[11px]" value={draft.scalp_timeframe || "5m"} onChange={(e) => setDraft({ ...draft, scalp_timeframe: e.target.value })}>
+                <option value="1m">1m</option>
                 <option value="3m">3m</option>
                 <option value="5m">5m</option>
               </select>
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={!!draft.scalp_htf_filter} onChange={(e) => setDraft({ ...draft, scalp_htf_filter: e.target.checked })} className="accent-[#22c55e]" />
+              15m HTF filter
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={draft.scalp_allow_long !== false} onChange={(e) => setDraft({ ...draft, scalp_allow_long: e.target.checked })} className="accent-[#22c55e]" />
+              Longs
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={draft.scalp_allow_short !== false} onChange={(e) => setDraft({ ...draft, scalp_allow_short: e.target.checked })} className="accent-[#22c55e]" />
+              Shorts
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={draft.scalp_breakout_enabled !== false} onChange={(e) => setDraft({ ...draft, scalp_breakout_enabled: e.target.checked })} className="accent-[#22c55e]" />
+              Breakout
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={draft.scalp_pullback_enabled !== false} onChange={(e) => setDraft({ ...draft, scalp_pullback_enabled: e.target.checked })} className="accent-[#22c55e]" />
+              Pullback
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={!!draft.scalp_orb_enabled} onChange={(e) => setDraft({ ...draft, scalp_orb_enabled: e.target.checked })} className="accent-[#22c55e]" />
+              ORB
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={!!draft.scalp_vwap_enabled} onChange={(e) => setDraft({ ...draft, scalp_vwap_enabled: e.target.checked })} className="accent-[#22c55e]" />
+              VWAP reclaim
+            </label>
+            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
+              <input type="checkbox" checked={!!draft.scalp_midday_box_enabled} onChange={(e) => setDraft({ ...draft, scalp_midday_box_enabled: e.target.checked })} className="accent-[#22c55e]" />
+              Midday box
             </label>
           </div>
         )}
