@@ -93,7 +93,44 @@ def build_snapshot(
     except Exception:
         trade_date = datetime.fromtimestamp(daily[-1]["t"], IST).date() if daily else now.date()
     tfs = {1: daily, 3: resample(daily, 3), 5: resample(daily, 5), 15: resample(daily, 15)}
-    indicators = {f"{tf}m": compute_indicators(data, tf) for tf, data in tfs.items()}
+    # Warm EMA/ADX/RSI/ATR with the previous session(s), exactly like a chart
+    # that is already loaded before the open. VWAP/OR/volume stay session-only.
+    history = raw.get("history_1m") or []
+    if history and daily:
+        first_t = daily[0]["t"]
+        history = [c for c in history if c["t"] < first_t][-800:]
+    warm_tfs = {
+        tf: (resample(history, tf) + resample(daily, tf)) if history else data
+        for tf, data in tfs.items()
+    }
+    indicators = {f"{tf}m": compute_indicators(data, tf) for tf, data in warm_tfs.items()}
+    for tf, data in tfs.items():
+        session_ind = compute_indicators(data, tf)
+        for key in ("vwap", "opening_range", "volume_z"):
+            indicators[f"{tf}m"][key] = session_ind.get(key)
+        indicators[f"{tf}m"]["warmup_bars"] = len(warm_tfs[tf]) - len(data)
+    # Nifty futures candles carry the real volume needed for VWAP/volume filters.
+    fut_daily = raw.get("futures_candles") or []
+    if fut_daily:
+        try:
+            last_fday = datetime.fromtimestamp(fut_daily[-1]["t"], IST).date()
+            fut_daily = [c for c in fut_daily if datetime.fromtimestamp(c["t"], IST).date() == last_fday]
+        except Exception:
+            pass
+    fut_tfs = {3: resample(fut_daily, 3), 5: resample(fut_daily, 5)} if fut_daily else {}
+    fut_history = raw.get("futures_history_1m") or []
+    if fut_history and fut_daily:
+        first_ft = fut_daily[0]["t"]
+        fut_history = [c for c in fut_history if c["t"] < first_ft][-800:]
+    fut_warm = {
+        tf: (resample(fut_history, tf) + data) if fut_history else data
+        for tf, data in fut_tfs.items()
+    }
+    futures_indicators = {f"{tf}m": compute_indicators(data, tf) for tf, data in fut_warm.items()} if fut_tfs else {}
+    for tf, data in fut_tfs.items():
+        session_fut = compute_indicators(data, tf)
+        for key in ("vwap", "opening_range", "volume_z"):
+            futures_indicators[f"{tf}m"][key] = session_fut.get(key)
     patterns = {f"{tf}m": candle_patterns.scan(data[-60:], lookback=45) for tf, data in tfs.items()}
     # translate scan indices back to absolute indices for chart markers
     for tf, data in tfs.items():
@@ -200,7 +237,11 @@ def build_snapshot(
             "price": raw.get("futures"),
             "change_pct": raw.get("futures_change_pct"),
             "basis": round(float(raw.get("futures") or 0) - float(raw.get("spot") or 0), 2),
+            "source": "upstox_futures" if fut_tfs else "spot_proxy",
+            "contract": raw.get("futures_contract"),
         },
+        "futures_candles": {f"{tf}m": data for tf, data in fut_tfs.items()},
+        "futures_indicators": futures_indicators,
         "vix": {
             "level": raw.get("vix"),
             "change_pct": raw.get("vix_change_pct"),
@@ -210,6 +251,7 @@ def build_snapshot(
         "expiry": raw.get("expiry"),
         "expiries": expiries,
         "candles": {f"{tf}m": data for tf, data in tfs.items()},
+        "scalp_candles": {f"{tf}m": warm_tfs[tf] for tf in (3, 5)},
         "indicators": indicators,
         "patterns": patterns,
         "pivots": {

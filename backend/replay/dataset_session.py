@@ -57,6 +57,18 @@ class DatasetSession(ReplaySession):
         self.surface = None
         self._archive_chain = False
         self._archive_rows: list[dict[str, Any]] = []
+        # Prior-session warm-up so EMA9/21, ADX and RSI are live at 09:15.
+        self.warm_candles: list[dict[str, Any]] = []
+        try:
+            from backend.datasets.store import list_datasets as _list_datasets
+            from backend.datasets.store import load_dataset as _load_dataset
+            prior = [x for x in _list_datasets() if str(x.get("date")) < self.d.isoformat()]
+            if prior:
+                prior.sort(key=lambda x: str(x.get("date")))
+                prev = _load_dataset(prior[-1]["id"])
+                self.warm_candles = sorted(prev.get("candles") or [], key=lambda c: c["t"])[-800:]
+        except Exception:
+            self.warm_candles = []
         self._intraday = bool(self.dataset.get("option_intraday"))
         self._snapshot_meta: dict[str, Any] = {}
         if not self._intraday:

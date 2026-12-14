@@ -173,7 +173,7 @@ export default function PaperSessionLogs({ onTrace }: { onTrace?: (id: number) =
 
         {kind === "decisions" && !!logs.length && (
           <table className="grid-table">
-            <thead><tr><th className="!text-left">Time</th><th className="!text-left">Action</th><th className="!text-left">Setup</th><th className="!text-left">Contract</th><th>Conf</th><th className="!text-left">Confluence</th><th className="!text-left">Why / skip</th></tr></thead>
+            <thead><tr><th className="!text-left">Time</th><th className="!text-left">Action</th><th className="!text-left">Setup</th><th className="!text-left">Contract</th><th>Conf</th><th className="!text-left">Checklist</th><th className="!text-left">Why / skip</th></tr></thead>
             <tbody>
               {ordered.map((l, i) => (
                 <tr key={i} className="cursor-pointer" onClick={() => setExpanded(expanded === i ? null : i)}>
@@ -346,7 +346,7 @@ export default function PaperSessionLogs({ onTrace }: { onTrace?: (id: number) =
               {!!(detail.context_checks || []).length && (
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="label">scored checks</span>
+                    <span className="label">scalp filters</span>
                     {detail.confluence?.tier && <Chip tone={detail.confluence.tier === "A" ? "up" : detail.confluence.tier === "B" ? "info" : detail.confluence.tier === "C" ? "warn" : "down"}>TIER {detail.confluence.tier}</Chip>}
                     {detail.confluence?.score != null && <span className="num text-[9.5px] text-[var(--color-gold)]">SCORE {fmt.num(detail.confluence.score, 0)}/100</span>}
                     {detail.confidence_kind === "readiness" && <span className="text-[9px] text-[var(--color-dim)]">no actionable setup</span>}

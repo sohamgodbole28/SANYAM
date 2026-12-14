@@ -115,7 +115,7 @@ export default function AICallPanel() {
             {sig && (
               <Tip
                 text={confidenceKind === "readiness"
-                  ? "Market readiness from the 3 scored confluence checks. There is no actionable setup yet; this is not a trade confidence."
+                  ? "Scalp checklist: 9/21 EMA, VWAP, ADX, RSI, ATR, futures volume and the session window. This is not a trade confidence until a setup triggers."
                   : "Confidence score from the deterministic engine: setup quality, confluence, trend and option-chain confirmation. 80+ is strong, 65–79 is acceptable, below 65 is usually WAIT."}
                 side="left"
               >
@@ -164,8 +164,8 @@ export default function AICallPanel() {
               <Chip tone={trend === "bullish" ? "up" : trend === "bearish" ? "down" : "muted"}>TREND {String(trend).toUpperCase()}</Chip>
             </Tip>
             {tier && (
-              <Tip text="Confluence grade from the 3 scored checks. A is strongest; D is usually a stand-aside.">
-                <Chip tone={tier === "A" ? "up" : tier === "B" ? "info" : tier === "C" ? "warn" : "down"}>CONFLUENCE {tier}</Chip>
+              <Tip text="Scalp checklist grade from the 8 filters. A is strongest; D is usually a stand-aside.">
+                <Chip tone={tier === "A" ? "up" : tier === "B" ? "info" : tier === "C" ? "warn" : "down"}>CHECKLIST {tier}</Chip>
               </Tip>
             )}
             {(sig as any)?.scan_meta?.trigger === "instant" && (
@@ -178,7 +178,7 @@ export default function AICallPanel() {
                 <Chip tone={sent > 0.12 ? "up" : sent < -0.12 ? "down" : "muted"}>SENT {sent >= 0 ? "+" : ""}{Number(sent).toFixed(2)}</Chip>
               </Tip>
             )}
-            <Tip text="The candlestick or pivot pattern that armed this setup.">
+            <Tip text="The rejection/trigger candle pattern that armed this setup.">
               <Chip tone="muted">PATTERN {String(pattern).slice(0, 18)}</Chip>
             </Tip>
           </div>
@@ -238,7 +238,7 @@ export default function AICallPanel() {
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Timeframe</span><span>{sig.setup?.timeframe || "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Spread</span><span className="num">{c?.spread_pct != null ? `${c.spread_pct}%` : "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Charges</span><span className="num">{c?.friction?.pct != null ? `${c.friction.pct}%` : "—"}</span></div>
-              <div className="flex justify-between"><span className="text-[var(--color-dim)]">Reward mode</span><span className="num">{c?.target?.target_rr ? `${c.target.target_rr}:1 net` : "pivot / %"}</span></div>
+              <div className="flex justify-between"><span className="text-[var(--color-dim)]">Reward mode</span><span className="num">{c?.target?.target_rr ? `${c.target.target_rr}:1 net` : "premium points"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Exit policy</span><span className="num text-right">{Number((settings?.risk as any)?.profit_lock_trigger_pct) > 0 ? `lock ${(settings!.risk as any).profit_lock_trigger_pct}% / give ${(settings!.risk as any).profit_lock_giveback_pct || 0}%` : "SL / target"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Momentum exit</span><span className="num">{(settings?.risk as any)?.momentum_exit ? `${(settings!.risk as any).momentum_minutes || 1}m · gate ${(settings!.risk as any).momentum_score_min ?? 0.1}` : "off"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">PCR</span><span className="num">{fmt.num(snapshot?.option_chain?.pcr, 2)}</span></div>
@@ -268,7 +268,7 @@ export default function AICallPanel() {
               <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-2.5">
                 <div className="flex items-center gap-1.5 flex-wrap mb-2">
                   <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">
-                    {ctx.market_scan ? "Market readiness" : "Confluence"} {ctx.passed}/{ctx.total}
+                    {ctx.market_scan ? "Scalp readiness" : "Checklist"} {ctx.passed}/{ctx.total}
                   </span>
                   {ctx.tier && <Chip tone={ctx.tier === "A" ? "up" : ctx.tier === "B" ? "info" : ctx.tier === "C" ? "warn" : "down"}>TIER {ctx.tier}</Chip>}
                   {ctx.bias && <Chip tone={ctx.bias === "bullish" ? "up" : "down"}>BIAS {String(ctx.bias).toUpperCase()}</Chip>}
@@ -277,7 +277,7 @@ export default function AICallPanel() {
                       {ctx.market_scan ? "READINESS" : "SCORE"} {fmt.num(ctx.score, 0)}/100
                     </span>
                   )}
-                  <Hint text="All 3 scored checks are evaluated on the latest snapshot. Green = pass, red = fail; the note shows the measured values." />
+                  <Hint text="All scalp filters are evaluated on the latest snapshot. Green = pass, red = fail; the note shows the measured values." />
                 </div>
                 <div className="space-y-1.5">
                   {ctx.checks.map((chk: any, i: number) => (

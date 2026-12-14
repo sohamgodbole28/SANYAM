@@ -191,3 +191,82 @@ def sl_from_risk_and_atr(
         "pct_stop_points": round(pct_stop_points, 2),
         "atr_stop_points": round(atr_stop_points, 2) if atr_stop_points else None,
     }
+
+
+def size_scalp_position(
+    entry_premium: float,
+    target_points: float,
+    sl_points: float,
+    budget: float,
+    max_loss_rupees: float,
+    max_lots: int = 1,
+    qty_per_lot: int = NIFTY_LOT_SIZE,
+) -> dict[str, Any]:
+    """Scalping sizing in **premium points** (the document's ₹15–20 / ₹8–10).
+
+    Target and stop are absolute option-premium point moves, not percentages.
+    Full quantity is exited at the target (one lot => one exit, no partial).
+    """
+    if entry_premium <= 0:
+        return {"ok": False, "reason": "Invalid option premium", "lots": 0}
+    target_points = max(float(target_points), 1.0)
+    sl_points = max(float(sl_points), 0.5)
+    target_premium = round(entry_premium + target_points, 2)
+    sl_premium = round(max(entry_premium - sl_points, 0.5), 2)
+    cost_per_lot = entry_premium * qty_per_lot
+    sl_charges = round_trip_charges(entry_premium, sl_premium, qty_per_lot)["total"]
+    risk_per_lot = (entry_premium - sl_premium) * qty_per_lot + sl_charges
+    lots_budget = math.floor(budget / cost_per_lot) if cost_per_lot else 0
+    lots_risk = math.floor(max_loss_rupees / risk_per_lot) if risk_per_lot > 0 else 0
+    lots = min(lots_budget, lots_risk, max(int(max_lots or 1), 1))
+    result: dict[str, Any] = {
+        "ok": lots > 0,
+        "lots": max(lots, 0),
+        "qty_per_lot": qty_per_lot,
+        "quantity": max(lots, 0) * qty_per_lot,
+        "cost_per_lot": round(cost_per_lot, 2),
+        "risk_per_lot": round(risk_per_lot, 2),
+        "max_lots_by_budget": lots_budget,
+        "max_lots_by_risk": lots_risk,
+        "max_lots_cap": max(int(max_lots or 1), 1),
+        "binding_constraint": "cap" if lots == max(int(max_lots or 1), 1)
+        else ("budget" if lots_budget <= lots_risk else "risk"),
+    }
+    if lots <= 0:
+        result["reason"] = (
+            f"Insufficient budget/risk buffer for 1 Nifty lot ({qty_per_lot} qty) "
+            f"at ₹{entry_premium:.2f} premium. Budget allows {lots_budget} lot(s), "
+            f"risk allows {lots_risk} lot(s)."
+        )
+        return result
+    qty = lots * qty_per_lot
+    entry_cost = entry_premium * qty
+    sl_gross = (entry_premium - sl_premium) * qty
+    sl_net = sl_gross + sl_charges
+    target_charges = round_trip_charges(entry_premium, target_premium, qty)["total"]
+    target_gross = (target_premium - entry_premium) * qty
+    target_net = target_gross - target_charges
+    result.update({
+        "deployed_capital": round(entry_cost, 2),
+        "entry_charges": round(round_trip_charges(entry_premium, entry_premium, qty)["total"], 2),
+        "sl_premium": sl_premium,
+        "sl_points": round(entry_premium - sl_premium, 2),
+        "sl_loss_gross": round(sl_gross, 2),
+        "sl_charges": round(sl_charges, 2),
+        "sl_loss_net": round(sl_net, 2),
+        "sl_loss_pct": round((entry_premium - sl_premium) / entry_premium * 100, 2),
+        "target": {
+            "exit_premium": target_premium,
+            "points": round(target_premium - entry_premium, 2),
+            "gross_profit": round(target_gross, 2),
+            "charges": round(target_charges, 2),
+            "net_profit": round(target_net, 2),
+            "net_pct": round(target_net / entry_cost * 100, 2) if entry_cost else 0.0,
+            "gross_pct": round((target_premium - entry_premium) / entry_premium * 100, 2),
+            "target_points": target_points,
+            "note": f"Scalp target +₹{target_points:.0f} premium points (full exit).",
+        },
+        "charge_pct_of_entry": round(target_charges / entry_cost * 100, 2) if entry_cost else 0,
+        "friction_ok": bool(target_charges / entry_cost * 100 <= MAX_CHARGE_PCT_OF_NOTIONAL) if entry_cost else False,
+    })
+    return result

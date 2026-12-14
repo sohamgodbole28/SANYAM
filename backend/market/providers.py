@@ -123,6 +123,11 @@ class MarketService:
         spot = 0.0
         quote: dict[str, Any] = {}
         quote_ts: int | None = None
+        futures_candles: list[dict[str, Any]] = []
+        futures_history: list[dict[str, Any]] = []
+        history_1m: list[dict[str, Any]] = []
+        futures_contract: dict[str, Any] | None = None
+        futures_price: float | None = None
 
         # 1) Prefer Upstox when the user has configured a token. It gives one
         # coherent source for spot, VIX and the real option chain.
@@ -132,6 +137,11 @@ class MarketService:
                 u = upstox_client.live_snapshot()
                 chain = u["option_chain"]
                 candles = u["candles"]
+                futures_candles = u.get("futures_candles") or []
+                futures_history = u.get("futures_history_1m") or []
+                history_1m = u.get("history_1m") or []
+                futures_contract = u.get("futures_contract")
+                futures_price = u.get("futures_price")
                 spot = float(u["spot"])
                 quote = u.get("quote") or {}
                 quote_ts = u.get("quote_ts")
@@ -225,7 +235,7 @@ class MarketService:
 
         last_ts = quote_ts or (candles[-1]["t"] if candles else now.timestamp())
         expiry = nearest_expiry(data_date)
-        fut = spot + _basis_for(spot, expiry["date"])
+        fut = float(futures_price) if futures_price else spot + _basis_for(spot, expiry["date"])
         if quote:
             net = float(quote.get("net_change") or 0.0)
             prev_close = round(spot - net, 2)
@@ -253,6 +263,10 @@ class MarketService:
             "spot_change_pct": spot_change_pct,
             "prev_close": prev_close,
             "futures": round(fut, 2),
+            "futures_candles": futures_candles,
+            "futures_history_1m": futures_history,
+            "history_1m": history_1m,
+            "futures_contract": futures_contract,
             "futures_change_pct": round((fut - (prior or {}).get("close", fut)) / (prior or {}).get("close", fut) * 100, 2) if prior else 0.0,
             "vix": vix,
             "vix_change_pct": vix_change,

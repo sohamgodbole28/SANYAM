@@ -14,9 +14,9 @@ const PRESETS = [
 ];
 
 const STRATEGY_PRESETS = [
-  { name: "Baseline", context_mode: false, min_confluence: 6, sl_pct: 12, target_pct: 20, context_adjust: true, sentiment_gate: true },
-  { name: "Balanced", context_mode: true, min_confluence: 8, sl_pct: 12, target_pct: 20, context_adjust: true, sentiment_gate: true },
-  { name: "Max-profit", context_mode: true, min_confluence: 8, sl_pct: 10, target_pct: 25, context_adjust: true, sentiment_gate: true },
+  { name: "Scalp 1-lot", scalp_target_points: 17, scalp_sl_points: 9, scalp_max_lots: 1, scalp_min_adx: 20, scalp_min_atr: 12, scalp_timeframe: "5m" },
+  { name: "Scalp tight", scalp_target_points: 15, scalp_sl_points: 8, scalp_max_lots: 1, scalp_min_adx: 22, scalp_min_atr: 15, scalp_timeframe: "3m" },
+  { name: "Scalp wide", scalp_target_points: 20, scalp_sl_points: 10, scalp_max_lots: 1, scalp_min_adx: 20, scalp_min_atr: 12, scalp_timeframe: "5m" },
 ];
 
 function NumField({ label, value, onChange, prefix, suffix, step = 1, hint }: {
@@ -114,7 +114,7 @@ export default function RiskPanel() {
           ))}
         </div>
         <div className="text-[10.5px] text-[var(--color-dim)] leading-snug mb-2">
-          Balanced requires 2/3 scored confluence checks. Max-profit adds a 10% stop and 25% target; it is research-tuned on a small sample.
+          Scalp mode: 9/21 EMA + VWAP + ADX &gt; 20 + RSI 60/40 + ATR ≥ 12, only inside 09:25–11:15 and 13:30–15:00 IST. Target is +₹15–20 premium points; stop is capped at ₹8–10.
         </div>
 
         <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">₹ / % presets</span>}>Position sizing</SectionTitle>
@@ -133,8 +133,8 @@ export default function RiskPanel() {
           <NumField label="Per-trade budget" prefix="₹" value={draft.budget} step={5000} onChange={(n) => setDraft({ ...draft, budget: n })} />
           <NumField label="Max loss / trade" prefix="₹" value={draft.max_loss_per_trade} step={500} onChange={(n) => setDraft({ ...draft, max_loss_per_trade: n })} />
           <NumField label="Daily max loss" prefix="₹" value={draft.daily_max_loss} step={500} onChange={(n) => setDraft({ ...draft, daily_max_loss: n })} />
-          <NumField label="Net target" suffix="%" value={draft.target_pct} step={1} onChange={(n) => setDraft({ ...draft, target_pct: n })} hint="after fees" />
-          <NumField label="Stop loss" suffix="%" value={draft.sl_pct} step={1} onChange={(n) => setDraft({ ...draft, sl_pct: n })} hint="ATR-blended" />
+          <NumField label="Target" suffix="pts" value={draft.scalp_target_points ?? 17} step={1} onChange={(n) => setDraft({ ...draft, scalp_target_points: n })} hint="premium points" />
+          <NumField label="Stop" suffix="pts" value={draft.scalp_sl_points ?? 9} step={1} onChange={(n) => setDraft({ ...draft, scalp_sl_points: n })} hint="capped 8–10" />
         </div>
 
         <button className="btn w-full mt-2 !text-[11px] !py-1.5" onClick={() => setAdvanced((v) => !v)}>
@@ -145,21 +145,17 @@ export default function RiskPanel() {
           <div className="grid grid-cols-2 gap-2 mt-2 rounded-md border border-[var(--color-line)] bg-[#111114] p-2">
             <NumField label="Min confidence" suffix="/100" value={draft.min_confidence} step={1} onChange={(n) => setDraft({ ...draft, min_confidence: n })} />
             <NumField label="Min premium" prefix="₹" value={draft.min_premium} step={5} onChange={(n) => setDraft({ ...draft, min_premium: n })} />
-            <NumField label="Level band" suffix="pts" value={draft.proximity_points} step={5} onChange={(n) => setDraft({ ...draft, proximity_points: n })} />
-            <NumField label="Max spread" suffix="%" value={draft.max_spread_pct} step={0.1} onChange={(n) => setDraft({ ...draft, max_spread_pct: n })} />
-            <NumField label="Max lots" value={draft.max_lots} step={1} onChange={(n) => setDraft({ ...draft, max_lots: n })} />
-            <NumField label="Min confluence" suffix="/3" value={draft.min_confluence ?? 2} step={1} onChange={(n) => setDraft({ ...draft, min_confluence: n })} />
+            <NumField label="Min ADX" value={draft.scalp_min_adx ?? 20} step={1} onChange={(n) => setDraft({ ...draft, scalp_min_adx: n })} />
+            <NumField label="Min ATR" suffix="pts" value={draft.scalp_min_atr ?? 12} step={1} onChange={(n) => setDraft({ ...draft, scalp_min_atr: n })} />
+            <NumField label="Min delta" value={draft.scalp_min_delta ?? 0.5} step={0.05} onChange={(n) => setDraft({ ...draft, scalp_min_delta: n })} />
+            <NumField label="Max delta" value={draft.scalp_max_delta ?? 0.65} step={0.05} onChange={(n) => setDraft({ ...draft, scalp_max_delta: n })} />
+            <NumField label="Max lots" value={draft.scalp_max_lots ?? 1} step={1} onChange={(n) => setDraft({ ...draft, scalp_max_lots: n })} />
             <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
-              <input type="checkbox" checked={!!draft.context_mode} onChange={(e) => setDraft({ ...draft, context_mode: e.target.checked })} className="accent-[#22c55e]" />
-              MTF gate
-            </label>
-            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
-              <input type="checkbox" checked={!!draft.sentiment_gate} onChange={(e) => setDraft({ ...draft, sentiment_gate: e.target.checked })} className="accent-[#22c55e]" />
-              Sentiment veto
-            </label>
-            <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
-              <input type="checkbox" checked={!!draft.allow_opening_range} onChange={(e) => setDraft({ ...draft, allow_opening_range: e.target.checked })} className="accent-[#22c55e]" />
-              ORB entries
+              <span className="whitespace-nowrap">Scalp TF</span>
+              <select className="input !py-1 !text-[11px]" value={draft.scalp_timeframe || "5m"} onChange={(e) => setDraft({ ...draft, scalp_timeframe: e.target.value })}>
+                <option value="3m">3m</option>
+                <option value="5m">5m</option>
+              </select>
             </label>
           </div>
         )}

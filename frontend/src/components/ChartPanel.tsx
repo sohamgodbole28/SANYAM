@@ -58,7 +58,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
     overlay, setOverlay, pivotRef, setPivotRef, replay, replayMode, replayStep, setReplayStep, setReplayMode,
     signals, paperHistory, paperPositions,
   } = useStore();
-  const effPivots = minimal ? true : showPivots;
+  const effPivots = showPivots;
   const effVwap = minimal ? true : showVwap;
   const effEma = minimal ? true : showEma;
   const effOiWalls = minimal ? true : showOiWalls;
@@ -475,7 +475,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         <Toggle on={showCalls} onClick={() => setShowCalls((v) => !v)} label="CALLS / DECISIONS" color="#22c55e" tip="Show or hide call arrows, WAIT dots, paper entries, exits and the current call plan." />
         {minimal ? (
           <span className="text-[var(--color-dim)] flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ff8a3d]" /> Pivots
+            <span className="w-1.5 h-1.5 rounded-full bg-[#ff8a3d]" /> Prev-day levels
             <span className="w-1.5 h-1.5 rounded-full bg-[#a1a1aa]" /> VWAP
             <span className="w-1.5 h-1.5 rounded-full bg-[#d4d4d8]" /> EMA
             <span className="w-1.5 h-1.5 rounded-full bg-[#f87171]" /> OI walls
@@ -483,7 +483,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
           </span>
         ) : (
           <>
-            <Toggle on={showPivots} onClick={() => toggle("showPivots")} label="PIVOTS" color="#ff8a3d" tip="Daily pivot levels from the previous session." />
+            <Toggle on={showPivots} onClick={() => toggle("showPivots")} label="LEVELS" color="#ff8a3d" tip="Previous-session reference levels. Not used by the scalping engine." />
             <Toggle on={showVwap} onClick={() => toggle("showVwap")} label="VWAP" color="#a1a1aa" tip="Volume-weighted average price for the visible session." />
             <Toggle on={showEma} onClick={() => toggle("showEma")} label="EMA" color="#d4d4d8" tip="EMA 9 / 21 / 50 ribbon. Alignment is part of the trend context." />
             <Toggle on={showOiWalls} onClick={() => toggle("showOiWalls")} label="OI WALLS" color="#f87171" tip="Highest call and put open-interest strikes from the live chain." />

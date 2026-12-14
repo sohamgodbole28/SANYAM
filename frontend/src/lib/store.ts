@@ -195,7 +195,7 @@ export const useStore = create<State>()((set, get) => ({
   loadingValidation: false,
 
   chartTf: "5m",
-  showPivots: true,
+  showPivots: false,
   showVwap: true,
   showEma: true,
   showOiWalls: true,

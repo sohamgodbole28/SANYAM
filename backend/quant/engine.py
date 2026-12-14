@@ -160,6 +160,11 @@ def _f(x: Any, default: float = 0.0) -> float:
         return default
 
 
+from backend.quant.scalping import SCALP_DEFAULTS as _SCALP_DEFAULTS
+
+DEFAULT_CONSTRAINTS.update(_SCALP_DEFAULTS)
+
+
 def _safe_levels(snap: dict) -> dict[str, float]:
     day = (snap.get("pivots") or {}).get("day") or {}
     fib = day.get("fib") or {}
@@ -1319,6 +1324,9 @@ def generate_signal(
     daily_lock_reason: str | None = None,
 ) -> dict[str, Any]:
     constraints = {**DEFAULT_CONSTRAINTS, **(constraints or {})}
+    if str(constraints.get("strategy_mode") or "scalp") == "scalp":
+        from backend.quant.scalping import generate_scalp_signal
+        return generate_scalp_signal(snap, constraints, daily_locked, daily_lock_reason)
     session_now = snap.get("session") or {}
     simulated = bool((snap.get("meta") or {}).get("simulated"))
     if session_now.get("is_trading_day") and not session_now.get("market_open") and not simulated:

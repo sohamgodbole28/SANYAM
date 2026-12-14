@@ -21,6 +21,7 @@ BASE = "https://api.upstox.com"
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
 VIX_KEY = "NSE_INDEX|India VIX"
 TIMEOUT = 12.0
+_HIST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 
 
 class UpstoxError(RuntimeError):
@@ -129,10 +130,15 @@ def fetch_intraday_1m() -> list[dict[str, Any]]:
 
 
 def fetch_historical_1m(d: date) -> list[dict[str, Any]]:
-    key = quote(NIFTY_KEY, safe="")
     iso = d.isoformat()
+    hit = _HIST_CACHE.get(iso)
+    if hit and _time.time() - hit[0] < 1800:
+        return hit[1]
+    key = quote(NIFTY_KEY, safe="")
     data = _get(f"/v3/historical-candle/{key}/minutes/1/{iso}/{iso}")
-    return _candles(((data.get("data") or {}).get("candles")))
+    out = _candles(((data.get("data") or {}).get("candles")))
+    _HIST_CACHE[iso] = (_time.time(), out)
+    return out
 
 
 def fetch_daily(days: int = 45) -> list[dict[str, Any]]:
@@ -348,8 +354,24 @@ def live_snapshot() -> dict[str, Any]:
         vix, vix_change = fetch_vix()
     chain = fetch_option_chain("current_week")
     spot = float(quote["last_price"]) if quote and quote.get("last_price") else float(candles[-1]["c"])
+    fut_snap: dict[str, Any] = {}
+    try:
+        from backend.market import futures as futures_client
+        fut_snap = futures_client.snapshot()
+    except Exception as exc:
+        _ = exc
+    history: list[dict[str, Any]] = []
+    try:
+        history = fetch_historical_1m(previous_trading_day(data_date))
+    except Exception as exc:
+        _ = exc
     return {
         "candles": candles,
+        "history_1m": history,
+        "futures_candles": fut_snap.get("candles") or [],
+        "futures_history_1m": fut_snap.get("history") or [],
+        "futures_contract": fut_snap.get("contract"),
+        "futures_price": fut_snap.get("price"),
         "spot": spot,
         "prior": prior,
         "weekly": weekly,

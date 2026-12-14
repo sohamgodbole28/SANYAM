@@ -489,7 +489,17 @@ class ReplaySession:
         bar_dt = datetime.fromtimestamp(bar["t"], IST)
         candles_1m = self.candles[: i + 1]
         tfs = {1: candles_1m, 3: resample(candles_1m, 3), 5: resample(candles_1m, 5), 15: resample(candles_1m, 15)}
-        indicators = {f"{tf}m": compute_indicators(data, tf) for tf, data in tfs.items()}
+        warm = getattr(self, "warm_candles", None) or []
+        warm_tfs = {
+            tf: (resample(warm, tf) + data) if warm else data
+            for tf, data in tfs.items()
+        }
+        indicators = {f"{tf}m": compute_indicators(data, tf) for tf, data in warm_tfs.items()}
+        for tf, data in tfs.items():
+            session_ind = compute_indicators(data, tf)
+            for key in ("vwap", "opening_range", "volume_z"):
+                indicators[f"{tf}m"][key] = session_ind.get(key)
+            indicators[f"{tf}m"]["warmup_bars"] = len(warm_tfs[tf]) - len(data)
         patterns = {f"{tf}m": scan_patterns(data[-60:], 45) for tf, data in tfs.items()}
         for tf, data in tfs.items():
             offset = max(0, len(data) - 60)
@@ -568,6 +578,7 @@ class ReplaySession:
             "expiry": self.expiry_meta,
             "expiries": nifty_expiries(self.d, 5),
             "candles": {f"{tf}m": data for tf, data in tfs.items()},
+            "scalp_candles": {f"{tf}m": warm_tfs[tf] for tf in (3, 5)},
             "indicators": indicators,
             "patterns": patterns,
             "pivots": {

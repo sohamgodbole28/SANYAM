@@ -886,7 +886,13 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
                         "trail_pct", "max_hold_minutes", "profit_lock_trigger_pct",
                         "profit_lock_giveback_pct", "momentum_exit", "momentum_min_profit_pct",
                         "momentum_score_min", "momentum_minutes", "exit_monitor_seconds",
-                        "max_trades_per_day", "max_consecutive_losses", "max_open_positions"):
+                        "max_trades_per_day", "max_consecutive_losses", "max_open_positions",
+                        "strategy_mode", "scalp_timeframe", "scalp_target_points", "scalp_sl_points",
+                        "scalp_max_lots", "scalp_min_adx", "scalp_min_atr", "scalp_rsi_bull",
+                        "scalp_rsi_bear", "scalp_ema_sep_min", "scalp_tight_range",
+                        "scalp_max_breakout_candle", "scalp_min_delta", "scalp_max_delta",
+                        "scalp_windows", "scalp_breakout_windows", "scalp_pullback_windows",
+                        "scalp_expiry_itm_after", "scalp_delta_target"):
                 if key in patch and patch[key] is not None:
                     run_constraints[key] = patch[key]
             if isinstance(patch.get("setup_min"), dict):

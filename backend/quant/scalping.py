@@ -1,0 +1,1123 @@
+"""Nifty options scalping signal engine (9/21 EMA + VWAP + ADX + RSI + ATR).
+
+Implements the methodology in "Scalping indicators for algo.docx":
+
+* 3m or 5m Nifty spot chart for EMA 9/21, RSI(14) 60/40 and ADX(14) > 20.
+* Current-month Nifty futures for real VWAP and volume confirmation.
+* Two entry types:
+    - Breakout (momentum expansion out of a 3-6 candle consolidation).
+    - EMA pullback (pullback to the 9 EMA / 9-21 zone, rejection candle,
+      next candle breaks the rejection high/low).
+* Trading windows: 09:25-11:15 and 13:30-15:00 IST.
+* Target +15-20 premium points, stop 8-10 premium points (clamped).
+* ATM or 1-strike ITM options with delta 0.50-0.65 (ITM after 13:00 on expiry).
+* No entries in flat/intertwined EMAs, tight <40-50 pt ranges, ADX < 20,
+  ATR < 12, or outside the windows.
+
+Pivot levels are not used for setup generation anywhere in this module.
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+from typing import Any
+
+import numpy as np
+
+from backend.config import NIFTY_LOT_SIZE
+from backend.market.calendar import IST
+from backend.quant import candles as patterns
+from backend.quant.indicators import adx as adx_fn
+from backend.quant.indicators import atr as atr_fn
+from backend.quant.indicators import ema_series
+from backend.quant.indicators import rsi as rsi_fn
+from backend.quant.microstructure import charge_gate, expiry_gate
+from backend.quant.optionchain import premium_candidates
+from backend.quant.sizing import round_trip_charges, size_scalp_position
+
+# ---------------------------------------------------------------------------
+# Defaults (merged into engine.DEFAULT_CONSTRAINTS)
+# ---------------------------------------------------------------------------
+SCALP_DEFAULTS: dict[str, Any] = {
+    "strategy_mode": "scalp",
+    "scalp_timeframe": "5m",
+    "scalp_target_points": 17.0,   # document: +15 to +20 premium points
+    "scalp_sl_points": 9.0,        # document: -8 to -10, strictly capped
+    "scalp_max_lots": 1,           # document: 1 lot, full exit (no partial)
+    "scalp_min_adx": 20.0,
+    "scalp_min_atr": 12.0,
+    "scalp_rsi_bull": 60.0,
+    "scalp_rsi_bear": 40.0,
+    "scalp_ema_sep_min": 1.5,      # points; smaller gap = flat/intertwined
+    "scalp_tight_range": 40.0,     # document: skip ranges under 40-50 pts
+    "scalp_cons_min": 20.0,        # consolidation floor (points)
+    "scalp_max_breakout_candle": 40.0,
+    "scalp_min_delta": 0.50,
+    "scalp_max_delta": 0.65,
+    "scalp_windows": [["09:25", "11:15"], ["13:30", "15:00"]],
+    "scalp_breakout_windows": [["09:25", "10:30"]],
+    "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:00"]],
+    "scalp_expiry_itm_after": "13:00",
+    "scalp_delta_target": 0.55,
+}
+
+_SIDE_OPTION = {"bullish": "CE", "bearish": "PE"}
+
+
+def _f(x: Any, default: float = 0.0) -> float:
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return default
+
+
+def _hm(t: Any) -> int | None:
+    """'HH:MM[:SS]' -> minutes from midnight."""
+    if not t:
+        return None
+    try:
+        parts = str(t).split(":")
+        return int(parts[0]) * 60 + int(parts[1])
+    except Exception:
+        return None
+
+
+def _in_windows(now_hm: int | None, windows: list) -> bool:
+    if now_hm is None:
+        return False
+    for w in windows or []:
+        try:
+            a, b = _hm(w[0]), _hm(w[1])
+        except Exception:
+            continue
+        if a is not None and b is not None and a <= now_hm <= b:
+            return True
+    return False
+
+
+def _window_info(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
+    session = snap.get("session") or {}
+    now_hm = _hm(session.get("ist_time"))
+    if now_hm is None:
+        try:
+            now_hm = _hm((snap.get("meta") or {}).get("replay", {}).get("bar_time", "")[11:16])
+        except Exception:
+            now_hm = None
+    ok = _in_windows(now_hm, constraints.get("scalp_windows") or SCALP_DEFAULTS["scalp_windows"])
+    if now_hm is None:
+        label = "Window unknown"
+    elif ok and 13 * 60 + 30 <= now_hm <= 15 * 60:
+        label = "Afternoon scalp window"
+    elif ok:
+        label = "Morning scalp window"
+    else:
+        label = "Outside scalp windows"
+    return {
+        "ok": ok,
+        "label": label,
+        "now": session.get("ist_time"),
+        "windows": constraints.get("scalp_windows") or SCALP_DEFAULTS["scalp_windows"],
+    }
+
+
+def _oi_bias(chain: dict[str, Any], side: str) -> tuple[bool, str]:
+    if not chain or not chain.get("available"):
+        return True, "Option chain unavailable; OI neutral."
+    pcr = chain.get("pcr")
+    pcr_chg = chain.get("pcr_change")
+    totals = chain.get("totals") or {}
+    ce_chg = _f(totals.get("ce_chg_oi"))
+    pe_chg = _f(totals.get("pe_chg_oi"))
+    if pcr is None:
+        return True, "PCR unavailable; OI neutral."
+    pcr = _f(pcr)
+    pcr_chg = _f(pcr_chg)
+    if side == "bullish":
+        ok = (pcr_chg > 0) or (pe_chg > ce_chg) or pcr >= 1.05
+        detail = f"PCR {pcr:.2f} ({pcr_chg:+.2f}), PE ΔOI {pe_chg:+.0f} vs CE ΔOI {ce_chg:+.0f}."
+    else:
+        ok = (pcr_chg < 0) or (ce_chg > pe_chg) or pcr <= 0.95
+        detail = f"PCR {pcr:.2f} ({pcr_chg:+.2f}), CE ΔOI {ce_chg:+.0f} vs PE ΔOI {pe_chg:+.0f}."
+    return bool(ok), detail
+
+
+def _view(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
+    """Compute the scalping indicator view for the configured timeframe."""
+    tf = str(constraints.get("scalp_timeframe") or "5m")
+    bars = (snap.get("candles") or {}).get(tf) or (snap.get("candles") or {}).get("5m") or []
+    if tf not in {"3m", "5m"}:
+        tf = "5m"
+    # Indicators are computed on the prior-session warm-up + today; triggers are
+    # evaluated on the last bars of that series (which are today's candles).
+    warm = (snap.get("scalp_candles") or {}).get(tf) or []
+    work = warm if len(warm) >= len(bars) else bars
+    ind = (snap.get("indicators") or {}).get(tf) or {}
+    fut_bars = ((snap.get("futures_candles") or {}).get(tf)) or []
+    fut_ind = ((snap.get("futures_indicators") or {}).get(tf)) or {}
+    spot = _f((snap.get("spot") or {}).get("price"))
+
+    closes = [float(b["c"]) for b in work]
+    e9 = e21 = None
+    e9_prev = e21_prev = None
+    e9_series = e21_series = None
+    if len(closes) >= 25:
+        e9_series = ema_series(np.asarray(closes), 9)
+        e21_series = ema_series(np.asarray(closes), 21)
+        e9 = float(e9_series[-1]); e21 = float(e21_series[-1])
+        e9_prev = float(e9_series[-2]); e21_prev = float(e21_series[-2])
+    ema_gap = (e9 - e21) if (e9 is not None and e21 is not None) else 0.0
+    ema_gap_prev = (e9_prev - e21_prev) if (e9_prev is not None and e21_prev is not None) else 0.0
+    e9_slope = (float(e9_series[-1]) - float(e9_series[-4])) if e9_series is not None and len(e9_series) >= 4 else 0.0
+    e21_slope = (float(e21_series[-1]) - float(e21_series[-4])) if e21_series is not None and len(e21_series) >= 4 else 0.0
+
+    rsi_now = rsi_fn(work, 14) if len(work) >= 16 else None
+    rsi_prev = rsi_fn(work[:-1], 14) if len(work) >= 17 else None
+    adx_data = adx_fn(work, 14) if len(work) >= 30 else None
+    adx_now = _f(adx_data.get("adx")) if adx_data else None
+    adx_prev_data = adx_fn(work[:-1], 14) if len(work) >= 31 else None
+    adx_prev = _f(adx_prev_data.get("adx")) if adx_prev_data else None
+    atr_now = atr_fn(work, 14) if len(work) >= 16 else None
+    if atr_now is None:
+        atr_now = _f(ind.get("atr14"))
+
+    # VWAP: futures (real volume) when available, otherwise the spot proxy.
+    fut_vwap = _f((fut_ind.get("vwap") or {}).get("vwap")) if fut_ind else 0.0
+    spot_vwap = _f((ind.get("vwap") or {}).get("vwap"))
+    vwap_val = fut_vwap or spot_vwap
+    vwap_source = "futures" if fut_vwap else ("spot_proxy" if spot_vwap else "none")
+    vwap_price = _f(fut_bars[-1]["c"]) if fut_vwap and fut_bars else spot
+
+    # Futures volume confirmation.
+    volume_ratio = None
+    last_volume = None
+    avg_volume = None
+    if fut_bars and len(fut_bars) >= 5:
+        vols = [float(b.get("v") or 0) for b in fut_bars[-21:]]
+        last_volume = vols[-1]
+        if last_volume > 0:
+            prior = vols[:-1] or vols
+            avg_volume = sum(prior) / max(len(prior), 1)
+            if avg_volume > 0:
+                volume_ratio = last_volume / avg_volume
+
+    range20 = 0.0
+    session_bars = bars
+    if len(session_bars) >= 20:
+        seg = session_bars[-20:]
+        range20 = max(float(b["h"]) for b in seg) - min(float(b["l"]) for b in seg)
+
+    return {
+        "tf": tf,
+        "bars": bars,
+        "work": work,
+        "ind": ind,
+        "fut_bars": fut_bars,
+        "fut_ind": fut_ind,
+        "spot": spot,
+        "last": bars[-1] if bars else None,
+        "e9": e9, "e21": e21, "e9_prev": e9_prev, "e21_prev": e21_prev,
+        "e9_series": e9_series, "e21_series": e21_series,
+        "ema_gap": ema_gap, "ema_gap_prev": ema_gap_prev,
+        "e9_slope": e9_slope, "e21_slope": e21_slope,
+        "rsi": rsi_now, "rsi_prev": rsi_prev,
+        "adx": adx_now, "adx_prev": adx_prev,
+        "adx_rising": (adx_now is not None and adx_prev is not None and adx_now > adx_prev)
+        or (adx_now is not None and adx_prev is None and adx_now >= 22),
+        "adx_data": adx_data or {},
+        "atr": atr_now,
+        "vwap": vwap_val, "vwap_source": vwap_source, "vwap_price": vwap_price,
+        "volume_ratio": volume_ratio, "last_volume": last_volume, "avg_volume": avg_volume,
+        "range20": round(range20, 2),
+        "window": _window_info(snap, constraints),
+        "simulated": bool((snap.get("meta") or {}).get("simulated")),
+        "replay": bool((snap.get("meta") or {}).get("replay")),
+    }
+
+
+def _checks_for(side: str, view: dict[str, Any], constraints: dict[str, Any], chain: dict[str, Any]) -> list[dict[str, Any]]:
+    """The document's confirmation checklist, scored 0-100 by weight."""
+    min_adx = _f(constraints.get("scalp_min_adx"), 20.0)
+    min_atr = _f(constraints.get("scalp_min_atr"), 12.0)
+    sep_min = _f(constraints.get("scalp_ema_sep_min"), 1.5)
+    rsi_bull = _f(constraints.get("scalp_rsi_bull"), 60.0)
+    rsi_bear = _f(constraints.get("scalp_rsi_bear"), 40.0)
+    e9, e21 = view["e9"], view["e21"]
+    gap = view["ema_gap"]
+    adx_now = view["adx"]
+    rsi_now = view["rsi"]
+    atr_now = view["atr"]
+    vwap = view["vwap"]
+    vp = view["vwap_price"]
+    vol_ratio = view["volume_ratio"]
+    checks: list[dict[str, Any]] = []
+
+    def add(name: str, ok: bool, weight: float, detail: str, neutral: bool = False) -> None:
+        checks.append({"name": name, "ok": bool(ok), "weight": weight, "detail": detail, "neutral": bool(neutral)})
+
+    # 1) EMA 9/21 structure
+    if e9 is None or e21 is None:
+        add("ema_9_21", False, 2.0, "EMA warm-up (needs 25 candles).")
+    else:
+        if side == "bullish":
+            aligned = e9 > e21 and view["e9_slope"] > 0 and view["e21_slope"] > 0
+            sep = gap >= sep_min and gap >= view["ema_gap_prev"]
+            detail = f"EMA9 {e9:.1f} vs EMA21 {e21:.1f} (gap {gap:+.1f}, slopes {view['e9_slope']:+.1f}/{view['e21_slope']:+.1f})."
+        else:
+            aligned = e9 < e21 and view["e9_slope"] < 0 and view["e21_slope"] < 0
+            sep = gap <= -sep_min and gap <= view["ema_gap_prev"]
+            detail = f"EMA9 {e9:.1f} vs EMA21 {e21:.1f} (gap {gap:+.1f}, slopes {view['e9_slope']:+.1f}/{view['e21_slope']:+.1f})."
+        add("ema_9_21", aligned and sep, 2.0, detail)
+
+    # 2) VWAP bias (futures chart)
+    if vwap:
+        ok = vp > vwap if side == "bullish" else vp < vwap
+        add("vwap_bias", ok, 2.0,
+            f"Price {vp:.1f} {'above' if vp > vwap else 'below'} VWAP {vwap:.1f} ({view['vwap_source']}).")
+    else:
+        add("vwap_bias", False, 2.0, "VWAP unavailable.")
+
+    # 3) ADX trend strength
+    if adx_now is None:
+        add("adx_trend", False, 2.5, "ADX warm-up (needs ~30 candles).")
+    else:
+        ok = adx_now >= min_adx and (view["adx_rising"] or adx_now >= 22)
+        add("adx_trend", ok, 2.5,
+            f"ADX {adx_now:.1f} ({'rising' if view['adx_rising'] else 'flat/falling'}); needs ≥ {min_adx:.0f}.")
+
+    # 4) RSI momentum 60/40
+    if rsi_now is None:
+        add("rsi_momentum", False, 1.5, "RSI warm-up.")
+    else:
+        if side == "bullish":
+            ok = rsi_now >= rsi_bull
+            detail = f"RSI {rsi_now:.1f}; needs ≥ {rsi_bull:.0f}."
+        else:
+            ok = rsi_now <= rsi_bear
+            detail = f"RSI {rsi_now:.1f}; needs ≤ {rsi_bear:.0f}."
+        add("rsi_momentum", ok, 1.5, detail)
+
+    # 5) ATR range
+    if atr_now is None:
+        add("atr_range", False, 1.0, "ATR warm-up.")
+    else:
+        add("atr_range", atr_now >= min_atr, 1.0,
+            f"ATR {atr_now:.1f} pts; needs ≥ {min_atr:.0f} for a ₹15–20 premium move.")
+
+    # 6) Volume confirmation (futures)
+    if vol_ratio is None:
+        add("volume_confirm", True, 0.5, "Futures volume unavailable; neutral (proxy mode).", neutral=True)
+    else:
+        add("volume_confirm", vol_ratio >= 1.0, 1.0,
+            f"Futures volume {vol_ratio:.2f}× 20-bar average.")
+
+    # 7) Session window
+    w = view["window"]
+    add("session_window", bool(w["ok"]), 1.0, f"{w['label']} ({w['now']}).")
+
+    # 8) OI bias (options context; the document does not require it, but it helps)
+    oi_ok, oi_detail = _oi_bias(chain, side)
+    add("oi_bias", oi_ok, 1.0, oi_detail)
+
+    return checks
+
+
+def _checklist(checks: list[dict[str, Any]]) -> dict[str, Any]:
+    total_w = sum(c["weight"] for c in checks) or 1.0
+    earned = sum(c["weight"] for c in checks if c["ok"])
+    score = round(earned / total_w * 100, 1)
+    passed = sum(1 for c in checks if c["ok"])
+    failed = [c["name"] for c in checks if not c["ok"]]
+    tier = "A" if score >= 75 else "B" if score >= 60 else "C" if score >= 45 else "D"
+    return {"score": score, "tier": tier, "passed": passed, "total": len(checks), "failed": failed}
+
+
+def _context_for(side: str, view: dict[str, Any], constraints: dict[str, Any], chain: dict[str, Any]) -> dict[str, Any]:
+    checks = _checks_for(side, view, constraints, chain)
+    cl = _checklist(checks)
+    return {
+        "version": 2,
+        "kind": "scalp",
+        "bias": side,
+        "timeframe": view["tf"],
+        "score": cl["score"],
+        "tier": cl["tier"],
+        "passed": cl["passed"],
+        "total": cl["total"],
+        "failed": cl["failed"],
+        "checks": checks,
+        "scalp": {
+            "timeframe": view["tf"],
+            "ema9": round(view["e9"], 2) if view["e9"] is not None else None,
+            "ema21": round(view["e21"], 2) if view["e21"] is not None else None,
+            "ema_gap": round(view["ema_gap"], 2),
+            "vwap": round(view["vwap"], 2) if view["vwap"] else None,
+            "vwap_source": view["vwap_source"],
+            "adx": round(view["adx"], 1) if view["adx"] is not None else None,
+            "adx_rising": view["adx_rising"],
+            "rsi": round(view["rsi"], 1) if view["rsi"] is not None else None,
+            "atr": round(view["atr"], 1) if view["atr"] is not None else None,
+            "volume_ratio": round(view["volume_ratio"], 2) if view["volume_ratio"] is not None else None,
+            "range20": view["range20"],
+            "window": view["window"],
+        },
+    }
+
+
+def _base_blocked(snap: dict[str, Any], view: dict[str, Any], constraints: dict[str, Any],
+                  daily_locked: bool, daily_lock_reason: str | None) -> list[str]:
+    blocked: list[str] = []
+    session = snap.get("session") or {}
+    if daily_locked:
+        blocked.append(daily_lock_reason or "Daily trading lock is active.")
+    if (snap.get("event_risk") or {}).get("level") == "RED":
+        blocked.append("Event risk RED — no new trades today.")
+    meta = snap.get("meta") or {}
+    health = meta.get("feed_health") or {}
+    if not health.get("ok", True) and not meta.get("simulated"):
+        blocked.append(health.get("reason") or "Stale feed — live buy signals suppressed.")
+    minutes_left = session.get("minutes_to_close")
+    if minutes_left is not None and minutes_left <= 10:
+        blocked.append(f"Only {minutes_left} min to close: no fresh entries in the last 10 minutes.")
+    if not view["window"]["ok"]:
+        blocked.append(
+            f"Outside scalp windows (09:25–11:15 and 13:30–15:00 IST); now {view['window']['now']}."
+        )
+    return blocked
+
+
+def _common_gates(view: dict[str, Any], side: str, constraints: dict[str, Any]) -> list[str]:
+    blocked: list[str] = []
+    min_adx = _f(constraints.get("scalp_min_adx"), 20.0)
+    min_atr = _f(constraints.get("scalp_min_atr"), 12.0)
+    sep_min = _f(constraints.get("scalp_ema_sep_min"), 1.5)
+    tight = _f(constraints.get("scalp_tight_range"), 40.0)
+    rsi_bull = _f(constraints.get("scalp_rsi_bull"), 60.0)
+    rsi_bear = _f(constraints.get("scalp_rsi_bear"), 40.0)
+    e9, e21 = view["e9"], view["e21"]
+    if e9 is None or e21 is None:
+        blocked.append("EMA 9/21 still warming up.")
+    else:
+        aligned = (e9 > e21) if side == "bullish" else (e9 < e21)
+        if not aligned:
+            blocked.append(f"EMA 9/21 not aligned with {side}.")
+        elif abs(view["ema_gap"]) < sep_min:
+            blocked.append(f"EMA 9/21 flat/intertwined (gap {view['ema_gap']:+.1f} < {sep_min:.1f} pts).")
+    if view["adx"] is None:
+        blocked.append("ADX still warming up.")
+    elif view["adx"] < min_adx:
+        blocked.append(f"ADX {view['adx']:.1f} < {min_adx:.0f} — sideways filter, skip.")
+    elif not view["adx_rising"] and view["adx"] < 22:
+        blocked.append(f"ADX {view['adx']:.1f} is not rising (needs > 22–25).")
+    if view["atr"] is None:
+        blocked.append("ATR still warming up.")
+    elif view["atr"] < min_atr:
+        blocked.append(f"ATR {view['atr']:.1f} < {min_atr:.0f} — not enough range for a ₹15–20 move.")
+    if view["range20"] and view["range20"] < tight:
+        blocked.append(f"Tight sideways range ({view['range20']:.0f} pts < {tight:.0f}) — no trade.")
+    if view["vwap"]:
+        wrong = (view["vwap_price"] < view["vwap"]) if side == "bullish" else (view["vwap_price"] > view["vwap"])
+        if wrong:
+            blocked.append(f"Price is on the wrong side of VWAP ({view['vwap_price']:.1f} vs {view['vwap']:.1f}).")
+    if view["rsi"] is not None:
+        if side == "bullish" and view["rsi"] < rsi_bull:
+            blocked.append(f"RSI {view['rsi']:.1f} < {rsi_bull:.0f}.")
+        if side == "bearish" and view["rsi"] > rsi_bear:
+            blocked.append(f"RSI {view['rsi']:.1f} > {rsi_bear:.0f}.")
+    return blocked
+
+
+def _pattern_at(bars: list[dict], idx: int, side: str) -> dict[str, Any] | None:
+    best = None
+    for p in patterns.detect_at(bars, idx):
+        if p.get("bias") != side:
+            continue
+        if best is None or p.get("strength", 0) > best.get("strength", 0):
+            best = p
+    return best
+
+
+def _rejection_candle(bars: list[dict], idx: int, side: str, ema9: float | None, ema21: float | None) -> tuple[bool, dict[str, Any] | None]:
+    """A rejection candle closing back on the correct side of the 9 EMA."""
+    b = bars[idx]
+    rng = max(float(b["h"]) - float(b["l"]), 1e-9)
+    body = abs(float(b["c"]) - float(b["o"]))
+    pat = _pattern_at(bars, idx, side)
+    if side == "bullish":
+        strong = float(b["c"]) > float(b["o"]) and body / rng >= 0.35
+        close_ok = ema9 is None or float(b["c"]) >= ema9
+    else:
+        strong = float(b["c"]) < float(b["o"]) and body / rng >= 0.35
+        close_ok = ema9 is None or float(b["c"]) <= ema9
+    if pat and pat.get("strength", 0) >= 2 and close_ok:
+        return True, pat
+    if strong and close_ok:
+        return True, pat
+    return False, pat
+
+
+def _make_candidate(
+    view: dict[str, Any], side: str, setup_id: str, name: str, tag: str, logic: str,
+    trigger_name: str, trigger_price: float, spot_sl: float, constraints: dict[str, Any],
+    ctx: dict[str, Any], blocked: list[str], pattern: dict[str, Any] | None, extra: dict[str, Any],
+) -> dict[str, Any]:
+    checks = ctx["checks"]
+    cl = {"score": ctx["score"], "tier": ctx["tier"], "passed": ctx["passed"], "total": ctx["total"], "failed": ctx["failed"]}
+    # Score: 25 baseline + weighted checklist + structure quality.
+    score = 25.0 + ctx["score"] * 0.55
+    if pattern and pattern.get("strength", 0) >= 3:
+        score += 6
+    elif pattern and pattern.get("strength", 0) >= 2:
+        score += 3
+    if view["adx"] is not None and view["adx"] >= 25:
+        score += 6
+    if view["volume_ratio"] is not None and view["volume_ratio"] >= 1.2:
+        score += 4
+    if view["atr"] is not None and view["atr"] >= 15:
+        score += 3
+    if blocked:
+        score = min(score, 45.0)
+    score = int(max(0, min(100, round(score))))
+
+    target_points = _f(constraints.get("scalp_target_points"), 17.0)
+    delta_est = _f(constraints.get("scalp_delta_target"), 0.55)
+    sign = 1 if side == "bullish" else -1
+    target_spot = trigger_price + sign * (target_points / max(delta_est, 0.1))
+    spot = view["spot"]
+    a = view["adx"]
+    r = view["rsi"]
+    e9, e21 = view["e9"], view["e21"]
+    parts = {
+        "level": {"points": 6, "max": 10, "note": f"{trigger_name} {trigger_price:.2f}; VWAP {view['vwap']:.2f} ({view['vwap_source']})." if view["vwap"] else f"{trigger_name} {trigger_price:.2f}."},
+        "pattern": {"points": (6 if (pattern and pattern.get("strength", 0) >= 3) else 4 if pattern else 2), "max": 10, "note": (pattern or {}).get("name", "Trigger candle")},
+        "trend": {"points": 8 if ctx["score"] >= 70 else 5, "max": 10, "note": f"EMA9 {e9:.1f} vs EMA21 {e21:.1f} ({view['tf']}); gap {view['ema_gap']:+.1f}." if e9 and e21 else "EMA warm-up."},
+        "momentum": {"points": 6 if (r is not None and ((side == "bullish" and r >= 60) or (side == "bearish" and r <= 40))) else 3, "max": 10, "note": f"RSI {r:.1f}; ADX {a:.1f} ({'rising' if view['adx_rising'] else 'flat'})." if a is not None and r is not None else "Momentum warm-up."},
+        "oi": {"points": 4 if (ctx and any(c["name"] == "oi_bias" and c["ok"] for c in checks)) else 2, "max": 5, "note": next((c["detail"] for c in checks if c["name"] == "oi_bias"), "OI neutral.")},
+        "flow": {"points": 4 if (view["volume_ratio"] is not None and view["volume_ratio"] >= 1.0) else 2, "max": 5, "note": f"Futures volume {view['volume_ratio']:.2f}× avg." if view["volume_ratio"] is not None else "Volume proxy neutral."},
+        "regime": {"points": 4 if view["window"]["ok"] else 1, "max": 5, "note": f"{view['window']['label']}; ATR {view['atr']:.1f}." if view["atr"] else view["window"]["label"]},
+    }
+    warnings = []
+    if blocked:
+        warnings.append("Setup structure present but filters block entry: " + blocked[0])
+    return {
+        "setup_id": setup_id,
+        "name": name,
+        "tag": tag,
+        "side": side,
+        "option_type": _SIDE_OPTION[side],
+        "logic": logic,
+        "timeframe": view["tf"],
+        "trigger_level": {"name": trigger_name, "price": round(float(trigger_price), 2)},
+        "targets": [{"name": "T1", "price": round(float(target_spot), 2)}],
+        "pattern": pattern,
+        "bar_time": (view["last"] or {}).get("time"),
+        "spot_at_signal": round(spot, 2),
+        "atr": round(float(view["atr"] or 0), 2),
+        "score": score,
+        "required_confidence": _f(constraints.get("min_confidence"), 62.0),
+        "oi_confirmation": {"ok": any(c["name"] == "oi_bias" and c["ok"] for c in checks),
+                            "note": next((c["detail"] for c in checks if c["name"] == "oi_bias"), "")},
+        "blocked_reasons": blocked,
+        "warnings": warnings,
+        "parts": parts,
+        "context": ctx,
+        "confluence": cl,
+        "extra": {"spot_sl": round(float(spot_sl), 2), "trigger_price": round(float(trigger_price), 2),
+                  "target_points": target_points, **extra},
+    }
+
+
+def _breakout_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                        base_blocked: list[str], ctx: dict[str, Any]) -> dict[str, Any] | None:
+    bars = view["work"]
+    if len(bars) < 30 or len(view["bars"]) < 7:
+        return None
+    last = bars[-1]
+    atr = view["atr"] or 0
+    rng = float(last["h"]) - float(last["l"])
+    body = abs(float(last["c"]) - float(last["o"]))
+    if rng <= 0:
+        return None
+    strong = (float(last["c"]) > float(last["o"]) if side == "bullish" else float(last["c"]) < float(last["o"])) and body / rng >= 0.55
+    if not strong:
+        return None
+    max_breakout = _f(constraints.get("scalp_max_breakout_candle"), 40.0)
+    cons_floor = _f(constraints.get("scalp_cons_min"), 20.0)
+    tight = _f(constraints.get("scalp_tight_range"), 40.0)
+    tol = max(atr * 0.2, 4.0)
+    cons = None
+    for n in range(3, 7):
+        if len(bars) < n + 25 or len(view["bars"]) < n + 1:
+            continue
+        seg = bars[-1 - n:-1]
+        hi = max(float(x["h"]) for x in seg)
+        lo = min(float(x["l"]) for x in seg)
+        width = hi - lo
+        if width > max(cons_floor, min(tight, atr * 0.9)):
+            continue
+        if side == "bullish":
+            side_ok = min(float(x["l"]) for x in seg) >= view["vwap"] - tol and min(float(x["c"]) for x in seg) >= (view["e21"] or 0) - tol
+            broke = float(last["c"]) > hi
+        else:
+            side_ok = max(float(x["h"]) for x in seg) <= view["vwap"] + tol and max(float(x["c"]) for x in seg) <= (view["e21"] or 0) + tol
+            broke = float(last["c"]) < lo
+        if side_ok and broke:
+            cand = (n, hi, lo, width)
+            if cons is None or width < cons[3]:
+                cons = cand
+    if cons is None:
+        return None
+    n, hi, lo, width = cons
+    blocked = list(base_blocked) + _common_gates(view, side, constraints)
+    if rng > max_breakout:
+        blocked.append(f"Breakout candle {rng:.0f} pts > {max_breakout:.0f} — late/chase risk.")
+    vol = view["volume_ratio"]
+    if vol is not None and vol < 1.0:
+        blocked.append(f"Breakout volume {vol:.2f}× is below average.")
+    if side == "bullish":
+        trigger = hi
+        spot_sl = min(float(last["l"]), view["e21"] or float(last["l"])) - 2.0
+        pat = _pattern_at(bars, len(bars) - 1, "bullish")
+    else:
+        trigger = lo
+        spot_sl = max(float(last["h"]), view["e21"] or float(last["h"])) + 2.0
+        pat = _pattern_at(bars, len(bars) - 1, "bearish")
+    return _make_candidate(
+        view, side, "scalp_breakout",
+        "9/21 Breakout (Momentum Expansion)" if side == "bullish" else "9/21 Breakdown (Momentum Expansion)",
+        "BREAKOUT", "Tight 3–6 candle consolidation on the trend side of VWAP/EMAs; strong candle closes beyond the box.",
+        "CONSOLIDATION HIGH" if side == "bullish" else "CONSOLIDATION LOW",
+        trigger, spot_sl, constraints, ctx, blocked, pat,
+        {"setup_style": "breakout", "cons_bars": n, "cons_width": round(width, 2), "candle_range": round(rng, 2)},
+    )
+
+
+def _pullback_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                        base_blocked: list[str], ctx: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any] | None:
+    bars = view["work"]
+    if len(bars) < 30 or len(view["bars"]) < 3 or view["e9_series"] is None:
+        return None
+    e9s, e21s = view["e9_series"], view["e21_series"]
+    atr = view["atr"] or 0
+    tol = max(atr * 0.18, 3.0)
+    # Case A: last closed candle is the rejection candle and live spot has broken its extreme.
+    # Case B: previous candle was the rejection candle and the last candle broke its extreme.
+    idx = len(bars) - 1
+    trigger_price = None
+    rej_idx = None
+    pat = None
+    ema9_now = float(e9s[idx]) if e9s is not None else None
+    ema21_now = float(e21s[idx]) if e21s is not None else None
+    if side == "bullish":
+        ok_a, pat_a = _rejection_candle(bars, idx, "bullish", ema9_now, ema21_now)
+        if ok_a and view["spot"] > float(bars[idx]["h"]):
+            rej_idx, pat, trigger_price = idx, pat_a, float(bars[idx]["h"])
+        elif idx >= 1:
+            ok_b, pat_b = _rejection_candle(bars, idx - 1, "bullish", float(e9s[idx - 1]), float(e21s[idx - 1]))
+            if ok_b and float(bars[idx]["h"]) > float(bars[idx - 1]["h"]):
+                rej_idx, pat, trigger_price = idx - 1, pat_b, float(bars[idx - 1]["h"])
+    else:
+        ok_a, pat_a = _rejection_candle(bars, idx, "bearish", ema9_now, ema21_now)
+        if ok_a and view["spot"] < float(bars[idx]["l"]):
+            rej_idx, pat, trigger_price = idx, pat_a, float(bars[idx]["l"])
+        elif idx >= 1:
+            ok_b, pat_b = _rejection_candle(bars, idx - 1, "bearish", float(e9s[idx - 1]), float(e21s[idx - 1]))
+            if ok_b and float(bars[idx]["l"]) < float(bars[idx - 1]["l"]):
+                rej_idx, pat, trigger_price = idx - 1, pat_b, float(bars[idx - 1]["l"])
+    if rej_idx is None or trigger_price is None:
+        return None
+    lo_i = max(0, rej_idx - 5)
+    pull_idx = list(range(lo_i, rej_idx))
+    if not pull_idx or len(view["bars"]) < 7:
+        return None
+    seg = [bars[j] for j in pull_idx]
+    # Trend established before the pullback (9 above/below 21 with separation).
+    gap = float(e9s[rej_idx]) - float(e21s[rej_idx])
+    if side == "bullish":
+        if gap <= 0:
+            return None
+        touched = any(float(bars[j]["l"]) <= float(e9s[j]) + tol for j in pull_idx)
+        held = all(float(bars[j]["c"]) >= float(e21s[j]) - tol for j in pull_idx + [rej_idx])
+        swing = min(float(bars[j]["l"]) for j in pull_idx + [rej_idx])
+        spot_sl = min(swing, float(e21s[rej_idx])) - 2.0
+    else:
+        if gap >= 0:
+            return None
+        touched = any(float(bars[j]["h"]) >= float(e9s[j]) - tol for j in pull_idx)
+        held = all(float(bars[j]["c"]) <= float(e21s[j]) + tol for j in pull_idx + [rej_idx])
+        swing = max(float(bars[j]["h"]) for j in pull_idx + [rej_idx])
+        spot_sl = max(swing, float(e21s[rej_idx])) + 2.0
+    if not (touched and held):
+        return None
+    blocked = list(base_blocked) + _common_gates(view, side, constraints)
+    # RSI dip/hook: dipped toward 50-55 then back above 60 (mirror for bear).
+    rsi_now = view["rsi"]
+    rsi_vals = []
+    for j in range(max(0, rej_idx - 4), rej_idx + 1):
+        v = rsi_fn(bars[: j + 1], 14)
+        if v is not None:
+            rsi_vals.append(v)
+    if side == "bullish":
+        if rsi_now is not None and rsi_vals and not (min(rsi_vals) <= 60 and rsi_now >= 60):
+            blocked.append(f"RSI hook missing (dip min {min(rsi_vals):.1f}, now {rsi_now:.1f}; needs dip then ≥ 60).")
+        if pat is None or pat.get("strength", 0) < 2:
+            # A strong rejection body is accepted when no named pattern fired.
+            b = bars[rej_idx]
+            rng = max(float(b["h"]) - float(b["l"]), 1e-9)
+            wick_ok = (float(b["h"]) - max(float(b["o"]), float(b["c"]))) <= 0.35 * rng
+            body = abs(float(b["c"]) - float(b["o"]))
+            if not (float(b["c"]) > float(b["o"]) and wick_ok and body / rng >= 0.35):
+                blocked.append("No bullish rejection candle (hammer / engulfing) at the 9 EMA.")
+    else:
+        if rsi_now is not None and rsi_vals and not (max(rsi_vals) >= 40 and rsi_now <= 40):
+            blocked.append(f"RSI hook missing (bounce max {max(rsi_vals):.1f}, now {rsi_now:.1f}; needs hook below 40).")
+        if pat is None or pat.get("strength", 0) < 2:
+            b = bars[rej_idx]
+            rng = max(float(b["h"]) - float(b["l"]), 1e-9)
+            wick_ok = (min(float(b["o"]), float(b["c"])) - float(b["l"])) <= 0.35 * rng
+            body = abs(float(b["c"]) - float(b["o"]))
+            if not (float(b["c"]) < float(b["o"]) and wick_ok and body / rng >= 0.35):
+                blocked.append("No bearish rejection candle (shooting star / engulfing) at the 9 EMA.")
+    return _make_candidate(
+        view, side, "scalp_pullback",
+        "9/21 EMA Pullback" if side == "bullish" else "9/21 EMA Pullback (Short)",
+        "PULLBACK", "Trend above/below VWAP and 9/21 EMA; pullback to the 9 EMA with a rejection candle; enter on the break of its high/low.",
+        "REJECTION HIGH" if side == "bullish" else "REJECTION LOW",
+        trigger_price, spot_sl, constraints, ctx, blocked, pat,
+        {"setup_style": "pullback", "rej_index": rej_idx, "rsi_dip": round(min(rsi_vals), 1) if rsi_vals else None},
+    )
+
+
+def evaluate_scalp(snap: dict[str, Any], constraints: dict[str, Any], daily_locked: bool = False,
+                   daily_lock_reason: str | None = None) -> list[dict[str, Any]]:
+    view = _view(snap, constraints)
+    if len(view["bars"]) < 30:
+        return []
+    chain = snap.get("option_chain") or {}
+    base_blocked = _base_blocked(snap, view, constraints, daily_locked, daily_lock_reason)
+    out: list[dict[str, Any]] = []
+    for side in ("bullish", "bearish"):
+        ctx = _context_for(side, view, constraints, chain)
+        for fn in (_breakout_candidate, _pullback_candidate):
+            if fn is _pullback_candidate:
+                cand = fn(view, side, constraints, base_blocked, ctx, snap)
+            else:
+                cand = fn(view, side, constraints, base_blocked, ctx)
+            if cand:
+                out.append(cand)
+    out.sort(key=lambda c: c["score"], reverse=True)
+    return out
+
+
+def scalp_context(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
+    view = _view(snap, constraints)
+    chain = snap.get("option_chain") or {}
+    bull = _context_for("bullish", view, constraints, chain)
+    bear = _context_for("bearish", view, constraints, chain)
+    sep = _f(constraints.get("scalp_ema_sep_min"), 1.5)
+    gap = _f(view["ema_gap"])
+    if gap >= sep:
+        ctx = bull
+    elif gap <= -sep:
+        ctx = bear
+    else:
+        ctx = bull if bull["score"] >= bear["score"] else bear
+    ctx = dict(ctx)
+    ctx["bias"] = ctx.get("bias") or "bearish"
+    ctx["market_scan"] = True
+    other = bear if ctx["bias"] == "bullish" else bull
+    ctx["alternate"] = {
+        "bias": "bearish" if ctx["bias"] == "bullish" else "bullish",
+        "score": other["score"], "tier": other["tier"],
+        "passed": other["passed"], "total": other["total"],
+    }
+    return ctx
+
+
+# ---------------------------------------------------------------------------
+# Contract selection (ATM / 1-strike ITM, delta 0.50-0.65, point-based SL/TP)
+# ---------------------------------------------------------------------------
+def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any] | None:
+    chain = snap.get("option_chain") or {}
+    if not chain.get("available"):
+        return None
+    spot = _f((snap.get("spot") or {}).get("price"))
+    atm = _f(chain.get("atm") or round(spot / 50) * 50)
+    option_type = setup["option_type"]
+    cands = premium_candidates(chain, spot, option_type, atm, 4, as_of=(snap.get("meta") or {}).get("trading_date"))
+    min_delta = _f(constraints.get("scalp_min_delta"), 0.50)
+    max_delta = _f(constraints.get("scalp_max_delta"), 0.65)
+    target_points = _f(constraints.get("scalp_target_points"), 17.0)
+    sl_cap = _f(constraints.get("scalp_sl_points"), 9.0)
+    max_lots = int(constraints.get("scalp_max_lots") or 1)
+    budget = _f(constraints.get("budget"), 20000.0)
+    max_loss = _f(constraints.get("max_loss_per_trade"), 1500.0)
+    spot_sl = _f((setup.get("extra") or {}).get("spot_sl"), 0.0)
+    session = snap.get("session") or {}
+    now_hm = _hm(session.get("ist_time"))
+    expiry_itm_after = _hm(constraints.get("scalp_expiry_itm_after") or "13:00")
+    expiry_afternoon = bool(session.get("is_expiry_day") and now_hm is not None and expiry_itm_after is not None and now_hm >= expiry_itm_after)
+
+    evaluated = []
+    for c in cands:
+        strike = _f(c.get("strike"))
+        entry = _f(c.get("ask") or c.get("premium"))
+        if entry <= 0:
+            continue
+        delta = abs(_f(c.get("delta")))
+        # Correct moneyness relative to spot (premium_candidates labels only by offset).
+        if option_type == "CE":
+            true_itin = strike < spot
+            offset_in = (atm - strike) / 50.0
+        else:
+            true_itin = strike > spot
+            offset_in = (strike - atm) / 50.0
+        is_atm = abs(strike - atm) < 1.0
+        one_itm = offset_in == 1.0
+        c = {**c, "moneyness": "ATM" if is_atm else ("ITM" if true_itin else "OTM")}
+        reject = None
+        if not (is_atm or one_itm):
+            reject = "not ATM or 1-strike ITM"
+        elif not (min_delta <= delta <= max_delta):
+            reject = f"delta {delta:.2f} outside {min_delta:.2f}–{max_delta:.2f}"
+        elif expiry_afternoon and not true_itin:
+            reject = "expiry-day afternoon: use 1-strike ITM"
+        elif entry < _f(constraints.get("min_premium"), 55.0):
+            reject = "premium below minimum filter"
+        if reject:
+            evaluated.append({**c, "premium": entry, "ask": entry, "reject": reject})
+            continue
+        structural_pts = abs(spot - spot_sl) * delta if spot_sl else sl_cap
+        sl_points = min(sl_cap, max(5.0, structural_pts), max(entry - 0.5, 1.0))
+        sizing = size_scalp_position(entry, target_points, sl_points, budget, max_loss, max_lots, NIFTY_LOT_SIZE)
+        if not sizing.get("ok"):
+            evaluated.append({**c, "premium": entry, "ask": entry, "reject": sizing.get("reason")})
+            continue
+        friction = charge_gate(entry, sizing["quantity"])
+        if friction.get("severity") == "fail":
+            evaluated.append({**c, "premium": entry, "ask": entry, "reject": friction.get("reason")})
+            continue
+        if _f(c.get("spread_pct")) > _f(constraints.get("max_spread_pct"), 1.5):
+            evaluated.append({**c, "premium": entry, "ask": entry, "reject": f"spread {c.get('spread_pct')}% above gate"})
+            continue
+        exp_chk = expiry_gate(session, entry, strike, spot, option_type)
+        if not exp_chk.get("ok"):
+            evaluated.append({**c, "premium": entry, "ask": entry, "reject": exp_chk.get("reason")})
+            continue
+        net_target = _f(sizing["target"].get("net_profit"))
+        net_sl = _f(sizing.get("sl_loss_net"))
+        rr = net_target / max(net_sl, 1.0)
+        score = 100 - abs(delta - 0.55) * 150 - (15 if expiry_afternoon and not true_itin else 0)
+        evaluated.append({
+            **c, "entry": round(entry, 2), "premium": entry, "ask": entry,
+            "sl_info": {"sl_points": round(sl_points, 2), "sl_premium": sizing["sl_premium"],
+                        "source": "structure" if structural_pts <= sl_cap else "scalp_cap"},
+            "sizing": sizing, "friction": friction, "expiry_check": exp_chk,
+            "fair_rr": round(rr, 2), "net_target": net_target, "net_sl": net_sl,
+            "score": round(score, 2), "reject": None,
+        })
+    valid = [e for e in evaluated if not e.get("reject")]
+    if not valid:
+        reasons = [e.get("reject") for e in evaluated if e.get("reject")]
+        return {"error": "No strike passes the scalping strike/delta/budget gates.",
+                "detail": reasons[:4], "evaluated": evaluated[:7]}
+    valid.sort(key=lambda e: e["score"], reverse=True)
+    best = valid[0]
+    entry = best["entry"]
+    sizing = best["sizing"]
+    target = sizing["target"]
+    sl = sizing["sl_premium"]
+    charges = round_trip_charges(entry, target["exit_premium"], sizing["quantity"])
+    deployed = entry * sizing["quantity"]
+    net = target["net_profit"]
+    contract_label = f"NIFTY {chain.get('expiry') or (snap.get('expiry') or {}).get('date') or ''} {int(best['strike'])} {option_type}".strip()
+    return {
+        "symbol": "NIFTY",
+        "expiry": chain.get("expiry") or (snap.get("expiry") or {}).get("date"),
+        "strike": best["strike"],
+        "option_type": option_type,
+        "contract_label": contract_label,
+        "moneyness": best.get("moneyness"),
+        "premium": entry,
+        "premium_range": [round(max(entry * 0.985, 0.05), 2), round(entry * 1.015, 2)],
+        "bid": best.get("bid"), "ask": best.get("ask"),
+        "spread_pct": best.get("spread_pct"),
+        "iv": best.get("iv"), "delta": best.get("delta"), "gamma": best.get("gamma"), "theta": best.get("theta"),
+        "days_to_expiry": best.get("days_to_expiry"),
+        "oi": best.get("oi"), "chg_oi": best.get("chg_oi"),
+        "sizing": sizing,
+        "lots": sizing["lots"], "quantity": sizing["quantity"],
+        "deployed_capital": round(deployed, 2),
+        "max_loss": round(sizing["sl_loss_net"], 2),
+        "stop_loss": {
+            "premium": sl,
+            "points": round(entry - sl, 2),
+            "pct": round((entry - sl) / entry * 100, 2) if entry else 0.0,
+            "source": best["sl_info"]["source"],
+            "note": (
+                f"Scalp stop capped at ₹{sizing['sl_points']:.0f} premium points (document: ₹8–10, strictly capped)."
+                if best["sl_info"]["source"] == "scalp_cap" else
+                f"Structural stop beyond the 21 EMA / swing (₹{sizing['sl_points']:.1f} points, inside the ₹8–10 cap)."
+            ),
+        },
+        "fair_rr": best.get("fair_rr"),
+        "target": {
+            "premium": target["exit_premium"],
+            "points": target["points"],
+            "gross_pct": target["gross_pct"],
+            "net_pct": target["net_pct"],
+            "gross_profit": target["gross_profit"],
+            "net_profit": target["net_profit"],
+            "charges": charges,
+            "requested_target_points": target_points,
+            "target_rr": None,
+            "note": f"Scalp target +₹{target_points:.0f} premium points; full exit (one lot => no partial).",
+            "runner": None,
+        },
+        "friction": best["friction"],
+        "expiry_check": best["expiry_check"],
+        "scalp": {"target_points": target_points, "sl_cap_points": sl_cap, "expiry_itm_afternoon": expiry_afternoon},
+        "evaluated_strikes": [
+            {k: e.get(k) for k in ("strike", "premium", "delta", "moneyness", "spread_pct", "reject")}
+            for e in evaluated
+        ],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Hypotheses for WAIT / BUY
+# ---------------------------------------------------------------------------
+def _scalp_hypothesis(snap: dict[str, Any], view: dict[str, Any], ctx: dict[str, Any],
+                      best: dict[str, Any] | None, constraints: dict[str, Any],
+                      contract: dict[str, Any] | None = None) -> dict[str, Any]:
+    side = (best or {}).get("side") or ctx.get("bias") or "bearish"
+    option = _SIDE_OPTION.get(side, "CE")
+    tf = view["tf"]
+    target_points = _f(constraints.get("scalp_target_points"), 17.0)
+    sl_points = _f(constraints.get("scalp_sl_points"), 9.0)
+    e9 = view["e9"]; e21 = view["e21"]; vwap = view["vwap"]
+    adx_now = view["adx"]; rsi_now = view["rsi"]; atr_now = view["atr"]
+    sign = 1 if side == "bullish" else -1
+    spot = view["spot"]
+    ref_price = e9 if e9 is not None else spot
+    target_spot = ref_price + sign * (target_points / max(_f(constraints.get("scalp_delta_target"), 0.55), 0.1))
+    needs = [
+        f"{tf} EMA 9/21 aligned for {side} with a widening gap (now gap {view['ema_gap']:+.1f} pts).",
+        f"Price {'above' if side == 'bullish' else 'below'} VWAP (now {view['vwap_price']:.1f} vs {view['vwap']:.1f}; {view['vwap_source']}).",
+        f"ADX ≥ {_f(constraints.get('scalp_min_adx'), 20):.0f} and rising (now {adx_now:.1f})." if adx_now is not None else "ADX warming up (needs ~30 candles).",
+        f"RSI {'≥' if side == 'bullish' else '≤'} {_f(constraints.get('scalp_rsi_bull'), 60) if side == 'bullish' else _f(constraints.get('scalp_rsi_bear'), 40):.0f} (now {rsi_now:.1f})." if rsi_now is not None else "RSI warming up.",
+        f"ATR ≥ {_f(constraints.get('scalp_min_atr'), 12):.0f} (now {atr_now:.1f})." if atr_now is not None else "ATR warming up.",
+        f"Window: enter only 09:25–11:15 or 13:30–15:00 IST (now {view['window']['now']}).",
+        "Trigger: pullback to the 9 EMA (or 9–21 zone) + rejection candle, then enter on the break of that candle's high/low; or a tight 3–6 candle consolidation break with volume.",
+        f"Contract: ATM or 1-strike ITM {option}, delta 0.50–0.65; target +₹{target_points:.0f}, stop −₹{sl_points:.0f} premium points.",
+    ]
+    success = [
+        f"Entry: ATM/1-ITM {option} near {ref_price:.1f} spot; stop ₹{sl_points:.0f} premium points beyond the 21 EMA / swing.",
+        f"Target: +₹{target_points:.0f} premium points (~{target_points / 0.55:.0f} spot points at 0.55 delta).",
+        "Full exit at target for 1 lot; if holding more lots, trail the remainder with the 9 EMA on spot.",
+    ]
+    if best:
+        trig = best.get("trigger_level") or {}
+        headline = (
+            f"Best scalp card ({best.get('name')}) is blocked. "
+            f"{'; '.join((best.get('blocked_reasons') or [])[:2]) or 'Waiting for the trigger.'}"
+        )
+        trigger = {
+            "name": str(trig.get("name") or "TRIGGER"),
+            "price": round(_f(trig.get("price"), ref_price), 2),
+            "distance_points": round(abs(spot - _f(trig.get("price"), ref_price)), 2),
+            "distance_pct": round(abs(spot - _f(trig.get("price"), ref_price)) / spot * 100, 2) if spot else 0.0,
+            "condition": "Break of the rejection candle / consolidation edge with the trend filters aligned.",
+        }
+        state = "blocked"
+    else:
+        headline = (
+            f"No scalp setup armed on {tf}. "
+            f"EMA gap {view['ema_gap']:+.1f} pts, ADX {adx_now if adx_now is not None else 'n/a'}, "
+            f"RSI {rsi_now if rsi_now is not None else 'n/a'}, ATR {atr_now if atr_now is not None else 'n/a'}. "
+            "Wait for the 9/21 alignment, ADX > 20, a 9 EMA pullback and a rejection candle."
+        )
+        trigger = {
+            "name": "9 EMA pullback",
+            "price": round(ref_price, 2),
+            "distance_points": round(abs(spot - ref_price), 2),
+            "distance_pct": round(abs(spot - ref_price) / spot * 100, 2) if spot else 0.0,
+            "condition": "Pullback to the 9 EMA + rejection candle, entry on the break of its high/low.",
+        }
+        state = "waiting"
+    invalidation = (
+        f"5m close back below the 9/21 EMA and VWAP, ADX below 20, or the rejection candle extreme lost — stand aside."
+        if side == "bullish" else
+        f"5m close back above the 9/21 EMA and VWAP, ADX below 20, or the rejection candle extreme reclaimed — stand aside."
+    )
+    out: dict[str, Any] = {
+        "state": "actionable" if contract else state,
+        "direction": side,
+        "headline": headline,
+        "trigger": trigger,
+        "target": {"name": "T1", "price": round(target_spot, 2)},
+        "spot": round(spot, 2),
+        "timeframe": tf,
+        "needs": needs,
+        "success_path": success,
+        "invalidation": invalidation,
+    }
+    if contract:
+        out["success_path"] = [
+            f"Entry: ₹{_f(contract.get('premium')):.2f} ({contract.get('strike')} {contract.get('option_type')}, delta {_f(contract.get('delta')):.2f}).",
+            f"Stop: ₹{_f((contract.get('stop_loss') or {}).get('premium')):.2f} (−₹{sl_points:.0f} points); target ₹{_f((contract.get('target') or {}).get('premium')):.2f} (+₹{target_points:.0f} points).",
+            f"Exit full quantity at target (1 lot = 65 qty). Trail only a multi-lot remainder with the 9 EMA on spot.",
+        ]
+    return out
+
+
+def _entry_window(session: dict[str, Any]) -> dict[str, str]:
+    now = datetime.now(IST)
+    try:
+        hh, mm = [int(x) for x in str(session.get("ist_time") or "").split(":")[:2]]
+        start = now.replace(hour=hh, minute=(mm // 5) * 5, second=0, microsecond=0)
+    except Exception:
+        start = now.replace(minute=(now.minute // 5) * 5, second=0, microsecond=0)
+    end = start + timedelta(minutes=15)
+    return {"start": start.strftime("%H:%M"), "end": end.strftime("%H:%M")}
+
+
+def generate_scalp_signal(
+    snap: dict[str, Any],
+    constraints: dict[str, Any],
+    daily_locked: bool = False,
+    daily_lock_reason: str | None = None,
+) -> dict[str, Any]:
+    """Full scalp decision response (same shape as the legacy pivot engine)."""
+    session_now = snap.get("session") or {}
+    simulated = bool((snap.get("meta") or {}).get("simulated"))
+    if session_now.get("is_trading_day") and not session_now.get("market_open") and not simulated:
+        phase = str(session_now.get("phase") or "")
+        reason = (
+            "Pre-open: wait for the 09:15 regular session; the first scalp window starts at 09:25."
+            if phase.startswith("pre_open") else
+            "Regular market is closed; no new live entries."
+        )
+        view = _view(snap, constraints)
+        ctx = scalp_context(snap, constraints)
+        return {
+            "action": "NO_TRADE", "direction": None, "setup": None, "contract": None,
+            "confidence": 0, "confidence_kind": "preopen", "candidates": [],
+            "context": ctx, "confluence": {"score": ctx["score"], "tier": ctx["tier"], "passed": ctx["passed"], "total": ctx["total"], "failed": ctx["failed"]},
+            "no_trade_reasons": [reason],
+            "warnings": ["Scalp entries start at 09:25 IST and run 09:25–11:15 and 13:30–15:00."],
+            "constraints": constraints, "generated_at": datetime.now(IST).isoformat(),
+            "event_risk": snap.get("event_risk") or {},
+            "entry_window": _entry_window(session_now),
+            "hypothesis": _scalp_hypothesis(snap, view, ctx, None, constraints),
+        }
+
+    view = _view(snap, constraints)
+    candidates = evaluate_scalp(snap, constraints, daily_locked, daily_lock_reason)
+    floor = _f(constraints.get("min_confidence"), 62.0)
+
+    def passes(c: dict[str, Any]) -> bool:
+        return not c["blocked_reasons"] and c["score"] >= floor
+
+    allowed = [c for c in candidates if passes(c)]
+    best = allowed[0] if allowed else None
+    event_risk = snap.get("event_risk") or {}
+    no_trade_reasons: list[str] = []
+    warnings: list[str] = []
+
+    if not best:
+        if not candidates:
+            no_trade_reasons.append(
+                "No scalp setup armed: waiting for EMA 9/21 alignment, ADX > 20, VWAP side, RSI 60/40 and a 9 EMA pullback/box breakout."
+            )
+        for c in candidates[:4]:
+            if c["blocked_reasons"]:
+                no_trade_reasons.append(f"{c['name']} ({c['timeframe']}): {c['blocked_reasons'][0]}")
+            elif c["score"] < floor:
+                no_trade_reasons.append(f"{c['name']} scored {c['score']}/100, below the {floor:.0f} entry threshold.")
+        if daily_locked:
+            no_trade_reasons.append(daily_lock_reason or "Daily trading lock is active.")
+        if not no_trade_reasons:
+            no_trade_reasons.append("Window open but no clean scalp trigger yet; wait for the rejection/break candle.")
+        warnings.extend([
+            "Capital preservation is a position: WAIT is a valid decision.",
+            "Scalp entries only inside 09:25–11:15 and 13:30–15:00 IST; skip flat/tight markets.",
+        ])
+        best_candidate = candidates[0] if candidates else None
+        ctx = (best_candidate.get("context") if best_candidate else None) or scalp_context(snap, constraints)
+        ctx = dict(ctx)
+        ctx["bias"] = ctx.get("bias") or (best_candidate or {}).get("side")
+        confluence = (best_candidate.get("confluence") if best_candidate else None) or {
+            "score": ctx.get("score"), "tier": ctx.get("tier"), "passed": ctx.get("passed"),
+            "total": ctx.get("total"), "failed": ctx.get("failed"),
+        }
+        confidence = int(max([c["score"] for c in candidates], default=ctx.get("score") or 0))
+        return {
+            "action": "NO_TRADE", "direction": None, "setup": None, "contract": None,
+            "confidence": confidence,
+            "confidence_kind": "setup_wait" if best_candidate else "readiness",
+            "candidates": candidates, "context": ctx, "confluence": confluence,
+            "hypothesis": _scalp_hypothesis(snap, view, ctx, best_candidate, constraints),
+            "no_trade_reasons": no_trade_reasons, "warnings": warnings,
+            "constraints": constraints, "generated_at": datetime.now(IST).isoformat(),
+            "event_risk": event_risk, "entry_window": _entry_window(session_now),
+        }
+
+    contract = choose_scalp_contract(snap, best, constraints)
+    if not contract or contract.get("error"):
+        reasons = [
+            (contract or {}).get("error") or "Contract selection failed.",
+            *((contract or {}).get("detail") or [])[:3],
+            f"Top scalp setup: {best['name']} scored {best['score']}/100.",
+        ]
+        ctx = best.get("context") or scalp_context(snap, constraints)
+        return {
+            "action": "NO_TRADE", "direction": best["side"], "setup": best, "contract": None,
+            "confidence": int(best["score"]), "confidence_kind": "setup_wait",
+            "candidates": candidates, "context": ctx, "confluence": best.get("confluence"),
+            "hypothesis": _scalp_hypothesis(snap, view, ctx, best, constraints),
+            "no_trade_reasons": reasons, "warnings": ["The setup is valid but no ATM/1-ITM strike passes the delta/budget/charge gates."],
+            "constraints": constraints, "generated_at": datetime.now(IST).isoformat(),
+            "event_risk": event_risk, "entry_window": _entry_window(session_now),
+        }
+
+    entry = contract["premium"]
+    entry_low = round(max(entry * 0.985, 0.05), 2)
+    entry_high = round(entry * 1.012, 2)
+    trigger = best["trigger_level"]
+    validity = (
+        f"Valid while spot holds above {trigger['price']:.2f} and the 9/21 EMA structure remains bullish."
+        if best["side"] == "bullish" else
+        f"Valid while spot holds below {trigger['price']:.2f} and the 9/21 EMA structure remains bearish."
+    )
+    rationale = [
+        f"SETUP: {best['name']} on {best['timeframe']} — {best['logic']}",
+        f"TREND: {best['parts']['trend']['note']} {best['parts']['level']['note']}",
+        f"MOMENTUM: {best['parts']['momentum']['note']} {best['parts']['flow']['note']}",
+    ]
+    confidence = int(min(96, best["score"]))
+    if _f(contract.get("spread_pct")) > 1.2:
+        confidence = max(0, confidence - 2)
+    return {
+        "action": f"BUY_{best['option_type']}",
+        "direction": best["side"],
+        "setup": best,
+        "contract": contract,
+        "confidence": confidence,
+        "confidence_kind": "setup",
+        "hypothesis": _scalp_hypothesis(snap, view, best.get("context") or {}, best, constraints, contract),
+        "confidence_breakdown": best["parts"],
+        "context": best.get("context"),
+        "confluence": best.get("confluence"),
+        "rationale": rationale,
+        "invalidation": _scalp_hypothesis(snap, view, best.get("context") or {}, best, constraints)["invalidation"],
+        "entry_window": _entry_window(session_now),
+        "entry_validity": validity,
+        "entry_zone": {"low": entry_low, "high": entry_high, "suggested": entry},
+        "candidates": candidates,
+        "no_trade_reasons": [],
+        "warnings": list(best.get("warnings") or []),
+        "constraints": constraints,
+        "decision_mode": constraints.get("decision_mode") or "5m",
+        "generated_at": datetime.now(IST).isoformat(),
+        "event_risk": event_risk,
+    }

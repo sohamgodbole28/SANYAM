@@ -75,7 +75,7 @@ async def execute_scan(
     snap = await asyncio.to_thread(build_snapshot, pivot_ref, scenario, True, not fast, sim_time)
     await emit({"event": "node_done", "node": "snapshot", "source": snap["meta"]["source"],
                 "spot": snap["spot"]["price"], "feed": snap["meta"]["feed_health"]})
-    await emit({"event": "node_start", "node": "quant_engine", "message": "Evaluating pivot / pattern / OI state machine…"})
+    await emit({"event": "node_start", "node": "quant_engine", "message": "Evaluating 9/21 EMA / VWAP / ADX / RSI scalping checklist…"})
     signal = await asyncio.to_thread(
         generate_signal, snap, constraints,
         daily_locked=lock["locked"],
