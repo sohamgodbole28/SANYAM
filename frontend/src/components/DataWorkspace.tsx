@@ -7,6 +7,7 @@ import {
 import { toast } from "sonner";
 import { useStore } from "@/lib/store";
 import { Chip, Hint, SectionTitle, Spinner } from "./ui/Bits";
+import { PRESETS } from "@/lib/presets";
 
 function toBase64(buffer: ArrayBuffer): string {
   const bytes = new Uint8Array(buffer);
@@ -17,13 +18,6 @@ function toBase64(buffer: ArrayBuffer): string {
   }
   return btoa(binary);
 }
-
-const PROFILES: Record<string, { label: string; patch: any }> = {
-  baseline: { label: "Baseline", patch: { context_mode: false, min_confluence: 6 } },
-  balanced: { label: "Balanced", patch: { context_mode: true, min_confluence: 8 } },
-  loss_control: { label: "Loss-control", patch: { context_mode: true, min_confluence: 8, sl_pct: 10, target_pct: 22 } },
-  max_profit: { label: "Max-profit", patch: { context_mode: true, min_confluence: 8, sl_pct: 10, target_pct: 25 } },
-};
 
 export default function DataWorkspace({ onPractice }: { onPractice?: () => void }) {
   const {
@@ -41,7 +35,8 @@ export default function DataWorkspace({ onPractice }: { onPractice?: () => void 
   const [priorLow, setPriorLow] = useState("");
   const [priorClose, setPriorClose] = useState("");
   const [vix, setVix] = useState("");
-  const [profile, setProfile] = useState("max_profit");
+  const [presetId, setPresetId] = useState(PRESETS[0].id);
+  const selectedPreset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
   const input = useRef<HTMLInputElement>(null);
   const optionInput = useRef<HTMLInputElement>(null);
 
@@ -121,7 +116,7 @@ export default function DataWorkspace({ onPractice }: { onPractice?: () => void 
   }
 
   async function practice(ids: string[]) {
-    await runDatasetPractice(ids, PROFILES[profile].patch);
+    await runDatasetPractice(ids, selectedPreset.patch);
     onPractice?.();
   }
 
@@ -130,15 +125,15 @@ export default function DataWorkspace({ onPractice }: { onPractice?: () => void 
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
           <h2 className="text-[16px] font-black tracking-wide flex items-center gap-1.5">
-            <Database size={16} className="text-[var(--color-up)]" /> DATA LAB
+            <Database size={16} className="text-[var(--color-up)]" /> DATA
           </h2>
           <p className="text-[11px] text-[var(--color-dim)] mt-0.5 max-w-[620px]">
             Import a past Nifty session, inspect its quality, and replay it through the same paper broker. The replay only sees rows at or before each decision minute.
           </p>
         </div>
         <div className="flex items-center gap-1.5 flex-wrap">
-          <select className="select !w-auto !py-1.5 !text-[11px]" title="Strategy profile for a full-dataset backtest." value={profile} onChange={(e) => setProfile(e.target.value)}>
-            {Object.entries(PROFILES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          <select className="select !w-auto !py-1.5 !text-[11px]" title="Tested profile for the backtest." value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+            {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           <button className="btn btn-primary !py-1.5 !text-[11px]" title="Run the production engine over every imported session." disabled={!datasets.length || loadingPractice} onClick={() => practice(datasets.map((d) => d.id))}>
             {loadingPractice ? <Spinner size={11} /> : <FlaskConical size={11} />} Practice all
@@ -147,13 +142,6 @@ export default function DataWorkspace({ onPractice }: { onPractice?: () => void 
             {loadingDatasets ? <Spinner size={11} /> : <RefreshCw size={11} />} Refresh
           </button>
         </div>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
-        <Mini label="Sessions" value={String(datasets.length)} />
-        <Mini label="Real spot" value={String(real)} tone="up" />
-        <Mini label="Option chains" value={String(chains)} tone={chains ? "up" : "warn"} />
-        <Mini label="Avg quality" value={datasets.length ? `${avgQuality}/100` : "—"} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-[1.7fr_1fr] gap-3">
@@ -165,9 +153,9 @@ export default function DataWorkspace({ onPractice }: { onPractice?: () => void 
             <Field label="Date" tip="Trading date of the CSV/JSON session."><input type="date" className="input num mt-1 !py-1.5 !text-[11px]" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
             <Field label="Name (optional)" tip="A friendly label for this dataset."><input className="input mt-1 !py-1.5 !text-[11px]" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nifty 11 Dec" /></Field>
             <Field label="India VIX (optional)" tip="India VIX for the session. Used in volatility regime and sizing."><input className="input num mt-1 !py-1.5 !text-[11px]" value={vix} onChange={(e) => setVix(e.target.value)} placeholder="14.0" /></Field>
-            <Field label="Prior high" tip="Previous session high for pivot levels."><input className="input num mt-1 !py-1.5 !text-[11px]" value={priorHigh} onChange={(e) => setPriorHigh(e.target.value)} placeholder="optional" /></Field>
-            <Field label="Prior low" tip="Previous session low for pivot levels."><input className="input num mt-1 !py-1.5 !text-[11px]" value={priorLow} onChange={(e) => setPriorLow(e.target.value)} placeholder="optional" /></Field>
-            <Field label="Prior close" tip="Previous session close for pivots and gap context."><input className="input num mt-1 !py-1.5 !text-[11px]" value={priorClose} onChange={(e) => setPriorClose(e.target.value)} placeholder="optional" /></Field>
+            <Field label="Prior high" tip="Previous session high for chart context."><input className="input num mt-1 !py-1.5 !text-[11px]" value={priorHigh} onChange={(e) => setPriorHigh(e.target.value)} placeholder="optional" /></Field>
+            <Field label="Prior low" tip="Previous session low for chart context."><input className="input num mt-1 !py-1.5 !text-[11px]" value={priorLow} onChange={(e) => setPriorLow(e.target.value)} placeholder="optional" /></Field>
+            <Field label="Prior close" tip="Previous session close for gap context."><input className="input num mt-1 !py-1.5 !text-[11px]" value={priorClose} onChange={(e) => setPriorClose(e.target.value)} placeholder="optional" /></Field>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-[1.4fr_1fr] gap-2 mt-3">
@@ -233,7 +221,7 @@ export default function DataWorkspace({ onPractice }: { onPractice?: () => void 
 
       <div className="rounded-xl border border-[var(--color-line)] bg-[#111114] p-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
-          <SectionTitle hint="Every session available for charts, backtests and walk-forward validation." right={<span className="text-[10.5px] text-[var(--color-dim)]">profile: {PROFILES[profile].label}</span>}>Imported sessions</SectionTitle>
+          <SectionTitle hint="Every session available for charts and backtests." right={<span className="text-[10.5px] text-[var(--color-dim)]">profile: {selectedPreset.name}</span>}>Imported sessions</SectionTitle>
           <span className="text-[10.5px] text-[var(--color-dim)]">{sorted.length} sessions · newest first</span>
         </div>
 
@@ -312,7 +300,7 @@ export default function DataWorkspace({ onPractice }: { onPractice?: () => void 
           </>
         )}
         <div className="mt-2 text-[10.5px] text-[var(--color-dim)]">
-          Balanced is the defensible default. Max-profit is research-tuned on a small sample; re-test it out of sample before trusting it.
+          Selected: {selectedPreset.name} · {selectedPreset.evidence.trades} trades · {selectedPreset.evidence.win}% win · PF {selectedPreset.evidence.pf ?? "—"} · DD ₹{selectedPreset.evidence.dd.toLocaleString("en-IN")}. {selectedPreset.caveat}
         </div>
       </div>
     </div>

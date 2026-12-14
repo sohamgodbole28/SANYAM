@@ -61,7 +61,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
   const effPivots = showPivots;
   const effVwap = minimal ? true : showVwap;
   const effEma = minimal ? true : showEma;
-  const effOiWalls = minimal ? true : showOiWalls;
+  const effOiWalls = minimal ? false : showOiWalls;
   const box = useRef<HTMLDivElement>(null);
   const tfRestored = useRef(false);
   const visibleRange = useRef<any>(null);
@@ -78,7 +78,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
     } catch {}
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const [showPatterns, setShowPatterns] = useState(true);
+  const [showPatterns, setShowPatterns] = useState(false);
   const [showCalls, setShowCalls] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [selectedCandle, setSelectedCandle] = useState<{
@@ -475,11 +475,8 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         <Toggle on={showCalls} onClick={() => setShowCalls((v) => !v)} label="CALLS / DECISIONS" color="#22c55e" tip="Show or hide call arrows, WAIT dots, paper entries, exits and the current call plan." />
         {minimal ? (
           <span className="text-[var(--color-dim)] flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ff8a3d]" /> Prev-day levels
+            <span className="w-1.5 h-1.5 rounded-full bg-[#d4d4d8]" /> EMA 9/21
             <span className="w-1.5 h-1.5 rounded-full bg-[#a1a1aa]" /> VWAP
-            <span className="w-1.5 h-1.5 rounded-full bg-[#d4d4d8]" /> EMA
-            <span className="w-1.5 h-1.5 rounded-full bg-[#f87171]" /> OI walls
-            <span className="w-1.5 h-1.5 rounded-full bg-[#ff8a3d]" /> Patterns
           </span>
         ) : (
           <>
@@ -493,7 +490,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         <div className="flex-1" />
         {chartData.source === "live" && (
           <span className="text-[var(--color-dim)] flex items-center gap-1">
-            <Waves size={10} /> RSI {fmt.num(ind?.rsi14, 1)} · ATR {fmt.num(ind?.atr14, 1)}
+            <Waves size={10} /> ADX {fmt.num((ind as any)?.adx?.adx, 1)} · RSI {fmt.num(ind?.rsi14, 1)} · ATR {fmt.num(ind?.atr14, 1)}
             <span className="hidden xl:inline text-[var(--color-dim)]/80">· click a candle for OHLC</span>
             {!minimal && <> · VWAP {fmt.num(ind?.vwap?.vwap, 2)} · VolZ {fmt.num(ind?.volume_z, 2)}</>}
           </span>

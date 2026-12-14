@@ -7,6 +7,7 @@ endpoint anywhere in this application by design.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import secrets
@@ -558,6 +559,18 @@ async def settings_get() -> dict[str, Any]:
 async def settings_put(patch: dict[str, Any] = Body(...)) -> dict[str, Any]:
     updated = await asyncio.to_thread(save_settings, patch)
     market_service.invalidate()
+    if isinstance(patch, dict) and "risk" in patch:
+        risk = updated.get("risk") or {}
+        summary = {k: risk.get(k) for k in (
+            "strategy_mode", "scalp_timeframe", "scalp_windows", "scalp_target_points",
+            "scalp_sl_points", "scalp_htf_filter", "scalp_allow_long", "scalp_allow_short",
+            "min_confidence", "max_open_positions",
+        )}
+        try:
+            from backend.services.paper_sessions import log_event
+            await asyncio.to_thread(log_event, "settings_updated", json.dumps(summary))
+        except Exception:
+            pass
     return updated
 
 

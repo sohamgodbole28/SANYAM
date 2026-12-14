@@ -8,19 +8,12 @@ import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
 import DataWorkspace from "./DataWorkspace";
-import ValidationPanel from "./ValidationPanel";
 import PaperSessionCard from "./PaperSessionCard";
 import PaperModeToggle from "./PaperModeToggle";
 import PaperSessionLogs from "./PaperSessionLogs";
 import SignalTraceModal, { TraceExecution } from "./SignalTraceModal";
 import { Chip, SectionTitle, Spinner, Tip } from "./ui/Bits";
-
-const PROFILES: Record<string, { label: string; patch: any }> = {
-  balanced: { label: "Balanced", patch: { context_mode: true, min_confluence: 8 } },
-  loss_control: { label: "Loss-control", patch: { context_mode: true, min_confluence: 8, sl_pct: 10, target_pct: 22 } },
-  max_profit: { label: "Max-profit", patch: { context_mode: true, min_confluence: 8, sl_pct: 10, target_pct: 25 } },
-  baseline: { label: "Baseline", patch: { context_mode: false, min_confluence: 6 } },
-};
+import { PRESETS } from "@/lib/presets";
 
 export default function PaperWorkspace() {
   const {
@@ -29,9 +22,9 @@ export default function PaperWorkspace() {
     fetchPractice, daily, settings,
   } = useStore();
   const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
-  const [tab, setTab] = useState<"account" | "logs" | "practice" | "validation" | "data">("account");
-  const [profile, setProfile] = useState("max_profit");
-  const [sessions, setSessions] = useState(7);
+  const [tab, setTab] = useState<"account" | "logs" | "practice" | "data">("account");
+  const [presetId, setPresetId] = useState(PRESETS[0].id);
+  const selectedPreset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
   const [trace, setTrace] = useState<{ id: number; execution?: TraceExecution } | null>(null);
 
   const openTrace = (signalId: any, execution?: TraceExecution) => {
@@ -45,21 +38,9 @@ export default function PaperWorkspace() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
-    const c = practice?.constraints;
-    if (!c) return;
-    if (!c.context_mode) setProfile("baseline");
-    else if (Number(c.sl_pct) === 10 && Number(c.target_pct) === 25) setProfile("max_profit");
-    else if (Number(c.sl_pct) === 10 && Number(c.target_pct) === 22) setProfile("loss_control");
-    else setProfile("balanced");
-  }, [practice]);
-
   async function run() {
-    if (datasets.length) {
-      await runDatasetPractice(datasets.map((d) => d.id), PROFILES[profile].patch);
-    } else {
-      await runPractice("simulator", sessions, paperAccount?.starting_cash || 100000);
-    }
+    if (!datasets.length) return;
+    await runDatasetPractice(datasets.map((d) => d.id), selectedPreset.patch);
   }
 
   const m = practice?.metrics;
@@ -70,8 +51,8 @@ export default function PaperWorkspace() {
     <div className="flex-1 min-h-0 overflow-y-auto p-3">
       <div className="flex items-center gap-2 flex-wrap mb-3">
         <div>
-          <h2 className="display text-[26px] leading-none flex items-center gap-2"><Wallet size={17} className="text-[var(--color-gold)]" /> Paper desk</h2>
-          <p className="text-[10.5px] text-[var(--color-dim)] mt-1">Simulated fills, backtests, validation and market data.</p>
+          <h2 className="display text-[26px] leading-none flex items-center gap-2"><Wallet size={17} className="text-[var(--color-gold)]" /> Paper</h2>
+          <p className="text-[10.5px] text-[var(--color-dim)] mt-1">Simulated fills, day-wise logs and backtests.</p>
         </div>
         <Tip text="Every fill is simulated against the live option bid/ask. No real broker order is ever sent.">
           <Chip tone="info">SIMULATED FILLS</Chip>
@@ -82,10 +63,9 @@ export default function PaperWorkspace() {
         <div className="flex-1" />
         <nav className="flex items-center gap-0.5">
           {[
-            { id: "account", label: "Account", icon: <Wallet size={11} />, tip: "Open paper position, orders and closed trades." },
-            { id: "logs", label: "Sessions", icon: <ScrollText size={11} />, tip: "Day-wise feed, decision, order and event logs. Every scan is kept on disk." },
-            { id: "practice", label: "Backtest", icon: <FlaskConical size={11} />, tip: "Run the production engine over imported sessions with full charges and next-minute fills." },
-            { id: "validation", label: "Validation", icon: <ShieldCheck size={11} />, tip: "Locked walk-forward profiles and out-of-sample checks." },
+            { id: "account", label: "Account", icon: <Wallet size={11} />, tip: "Open positions, orders and closed trades." },
+            { id: "logs", label: "Sessions", icon: <ScrollText size={11} />, tip: "Every decision, feed snapshot, order and event is kept day-wise." },
+            { id: "practice", label: "Backtest", icon: <FlaskConical size={11} />, tip: "Replay the production engine over imported sessions with full charges." },
             { id: "data", label: "Data", icon: <Database size={11} />, tip: "Upstox imports, datasets, chain archive and data quality." },
           ].map((t) => (
             <Tip key={t.id} text={t.tip} side="bottom">
@@ -232,25 +212,20 @@ export default function PaperWorkspace() {
           <div className="rounded-xl border border-[var(--color-line)] bg-[#111114] p-3 flex items-end gap-2 flex-wrap">
             <div>
               <div className="label">Profile</div>
-              <select className="select mt-1 !py-1.5 !text-[11px]" title="Choose the risk and confluence profile for the backtest." value={profile} onChange={(e) => setProfile(e.target.value)}>
-                {Object.entries(PROFILES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              <select className="select mt-1 !py-1.5 !text-[11px]" value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+                {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
               </select>
             </div>
-            <div>
-              <div className="label">Sessions</div>
-              <select className="select mt-1 !py-1.5 !text-[11px]" title="Number of sessions to replay. More sessions reduce overfitting, but take longer." value={sessions} onChange={(e) => setSessions(Number(e.target.value))}>
-                {[7, 10, 20, 30].map((n) => <option key={n} value={n}>{n}</option>)}
-              </select>
-            </div>
-            <button className="btn btn-primary !py-1.5 !text-[11px]" onClick={run} disabled={loadingPractice} title="Run the real causal engine over the imported sessions. No simulated fill shortcuts.">
+            <button className="btn btn-primary !py-1.5 !text-[11px]" onClick={run} disabled={loadingPractice || !datasets.length} title="Run the real engine over the imported sessions. No simulated fill shortcuts.">
               {loadingPractice ? <Spinner size={11} /> : <FlaskConical size={11} />} Run backtest
             </button>
-            <button className="btn !py-1.5 !text-[11px]" onClick={fetchPractice} disabled={loadingPractice} title="Reload the last saved backtest result.">
+            <button className="btn !py-1.5 !text-[11px]" onClick={fetchPractice} disabled={loadingPractice}>
               <RefreshCw size={11} /> Reload
             </button>
             <div className="text-[10.5px] text-[var(--color-dim)] ml-auto text-right">
-              <div>{practice ? `${PROFILES[profile].label} profile · ${practice.sessions} sessions` : "No backtest loaded"}</div>
-              <div>{datasets.length ? `${datasets.length} imported sessions · ` : ""}next-minute fills · full charges</div>
+              <div>{selectedPreset.tagline}</div>
+              <div>{selectedPreset.evidence.trades} trades · {selectedPreset.evidence.win}% win · {selectedPreset.evidence.net >= 0 ? "+" : "−"}₹{Math.abs(selectedPreset.evidence.net).toLocaleString("en-IN")} · PF {selectedPreset.evidence.pf ?? "—"}</div>
+              <div>{datasets.length ? `${datasets.length} imported sessions · ` : "No datasets yet · "}next-minute fills · full charges</div>
             </div>
           </div>
 
@@ -295,8 +270,6 @@ export default function PaperWorkspace() {
           )}
         </div>
       )}
-
-      {tab === "validation" && <ValidationPanel />}
 
       {tab === "data" && <DataWorkspace onPractice={() => setTab("practice")} />}
 

@@ -123,6 +123,7 @@ interface State {
   resetDaily: () => Promise<void>;
   lockDay: () => Promise<void>;
   saveRisk: (patch: Partial<Settings["risk"]>) => Promise<void>;
+  applyPreset: (preset: { name: string; patch: Record<string, any> }) => Promise<void>;
   setFastScan: (enabled: boolean) => Promise<void>;
   saveSettings: (patch: any) => Promise<boolean>;
   setMode: (mode: "paper" | "signal") => Promise<void>;
@@ -772,6 +773,24 @@ export const useStore = create<State>()((set, get) => ({
       await get().scan(false);
     } catch (e: any) {
       toast.error("Could not save risk settings", { description: String(e?.message || e) });
+    }
+  },
+
+  applyPreset: async (preset) => {
+    const current = get().settings;
+    if (!current) return;
+    const risk: Settings["risk"] = { ...current.risk, ...preset.patch };
+    set({ settings: { ...current, risk } });
+    try {
+      const saved = await api.saveSettings({ risk });
+      set({ settings: saved });
+      toast.success(`Profile applied: ${preset.name}`, {
+        description: "Every new decision logs these exact settings. Old logs are untouched.",
+      });
+      await get().fetchState({ silent: true });
+      await get().scan(false, true);
+    } catch (e: any) {
+      toast.error("Could not apply profile", { description: String(e?.message || e) });
     }
   },
 

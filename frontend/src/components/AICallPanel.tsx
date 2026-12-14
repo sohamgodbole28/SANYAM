@@ -10,8 +10,9 @@ import { fmt } from "@/lib/api";
 import type { Signal } from "@/lib/types";
 import { Chip, Hint, SectionTitle, Tip } from "./ui/Bits";
 import HypothesisCard from "./HypothesisCard";
+import SignalTraceModal from "./SignalTraceModal";
 
-type CallTab = "why" | "context" | "audit" | "recent";
+type CallTab = "why" | "checklist" | "audit" | "recent";
 
 function Ring({ value, label = "CONF" }: { value: number; label?: string }) {
   const tone = value >= 80 ? "#22c55e" : value >= 65 ? "#ff8a3d" : "#ef4444";
@@ -42,6 +43,7 @@ export default function AICallPanel() {
     latestSignal, signals, snapshot, scanning, scan, takePaper, dismiss, daily, setView, paperAccount, settings, setPaperMode,
   } = useStore();
   const [tab, setTab] = useState<CallTab>("why");
+  const [traceId, setTraceId] = useState<number | null>(null);
   const sig = latestSignal || signals[0] || null;
   const isBuy = !!sig?.action?.startsWith("BUY") && !!sig.contract;
   const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
@@ -67,11 +69,15 @@ export default function AICallPanel() {
     setView("paper");
   }
 
-  const tabs: { id: CallTab; label: string; tip: string }[] = [
-    { id: "why", label: "Why", tip: "The plain-language rationale, invalidation and warnings." },
-    { id: "context", label: "Context", tip: "Setup, confluence checks, market regime, option greeks and risk settings." },
-    { id: "audit", label: "AI audit", tip: "What the optional AI reviewer said, and whether its output was grounded in verified numbers." },
-    { id: "recent", label: "Recent", tip: "The most recent calls from this session." },
+  const deepAi: any = settings?.ai?.deep;
+  const aiEnabled = !!settings?.ai?.enabled && (
+    deepAi?.provider === "mock" || deepAi?.provider === "ollama"
+    || !!(deepAi?.has_key || (deepAi?.api_key && deepAi.api_key !== ""))
+  );
+  const tabs: { id: CallTab; label: string }[] = [
+    { id: "why", label: "Why" },
+    { id: "checklist", label: "Checklist" },
+    { id: "recent", label: "History" },
   ];
 
   return (
@@ -127,24 +133,18 @@ export default function AICallPanel() {
           {isBuy && c ? (
             <>
               <div className="grid grid-cols-3 gap-2 mt-4">
-                <Tip className="w-full" text="Suggested option premium. Paper fills use the live ask plus one tick of slippage.">
-                  <div className="w-full rounded-lg bg-[#0b0b0e] border border-[var(--color-line)] p-2.5 text-left">
-                    <div className="text-[10.5px] text-[var(--color-dim)] uppercase tracking-[0.12em]">Entry</div>
-                    <div className="text-[17px] font-semibold num mt-0.5">₹{fmt.num(c.premium, 2)}</div>
-                  </div>
-                </Tip>
-                <Tip className="w-full" text="Hard stop for this option premium. The broker also respects the wider ATR stop when needed.">
-                  <div className="w-full rounded-lg bg-[#0b0b0e] border border-[var(--color-line)] p-2.5 text-left">
-                    <div className="text-[10.5px] text-[var(--color-dim)] uppercase tracking-[0.12em]">Stop</div>
-                    <div className="text-[17px] font-semibold num mt-0.5 text-[var(--color-down)]">₹{fmt.num(c.stop_loss?.premium, 2)}</div>
-                  </div>
-                </Tip>
-                <Tip className="w-full" text="Net target after statutory charges. A 1:1 reward mode, if enabled, sets this from the rupee risk instead of the default percentage.">
-                  <div className="w-full rounded-lg bg-[#0b0b0e] border border-[var(--color-line)] p-2.5 text-left">
-                    <div className="text-[10.5px] text-[var(--color-dim)] uppercase tracking-[0.12em]">Target</div>
-                    <div className="text-[17px] font-semibold num mt-0.5 text-[var(--color-up)]">₹{fmt.num(c.target?.premium, 2)}</div>
-                  </div>
-                </Tip>
+                <div className="w-full rounded-lg bg-[#0b0b0e] border border-[var(--color-line)] p-2.5 text-left">
+                  <div className="text-[10.5px] text-[var(--color-dim)] uppercase tracking-[0.12em]">Entry</div>
+                  <div className="text-[17px] font-semibold num mt-0.5">₹{fmt.num(c.premium, 2)}</div>
+                </div>
+                <div className="w-full rounded-lg bg-[#0b0b0e] border border-[var(--color-line)] p-2.5 text-left">
+                  <div className="text-[10.5px] text-[var(--color-dim)] uppercase tracking-[0.12em]">Stop</div>
+                  <div className="text-[17px] font-semibold num mt-0.5 text-[var(--color-down)]">₹{fmt.num(c.stop_loss?.premium, 2)}</div>
+                </div>
+                <div className="w-full rounded-lg bg-[#0b0b0e] border border-[var(--color-line)] p-2.5 text-left">
+                  <div className="text-[10.5px] text-[var(--color-dim)] uppercase tracking-[0.12em]">Target</div>
+                  <div className="text-[17px] font-semibold num mt-0.5 text-[var(--color-up)]">₹{fmt.num(c.target?.premium, 2)}</div>
+                </div>
               </div>
               <div className="flex items-center justify-between mt-3 text-[10.5px] text-[var(--color-dim)] num">
                 <span>{c.lots} lot{c.lots > 1 ? "s" : ""} · {c.quantity} qty</span>
@@ -173,35 +173,28 @@ export default function AICallPanel() {
                 <Chip tone="warn">FAST SCAN</Chip>
               </Tip>
             )}
-            {sent != null && (
-              <Tip text="Deterministic sentiment from news, PCR, VIX and event risk. Positive means tailwind for calls.">
-                <Chip tone={sent > 0.12 ? "up" : sent < -0.12 ? "down" : "muted"}>SENT {sent >= 0 ? "+" : ""}{Number(sent).toFixed(2)}</Chip>
-              </Tip>
-            )}
-            <Tip text="The rejection/trigger candle pattern that armed this setup.">
-              <Chip tone="muted">PATTERN {String(pattern).slice(0, 18)}</Chip>
-            </Tip>
+
           </div>
         )}
 
         <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-1 flex items-center gap-0.5">
           {tabs.map((t) => (
-            <Tip key={t.id} text={t.tip} side="bottom">
-              <button
-                onClick={() => setTab(t.id)}
-                className={clsx(
-                  "rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors",
-                  tab === t.id ? "bg-[#2a2a32] text-[var(--color-fg)]" : "text-[var(--color-dim)] hover:text-[var(--color-fg)]",
-                )}
-              >
-                {t.label}
-              </button>
-            </Tip>
+            <button
+              key={t.id}
+              onClick={() => setTab(t.id)}
+              className={clsx(
+                "rounded-md px-2.5 py-1.5 text-[11px] font-medium transition-colors",
+                tab === t.id ? "bg-[#2a2a32] text-[var(--color-fg)]" : "text-[var(--color-dim)] hover:text-[var(--color-fg)]",
+              )}
+            >
+              {t.label}
+            </button>
           ))}
         </div>
 
         {tab === "why" && sig && (
           <div className="space-y-2 animate-in">
+            <HypothesisCard h={(sig as any).hypothesis} />
             <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">engine rationale</span>}>Why this call</SectionTitle>
             {(sig.rationale || []).slice(0, 4).map((r, i) => (
               <div key={i} className="flex gap-2 text-[11px] leading-snug">
@@ -230,17 +223,14 @@ export default function AICallPanel() {
           </div>
         )}
 
-        {tab === "context" && sig && (
+        {tab === "checklist" && sig && (
           <div className="space-y-3 animate-in">
-            <HypothesisCard h={(sig as any).hypothesis} />
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-[var(--color-muted)]">
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Setup</span><span className="text-right">{sig.setup?.name || "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Timeframe</span><span>{sig.setup?.timeframe || "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Spread</span><span className="num">{c?.spread_pct != null ? `${c.spread_pct}%` : "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Charges</span><span className="num">{c?.friction?.pct != null ? `${c.friction.pct}%` : "—"}</span></div>
-              <div className="flex justify-between"><span className="text-[var(--color-dim)]">Reward mode</span><span className="num">{c?.target?.target_rr ? `${c.target.target_rr}:1 net` : "premium points"}</span></div>
-              <div className="flex justify-between"><span className="text-[var(--color-dim)]">Exit policy</span><span className="num text-right">{Number((settings?.risk as any)?.profit_lock_trigger_pct) > 0 ? `lock ${(settings!.risk as any).profit_lock_trigger_pct}% / give ${(settings!.risk as any).profit_lock_giveback_pct || 0}%` : "SL / target"}</span></div>
-              <div className="flex justify-between"><span className="text-[var(--color-dim)]">Momentum exit</span><span className="num">{(settings?.risk as any)?.momentum_exit ? `${(settings!.risk as any).momentum_minutes || 1}m · gate ${(settings!.risk as any).momentum_score_min ?? 0.1}` : "off"}</span></div>
+              <div className="flex justify-between"><span className="text-[var(--color-dim)]">Target / stop</span><span className="num">{c?.target?.points != null ? `+₹${fmt.num(c.target.points, 0)} / −₹${fmt.num(c.stop_loss?.points, 0)}` : "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">PCR</span><span className="num">{fmt.num(snapshot?.option_chain?.pcr, 2)}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Max pain</span><span className="num">{fmt.num(snapshot?.option_chain?.max_pain, 0)}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">IV / Δ</span><span className="num">{fmt.num(c?.iv, 1)}% / {fmt.num(c?.delta, 2)}</span></div>
@@ -249,19 +239,8 @@ export default function AICallPanel() {
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">ADX / RSI</span><span className="num">{fmt.num((snapshot?.indicators?.["5m"] as any)?.adx?.adx, 1)} / {fmt.num(snapshot?.indicators?.["5m"]?.rsi14, 1)}</span></div>
             </div>
             {isBuy && (c as any)?.sizing && (
-              <div className="rounded-md border border-[var(--color-line)] bg-[#0e0c09] p-2.5">
-                <div className="label flex items-center gap-1.5">
-                  Why this size
-                  <Hint text="Lots are the smaller of the budget limit and the risk limit. The binding constraint is the one that decided the final size." />
-                </div>
-                <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px] text-[var(--color-muted)]">
-                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Risk / lot</span><span className="num">{fmt.inr((c as any).sizing.risk_per_lot)}</span></div>
-                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Cost / lot</span><span className="num">{fmt.inr((c as any).sizing.cost_per_lot)}</span></div>
-                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Budget allows</span><span className="num">{(c as any).sizing.max_lots_by_budget} lots</span></div>
-                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Risk allows</span><span className="num">{(c as any).sizing.max_lots_by_risk} lots</span></div>
-                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Binding</span><span className="num capitalize">{(c as any).sizing.binding_constraint}</span></div>
-                  <div className="flex justify-between"><span className="text-[var(--color-dim)]">Deployed</span><span className="num">{fmt.inr((c as any).sizing.deployed_capital)}</span></div>
-                </div>
+              <div className="text-[10.5px] text-[var(--color-dim)] num">
+                {c?.lots} lot · risk/lot {fmt.inr((c as any)?.sizing?.risk_per_lot)} · binding {(c as any)?.sizing?.binding_constraint}
               </div>
             )}
             {ctx?.checks && (
@@ -302,7 +281,7 @@ export default function AICallPanel() {
           </div>
         )}
 
-        {tab === "audit" && sig && (
+        {tab === "audit" && aiEnabled && sig && (
           <div className="space-y-2 animate-in text-[11px]">
             <SectionTitle right={sig.ai?.enabled ? <Chip tone="violet"><Sparkles size={8} /> {sig.ai.verdict}</Chip> : undefined}>AI review</SectionTitle>
             {sig.ai?.enabled ? (
@@ -335,8 +314,13 @@ export default function AICallPanel() {
         {tab === "recent" && (
           <div className="space-y-1.5 animate-in">
             <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">latest first</span>}>Recent calls</SectionTitle>
-            {signals.slice(0, 6).map((s) => (
-              <div key={s.id} className="flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] px-2.5 py-2 text-[11px]">
+            {signals.slice(0, 8).map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => s.id && setTraceId(Number(s.id))}
+                className="w-full flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22] px-2.5 py-2 text-[11px] text-left"
+              >
                 <div className="flex items-center gap-2">
                   <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
                     {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
@@ -347,7 +331,7 @@ export default function AICallPanel() {
                   <span>{s.confidence}</span>
                   <span>{s.created_at ? fmt.time(s.created_at) : "—"}</span>
                 </div>
-              </div>
+              </button>
             ))}
             {!signals.length && <div className="text-[11px] text-[var(--color-dim)]">No calls recorded yet.</div>}
           </div>
@@ -393,6 +377,7 @@ export default function AICallPanel() {
           <Tip text="Paper account equity including open mark-to-market."><span className="num text-right">Eq {fmt.inr(paperAccount?.equity)}</span></Tip>
         </div>
       </div>
+      <SignalTraceModal signalId={traceId} onClose={() => setTraceId(null)} />
     </aside>
   );
 }

@@ -9,13 +9,9 @@ import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
 import { Chip, Hint, Progress, SectionTitle, Spinner, Tip } from "./ui/Bits";
+import { PRESETS } from "@/lib/presets";
 
-const PROFILES: Record<string, { label: string; patch: any }> = {
-  balanced: { label: "Balanced", patch: { context_mode: true, min_confluence: 8 } },
-  loss_control: { label: "Loss-control", patch: { context_mode: true, min_confluence: 8, sl_pct: 10, target_pct: 22 } },
-  max_profit: { label: "Max-profit", patch: { context_mode: true, min_confluence: 8, sl_pct: 10, target_pct: 25 } },
-  baseline: { label: "Baseline", patch: { context_mode: false, min_confluence: 6 } },
-};
+
 
 function mins(t?: string | null) {
   if (!t) return -1;
@@ -31,7 +27,8 @@ export default function AutonomousReplay() {
     fetchYahooDataset, fetchUpstoxDataset, fetchDatasets, fetchPractice, paperAccount, settings, snapshot, setView, scan, setReplayMode, saveRisk, setDecisionMode, setDecisionCadence,
   } = useStore();
   const [date, setDate] = useState("");
-  const [profile, setProfile] = useState("max_profit");
+  const [presetId, setPresetId] = useState(PRESETS[0].id);
+  const selectedPreset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
   const [aiAudit, setAiAudit] = useState(false);
   const [aiPolicy, setAiPolicy] = useState("advisory");
   const [aiMaxCalls, setAiMaxCalls] = useState(4);
@@ -115,13 +112,11 @@ export default function AutonomousReplay() {
     const ml = Math.max(100, Number(maxLoss) || 3000);
     const dl = Math.max(ml, Number(dailyLoss) || 8000);
     const constraints = {
-      ...PROFILES[profile].patch,
+      ...selectedPreset.patch,
       capital: cap,
       budget: cap,
       max_loss_per_trade: ml,
       daily_max_loss: dl,
-      ai_policy: aiPolicy,
-      ai_max_calls: Math.max(1, Math.min(20, Number(aiMaxCalls) || 4)),
       decision_mode: decisionMode,
       decision_minutes: decisionMinutes,
     };
@@ -249,43 +244,12 @@ export default function AutonomousReplay() {
               </div>
             </div>
             <p className="text-[11px] text-[var(--color-dim)] mt-1 max-w-[720px]">
-              Pick a date, set the capital and loss you can tolerate, and watch every 5-minute decision. The same engine, risk gates and paper broker are used in live mode. AI audit runs during the backtest; the playback then shows those recorded decisions.
+              Pick a date and a tested profile, then watch every decision with the same engine, risk gates and paper broker used live. Every WAIT and BUY is kept in the decision tape with its full trace.
             </p>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            <div className="flex items-center rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-0.5" title="AI audit runs after the deterministic engine and can confirm, downgrade or veto a call">
-              <button onClick={() => setAiAudit(false)} className={clsx("rounded-md px-2 py-1 text-[10.5px] font-bold flex items-center gap-1", !aiAudit ? "bg-[#2a2a32] text-white" : "text-[var(--color-dim)]")}>AI OFF</button>
-              <button onClick={() => setAiAudit(true)} className={clsx("rounded-md px-2 py-1 text-[10.5px] font-bold flex items-center gap-1", aiAudit ? "bg-[#2a2a32] text-white" : "text-[var(--color-dim)]")}><Sparkles size={8} /> AI ON</button>
-            </div>
-            {aiAudit && (
-              <>
-                <select className="select !w-auto !py-1.5 !text-[11px]" value={aiPolicy} onChange={(e) => setAiPolicy(e.target.value)} title="What a DOWNGRADE does">
-                  <option value="advisory">AI: advisory</option>
-                  <option value="veto_downgrade">AI: veto downgrades</option>
-                  <option value="half_size">AI: half size</option>
-                </select>
-                <label className="flex items-center gap-1 text-[10.5px] text-[var(--color-dim)]" title="Maximum AI-audited calls per replay. Reasoning calls can take 20–40s each.">
-                  cap
-                  <input type="number" min={1} max={20} value={aiMaxCalls} onChange={(e) => setAiMaxCalls(Number(e.target.value))} className="input num !w-[48px] !py-1 !text-[10.5px]" />
-                </label>
-              </>
-            )}
-            {aiAudit && !aiConfigured && <Chip tone="warn">NO KEY</Chip>}
-            <div className="flex items-center rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-0.5" title={`Global mode: ${decisionMode === "custom" ? `${decisionMinutes}m custom` : decisionMode === "hybrid" ? `${decisionMinutes}m + 1m confirm` : decisionMode}. Applies to live scan cadence and every replay/backtest.`}>
-              <button onClick={() => setDecisionMode("5m")} className={clsx("rounded-md px-2 py-1 text-[10.5px] font-bold", decisionMode === "5m" ? "bg-[#2a2a32] text-white" : "text-[var(--color-dim)]")}>5m</button>
-              <button onClick={() => setDecisionMode("1m")} className={clsx("rounded-md px-2 py-1 text-[10.5px] font-bold", decisionMode === "1m" ? "bg-[#2a2a32] text-white" : "text-[var(--color-dim)]")}>1m</button>
-              <button onClick={() => setDecisionMode("hybrid")} className={clsx("rounded-md px-2 py-1 text-[10.5px] font-bold", decisionMode === "hybrid" ? "bg-[#2a2a32] text-white" : "text-[var(--color-dim)]")}>5m+1m</button>
-            </div>
-            <div className="flex items-center gap-1" title="Custom decision cadence, 1–15 minutes">
-              <input type="number" min={1} max={15} value={customMinutes} onChange={(e) => setCustomMinutes(Number(e.target.value))} className="input num !w-[48px] !py-1 !text-[10.5px]" />
-              <label className="flex items-center gap-1 text-[10.5px] text-[var(--color-dim)]">
-                <input type="checkbox" checked={customConfirm} onChange={(e) => setCustomConfirm(e.target.checked)} className="accent-[#22c55e]" />
-                1m
-              </label>
-              <button className="btn !py-1 !px-2 !text-[10.5px]" title="Apply the custom decision cadence globally." onClick={() => setDecisionCadence(Math.max(1, Math.min(15, customMinutes)), customConfirm)}>Set</button>
-            </div>
-            <select className="select !w-auto !py-1.5 !text-[11px]" title="Strategy profile: changes confluence, stop and target settings." value={profile} onChange={(e) => setProfile(e.target.value)}>
-              {Object.entries(PROFILES).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            <select className="select !w-auto !py-1.5 !text-[11px]" title="Tested profile for this replay." value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+              {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             <button className="btn btn-primary !py-1.5 !text-[11px]" title="Fetch the session if needed, run the causal backtest, then load the decisions for playback." onClick={start} disabled={loadingPractice || importingDataset}>
               {loadingPractice || importingDataset ? <Spinner size={11} /> : <Play size={11} />}
@@ -323,23 +287,12 @@ export default function AutonomousReplay() {
           </div>
         </div>
 
-        {aiAudit && (
-          <div className="mt-2 text-[10.5px] text-[var(--color-dim)] leading-snug">
-            {aiPolicy === "advisory"
-              ? "Advisory: AI CONFIRM/DOWNGRADE changes confidence only. P&L is identical unless the AI returns WAIT (veto)."
-              : aiPolicy === "veto_downgrade"
-                ? "Veto downgrades: any AI DOWNGRADE skips the call. This can remove winners as well as losers."
-                : "Half size: AI DOWNGRADE halves lots when the trade is at least 2 lots; 1-lot trades cannot be reduced."}
-            {" "}Reasoning calls can take 20–40s; this run audits at most {aiMaxCalls} calls.
-          </div>
-        )}
-
         <div className="flex items-center gap-2 mt-2 flex-wrap">
           <button
             className="btn !py-1 !text-[10.5px]"
             onClick={() => saveRisk({
               capital, budget: capital, max_loss_per_trade: maxLoss, daily_max_loss: dailyLoss,
-              ...PROFILES[profile].patch,
+              ...selectedPreset.patch,
             })}
             title="Use the same capital, loss limits and strategy profile for live calls"
           >
