@@ -8,3 +8,5 @@ numpy>=2.0
 yfinance>=0.2.50
 feedparser>=6.0
 pytz>=2024.1
+websockets>=12
+protobuf>=5

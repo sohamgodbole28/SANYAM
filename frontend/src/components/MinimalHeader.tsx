@@ -27,6 +27,7 @@ export default function MinimalHeader() {
     || /pre[- ]?open/i.test(String(snapshot?.session?.label || ""))
   );
   const feed = snapshot?.meta?.feed_health;
+  const feedV3: any = (snapshot?.meta as any)?.feed_v3;
 
   const tabs = [
     { id: "signals", label: "Signals", icon: <Sparkles size={11} />, tip: "Today's call and the Nifty chart." },
@@ -87,6 +88,19 @@ export default function MinimalHeader() {
                 {snapshot?.meta?.stale ? "STALE" : !feed?.ok && !snapshot?.meta?.simulated ? "DELAYED" : snapshot?.meta?.simulated ? "SIM" : "UPSTOX"}
               </Chip>
             </Tip>
+            {feedV3 && (
+              <Tip
+                side="bottom"
+                text={feedV3.connected
+                  ? `Upstox Market Data Feed V3 connected · ${feedV3.subscribed || 0} instruments · ${feedV3.options || 0} options · last tick ${feedV3.last_tick_age_s ?? "—"}s ago`
+                  : `Feed V3 is not connected${feedV3.last_error ? `: ${feedV3.last_error}` : ""}. REST snapshots are still in use.`}
+              >
+                <Chip tone={feedV3.connected ? "up" : "warn"}>
+                  <Dot tone={feedV3.connected ? "up" : "warn"} pulse={!!feedV3.connected} />
+                  {feedV3.connected ? "FEED V3" : "REST"}
+                </Chip>
+              </Tip>
+            )}
             {risk && (
               <Tip side="bottom" text={`Event risk is ${risk.level}. RED blocks new entries; AMBER asks for extra care.`}>
                 <Chip tone={risk.level === "RED" ? "down" : risk.level === "AMBER" ? "warn" : "up"}>EVENT {risk.level}</Chip>

@@ -64,6 +64,8 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
   const effOiWalls = minimal ? true : showOiWalls;
   const box = useRef<HTMLDivElement>(null);
   const tfRestored = useRef(false);
+  const visibleRange = useRef<any>(null);
+  const fitKeyRef = useRef("");
 
   // Remember the chart timeframe across reloads. The store default is 5m, but
   // a trader who chose 1m should not have to choose it again after a refresh.
@@ -109,7 +111,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       calls: signals || [], trades: paperHistory || [], positions: paperPositions || [],
       source: "live" as const,
     };
-  }, [snapshot, chartTf, overlay, replay, replayMode, replayStep, signals, paperHistory, paperPositions]);
+  }, [snapshot?.candles, snapshot?.pivots, chartTf, overlay, replay, replayMode, replayStep, signals, paperHistory, paperPositions]);
 
   const last = chartData.candles[chartData.candles.length - 1];
   const prev = chartData.candles[chartData.candles.length - 2];
@@ -404,18 +406,37 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
     };
     chart.subscribeClick(clickHandler);
 
-    chart.timeScale().fitContent();
+    const fitKey = `${chartTf}|${overlay}|${minimal}`;
+    const range = visibleRange.current;
+    const atRight = !!(range && range.to >= chartData.candles.length - 3);
+    if (fitKeyRef.current !== fitKey) {
+      chart.timeScale().fitContent();
+      fitKeyRef.current = fitKey;
+    } else if (range) {
+      try {
+        chart.timeScale().setVisibleLogicalRange(range);
+        if (atRight) chart.timeScale().scrollToRealTime();
+      } catch {
+        chart.timeScale().fitContent();
+      }
+    } else {
+      chart.timeScale().fitContent();
+    }
     const ro = new ResizeObserver(() => {
       if (!box.current) return;
       chart.applyOptions({ width: box.current.clientWidth, height: box.current.clientHeight });
     });
     ro.observe(el);
     return () => {
+      try {
+        visibleRange.current = chart.timeScale().getVisibleLogicalRange();
+      } catch {}
       chart.unsubscribeClick(clickHandler);
       ro.disconnect();
       chart.remove();
     };
-  }, [chartData, effPivots, effVwap, effEma, effOiWalls, showPatterns, showCalls, snapshot, chartTf, minimal]);
+  }, [chartData, effPivots, effVwap, effEma, effOiWalls, showPatterns, showCalls,
+      snapshot?.option_chain, snapshot?.patterns, snapshot?.meta?.trading_date, chartTf, minimal]);
 
   const totalReplay = replay?.candles.length || 0;
 

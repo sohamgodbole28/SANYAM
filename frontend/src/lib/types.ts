@@ -126,6 +126,7 @@ export interface Snapshot {
     trading_date: string;
     live_error?: string | null;
     feed_health: FeedHealth;
+    feed_v3?: any;
     pivot_ref: string;
     data_note?: string;
     replay?: any;

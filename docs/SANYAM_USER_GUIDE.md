@@ -1259,7 +1259,7 @@ If the AI fails, the deterministic engine remains authoritative.
 
 | Data | Primary | Fallback |
 |---|---|---|
-| Nifty spot 1m | Upstox | Yahoo, historical dataset |
+| Nifty spot tick | Upstox Market Data Feed V3 | REST quote/candles, Yahoo, historical dataset |
 | India VIX | Upstox | Yahoo |
 | Option chain | Upstox | None in live mode; stale snapshot |
 | News | RSS feeds | None |
@@ -1276,6 +1276,19 @@ If the AI fails, the deterministic engine remains authoritative.
 | **DELAYED** | Feed is older than the freshness gate |
 
 A stale feed is a safety feature, not a failure to hide.
+
+### Market Data Feed V3
+
+When Upstox is connected, Sanyam also opens one read-only V3 WebSocket:
+
+- live Nifty index quote, usually once per second;
+- rolling 1m candles and 3m/5m/15m aggregates;
+- live ATM option LTP, bid/ask, OI, IV and Greeks;
+- automatic reconnect and a REST fallback.
+
+The header shows **FEED V3** when the stream is connected and **REST** when it is
+not. Hover the chip for the subscription count and last tick age. The feed is
+read-only and never places an order.
 
 ---
 

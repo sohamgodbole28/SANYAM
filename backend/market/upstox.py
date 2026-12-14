@@ -231,6 +231,7 @@ def _leg(obj: dict[str, Any] | None) -> dict[str, Any]:
         bid = max(ltp - 0.05, 0.05)
     mid = (bid + ask) / 2 if bid and ask else ltp
     return {
+        "instrument_key": obj.get("instrument_key"),
         "oi": int(oi), "chg_oi": int(oi - prev_oi), "prev_oi": int(prev_oi),
         "ltp": round(ltp, 2), "iv": round(float(gk.get("iv") or 0), 2),
         "volume": int(md.get("volume") or 0),

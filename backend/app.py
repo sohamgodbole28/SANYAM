@@ -23,6 +23,7 @@ from backend.ai.providers import PROVIDER_INFO, list_models, test_connection
 from backend.market.calendar import IST, nifty_expiries, session_phase
 from backend.market.news import fetch_news
 from backend.market.providers import market_service
+from backend.market.feed_v3 import feed_v3
 from backend.quant.optionchain import leg_for
 from backend.services.backtest import run_replay
 from backend.services.signals import (
@@ -81,6 +82,7 @@ async def lifespan(app: FastAPI):
     ensure_db()
     global _monitor_task, _auto_task
     ensure_session()
+    feed_v3.start()
     _monitor_task = asyncio.create_task(_monitor_loop())
     _auto_task = asyncio.create_task(autonomous_loop())
 
@@ -96,6 +98,7 @@ async def lifespan(app: FastAPI):
         _monitor_task.cancel()
     if _auto_task:
         _auto_task.cancel()
+    await feed_v3.stop()
 
 
 async def _monitor_loop() -> None:
@@ -138,6 +141,9 @@ async def unhandled(_request, exc: Exception):
 # ---------------------------------------------------------------------------
 # Health / state
 # ---------------------------------------------------------------------------
+@app.get("/api/feed/status")
+async def feed_status() -> dict[str, Any]:
+    return feed_v3.status()
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     settings = get_settings()
@@ -960,6 +966,14 @@ async def ws_live(ws: WebSocket) -> None:
     await manager.connect(ws, "live")
     try:
         while True:
+            # Prefer the V3 tick stream: 1-second spot and rolling candles.
+            tick = feed_v3.live_payload()
+            if tick:
+                await ws.send_json(tick)
+                await asyncio.sleep(1)
+                continue
+            # Fallback for users who have not configured a V3 token: use the
+            # cached REST snapshot, but at a much slower cadence.
             snap = await asyncio.to_thread(build_snapshot, "spot", None, True, False)
             await ws.send_json({
                 "event": "tick",
@@ -971,6 +985,7 @@ async def ws_live(ws: WebSocket) -> None:
                 "pcr": snap["option_chain"].get("pcr"),
                 "max_pain": snap["option_chain"].get("max_pain"),
                 "feed_health": snap["meta"]["feed_health"],
+                "feed_v3": snap["meta"].get("feed_v3") or {},
                 "source": snap["meta"]["source"],
                 "event_risk": snap["event_risk"],
             })

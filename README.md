@@ -219,6 +219,23 @@ The top bar also exposes the scenario dropdown when the simulator is active.
 
 India VIX comes from Upstox (`NSE_INDEX|India VIX`) or Yahoo (`^INDIAVIX`) as fallback. Headlines come from Moneycontrol, Economic Times, Mint, Business Standard and NDTV Profit RSS; items older than 10 days are ignored.
 
+### Upstox Market Data Feed V3 (realtime)
+
+When Upstox is configured, Sanyam opens one read-only **Market Data Feed V3**
+WebSocket:
+
+- subscribes to `NSE_INDEX|Nifty 50` and the ATM ± 10 option strikes,
+- decodes the official protobuf schema (`backend/market/feed_v3.py`),
+- updates the index quote about once per second,
+- builds rolling 1m candles from ticks and aggregates 3m/5m/15m,
+- overlays live LTP, bid/ask, OI, IV and Greeks on the option chain,
+- reconnects automatically and falls back to REST when the feed is down,
+- exposes `GET /api/feed/status` and streams `/ws/live` to the UI.
+
+The header shows **FEED V3** when connected, **REST** when it is not. The feed is
+read-only and never places an order. One connection and ~43 subscriptions are
+used, well inside Upstox's limits (2 connections, 2,000 full-mode keys).
+
 ### Upstox read-only data setup
 
 1. Create an app at [Upstox Developer Apps](https://account.upstox.com/developer/apps).
@@ -598,6 +615,7 @@ Buttons are intentionally explicit: every control maps to a backend action or a 
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/api/state` | snapshot + active signals + paper trades + daily lock |
+| GET | `/api/feed/status` | Upstox V3 feed connection, subscriptions and last tick |
 | POST | `/api/signals/scan` | run quant + optional AI audit |
 | GET | `/api/signals` | signal history |
 | POST | `/api/signals/{id}/paper` | send a paper market order for a signal |
@@ -633,7 +651,7 @@ Buttons are intentionally explicit: every control maps to a backend action or a 
 | POST | `/api/validation/walkforward` | locked train/test walk-forward |
 | GET | `/api/market/chain-archive` | local option-chain archive status |
 | POST | `/api/market/capture-chain` | capture the current Upstox chain |
-| WS | `/ws/live` | 4-second market ticks |
+| WS | `/ws/live` | 1-second V3 ticks + rolling candles; 4-second REST fallback |
 | WS | `/ws/scan/{id}` | scan node progress |
 
 There is deliberately **no real-broker order endpoint**. `/api/paper/orders` only touches the simulated paper account.
@@ -646,7 +664,7 @@ There is deliberately **no real-broker order endpoint**. `/api/paper/orders` onl
 NIFTY_SIM=0 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-86 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), wallet roll-over (continue vs new fund), and the session-start route (holiday save + amount validation).
+98 tests cover pivot formulas, lot/charge/net-target math, chain walls/PCR/max pain, candle patterns, IST session minutes, expiry Tuesdays, simulator determinism, indicator warm-up, paper-broker fills/charges/P&L, no-naked-short rejection, causal replay (only past candles, no future news, evolving OI), past-day dataset import/validation/replay, practice smoke tests, day-wise session logging, paper-engine entry gates (market open, stale feed, duplicate contract, position limit), wallet roll-over (continue vs new fund), the session-start route (holiday save + amount validation), SQLite connection lifecycle, feed-health labels, the pre-open gate, and V3 candle aggregation / option-chain overlay.
 
 Manual end-to-end checks performed:
 - Backend + frontend start with zero console errors.

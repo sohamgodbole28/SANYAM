@@ -10,6 +10,7 @@ import SettingsModal from "@/components/SettingsModal";
 import CallAlert from "@/components/CallAlert";
 import { useStore } from "@/lib/store";
 import { unlockAudio } from "@/lib/audio";
+import { WS_BASE } from "@/lib/api";
 
 const INTERVALS: Record<string, number> = {
   "1m": 60_000, "2m": 120_000, "3m": 180_000, "4m": 240_000,
@@ -34,6 +35,41 @@ export default function Home() {
     const t = setInterval(() => fetchState({ silent: true }), 6000);
     return () => clearInterval(t);
   }, [hydrate, fetchState]);
+
+  useEffect(() => {
+    // Live feed socket: the backend pushes the V3 index tick and rolling candles
+    // about once per second. The REST /api/state poll remains the fallback and
+    // keeps settings, positions and the full chain in sync.
+    let ws: WebSocket | null = null;
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const connect = () => {
+      if (stopped) return;
+      try {
+        ws = new WebSocket(`${WS_BASE}/ws/live`);
+      } catch {
+        timer = setTimeout(connect, 3000);
+        return;
+      }
+      ws.onmessage = (ev) => {
+        try {
+          useStore.getState().applyLiveTick(JSON.parse(ev.data));
+        } catch {}
+      };
+      ws.onclose = () => {
+        if (!stopped) timer = setTimeout(connect, 3000);
+      };
+      ws.onerror = () => {
+        try { ws?.close(); } catch {}
+      };
+    };
+    connect();
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      try { ws?.close(); } catch {}
+    };
+  }, []);
 
   useEffect(() => {
     // Browsers block audio until the first user gesture. Unlock once so an

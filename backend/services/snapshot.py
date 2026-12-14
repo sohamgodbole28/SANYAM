@@ -178,6 +178,7 @@ def build_snapshot(
             "trading_date": trade_date.isoformat(),
             "live_error": raw.get("live_error"),
             "feed_health": health,
+            "feed_v3": raw.get("feed_v3") or {},
             "pivot_ref": pivot_ref,
         },
         "spot": {

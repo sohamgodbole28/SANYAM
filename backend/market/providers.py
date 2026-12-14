@@ -151,7 +151,41 @@ class MarketService:
             upstox_error = f"{type(exc).__name__}: {exc}"
             log.info("Upstox fetch failed: %s", upstox_error)
 
-        # 2) NSE option chain only if Upstox did not supply one.
+        # 2) Overlay the V3 tick stream when it is connected. The feed gives a
+        # sub-second index quote and rolling candles; the REST snapshot remains
+        # the fallback and supplies VIX/history/expiry metadata.
+        feed_status: dict[str, Any] = {}
+        try:
+            from backend.market.feed_v3 import feed_v3
+            feed_status = feed_v3.status()
+            live = feed_v3.snapshot()
+            if live and live.get("fresh"):
+                if live.get("candles_1m"):
+                    candles = live["candles_1m"]
+                if live.get("spot"):
+                    spot = float(live["spot"])
+                day = live.get("day") or {}
+                prev = float(live.get("prev_close") or (prior or {}).get("close") or spot)
+                quote = {
+                    "last_price": spot,
+                    "net_change": spot - prev,
+                    "timestamp": datetime.fromtimestamp(float(live.get("ts") or now.timestamp()), IST).isoformat(),
+                    "ohlc": {
+                        "open": float(day.get("open") or spot),
+                        "high": float(day.get("high") or spot),
+                        "low": float(day.get("low") or spot),
+                        "close": float(day.get("close") or spot),
+                    },
+                }
+                quote_ts = int(live.get("ts") or now.timestamp())
+                data_date = now.date()
+            if chain is not None:
+                feed_v3.apply_chain(chain)
+                feed_v3.update_option_keys(chain)
+        except Exception as exc:
+            log.debug("feed v3 overlay failed: %s", exc)
+
+        # 3) NSE option chain only if Upstox did not supply one.
         if chain is None:
             try:
                 chain = self._fetch_nse_chain()
@@ -159,7 +193,7 @@ class MarketService:
             except Exception as exc:
                 chain_error = f"{type(exc).__name__}: {exc}"
 
-        # 3) Yahoo candles only if Upstox did not supply them.
+        # 4) Yahoo candles only if Upstox did not supply them.
         if not candles:
             try:
                 candles, spot, prior, weekly, vix, vix_change = self._fetch_yahoo(spot_hint=spot)
@@ -239,6 +273,7 @@ class MarketService:
             "session": session_phase(now),
             "chain_error": chain_error or upstox_error,
             "option_chain_synthetic": bool(chain.get("synthetic")),
+            "feed_v3": feed_status,
         }
 
     def _fetch_nse_chain(self) -> dict[str, Any]:

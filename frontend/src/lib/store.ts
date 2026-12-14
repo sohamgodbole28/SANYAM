@@ -41,6 +41,7 @@ interface State {
   snapshot: Snapshot | null;
   signals: Signal[];
   latestSignal: Signal | null;
+  liveConnected: boolean;
   paperTrades: PaperTrade[];
   paperAccount: PaperAccount | null;
   paperPositions: PaperPosition[];
@@ -67,6 +68,7 @@ interface State {
   error: string | null;
   booted: boolean;
   callAlert: CallAlert | null;
+  applyLiveTick: (tick: any) => void;
   pushCallAlert: (alert: Omit<CallAlert, "id" | "at">) => void;
   clearCallAlert: () => void;
 
@@ -149,6 +151,7 @@ interface State {
 }
 
 let stateInFlight = false;
+let lastLiveCandleAt = 0;
 let lastStateAt = 0;
 const seenClosedPositions = new Set<number>();
 const seenOpenPositions = new Set<number>();
@@ -157,6 +160,7 @@ export const useStore = create<State>()((set, get) => ({
   snapshot: null,
   signals: [],
   latestSignal: null,
+  liveConnected: false,
   paperTrades: [],
   paperAccount: null,
   paperPositions: [],
@@ -870,6 +874,33 @@ export const useStore = create<State>()((set, get) => ({
     if (open && !get().analytics) get().fetchAnalytics();
     if (open && (tab || get().drawerTab) === "practice" && !get().practice) get().fetchPractice();
     if (open && (tab || get().drawerTab) === "data") get().fetchDatasets();
+  },
+
+  applyLiveTick: (tick) => {
+    if (!tick || tick.event !== "tick") return;
+    const s = get();
+    const snap = s.snapshot;
+    if (!snap) return;
+    const meta = {
+      ...snap.meta,
+      feed_v3: tick.feed_v3 || snap.meta.feed_v3,
+      feed_health: tick.feed_health || snap.meta.feed_health,
+    };
+    let candles = snap.candles;
+    if (tick.candles && Date.now() - lastLiveCandleAt > 4000) {
+      candles = tick.candles;
+      lastLiveCandleAt = Date.now();
+    }
+    set({
+      liveConnected: true,
+      snapshot: {
+        ...snap,
+        spot: tick.spot || snap.spot,
+        session: tick.session || snap.session,
+        meta,
+        candles,
+      },
+    });
   },
 
   pushCallAlert: (alert) => {
