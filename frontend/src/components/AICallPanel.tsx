@@ -115,7 +115,7 @@ export default function AICallPanel() {
             {sig && (
               <Tip
                 text={confidenceKind === "readiness"
-                  ? "Market readiness from the 12 independent confluence checks. There is no actionable setup yet; this is not a trade confidence."
+                  ? "Market readiness from the 3 scored confluence checks. There is no actionable setup yet; this is not a trade confidence."
                   : "Confidence score from the deterministic engine: setup quality, confluence, trend and option-chain confirmation. 80+ is strong, 65–79 is acceptable, below 65 is usually WAIT."}
                 side="left"
               >
@@ -164,7 +164,7 @@ export default function AICallPanel() {
               <Chip tone={trend === "bullish" ? "up" : trend === "bearish" ? "down" : "muted"}>TREND {String(trend).toUpperCase()}</Chip>
             </Tip>
             {tier && (
-              <Tip text="Confluence grade from the 12 independent checks. A is strongest; D is usually a stand-aside.">
+              <Tip text="Confluence grade from the 3 scored checks. A is strongest; D is usually a stand-aside.">
                 <Chip tone={tier === "A" ? "up" : tier === "B" ? "info" : tier === "C" ? "warn" : "down"}>CONFLUENCE {tier}</Chip>
               </Tip>
             )}
@@ -277,7 +277,7 @@ export default function AICallPanel() {
                       {ctx.market_scan ? "READINESS" : "SCORE"} {fmt.num(ctx.score, 0)}/100
                     </span>
                   )}
-                  <Hint text="All 12 independent checks are evaluated on the latest snapshot. Green = pass, red = fail; the note shows the measured values." />
+                  <Hint text="All 3 scored checks are evaluated on the latest snapshot. Green = pass, red = fail; the note shows the measured values." />
                 </div>
                 <div className="space-y-1.5">
                   {ctx.checks.map((chk: any, i: number) => (

@@ -346,7 +346,7 @@ export default function PaperSessionLogs({ onTrace }: { onTrace?: (id: number) =
               {!!(detail.context_checks || []).length && (
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="label">12 checks</span>
+                    <span className="label">scored checks</span>
                     {detail.confluence?.tier && <Chip tone={detail.confluence.tier === "A" ? "up" : detail.confluence.tier === "B" ? "info" : detail.confluence.tier === "C" ? "warn" : "down"}>TIER {detail.confluence.tier}</Chip>}
                     {detail.confluence?.score != null && <span className="num text-[9.5px] text-[var(--color-gold)]">SCORE {fmt.num(detail.confluence.score, 0)}/100</span>}
                     {detail.confidence_kind === "readiness" && <span className="text-[9px] text-[var(--color-dim)]">no actionable setup</span>}

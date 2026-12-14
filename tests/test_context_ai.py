@@ -130,10 +130,12 @@ class HypothesisTest(unittest.TestCase):
 
 
 class MarketReadinessTest(unittest.TestCase):
-    def test_wait_has_twelve_checks_and_a_score(self):
+    def test_wait_has_only_the_scored_checks(self):
         snap = ReplaySession("2026-12-11", "simulator").snapshot(180)
         ctx = market_readiness(snap)
-        self.assertEqual(len(ctx["checks"]), 12)
+        self.assertEqual(len(ctx["checks"]), 3)
+        self.assertEqual({c["name"] for c in ctx["checks"]},
+                         {"htf_trend", "oi_confirmation", "sweep_reclaim"})
         self.assertGreaterEqual(ctx["score"], 0)
         self.assertLessEqual(ctx["score"], 100)
         self.assertIn(ctx["tier"], {"A", "B", "C", "D"})
@@ -334,7 +336,7 @@ class MockAIPipelineTest(unittest.TestCase):
         session = ReplaySession("2026-12-11", "simulator")
         for i in range(20, len(session.candles), 5):
             snap = session.snapshot(i)
-            sig = generate_signal(snap, {**DEFAULT_CONSTRAINTS, "context_mode": True, "min_confluence": 6})
+            sig = generate_signal(snap, {**DEFAULT_CONSTRAINTS, "context_mode": True, "min_confluence": 2})
             if sig.get("action", "").startswith("BUY"):
                 return snap, sig
         return None, None

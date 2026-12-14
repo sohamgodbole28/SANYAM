@@ -348,6 +348,19 @@ def build_context(
         f"Nearest target {target_distance:.0f} pts = {target_distance / max(atr, 1e-9):.1f}×ATR.",
     ))
 
+    # --- Confluence cull (lab, 2026-12-14) -------------------------------
+    # Evaluated on 730 candidate setups across 22 real sessions with a
+    # 1.5 ATR / 1.0 ATR first-touch outcome. Only these three showed a
+    # consistent positive expectancy lift when they passed:
+    #   htf_trend       +0.21 / +0.16 / +0.24
+    #   oi_confirmation +0.10 / +0.16 / +0.11
+    #   sweep_reclaim   +0.12 / +0.15 / +0.01
+    # The other nine were dead, redundant, near-always-pass, or inverted.
+    # They are still computed for display, but they no longer score.
+    SCORED_CHECKS = {"htf_trend", "oi_confirmation", "sweep_reclaim"}
+    all_checks = checks
+    checks = [c for c in all_checks if c["name"] in SCORED_CHECKS]
+
     total_weight = sum(c["weight"] for c in checks) or 1.0
     earned = sum(c["weight"] for c in checks if c["ok"])
     score = earned / total_weight * 100
@@ -382,6 +395,7 @@ def build_context(
         "failed": failed,
         "score_adjustment": adjustment,
         "checks": checks,
+        "all_checks": all_checks,
         "htf": {
             "ema": htf_align,
             "ema_basis": htf_basis,

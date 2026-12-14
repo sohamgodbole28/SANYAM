@@ -200,7 +200,7 @@ export default function SettingsModal() {
                   <div>
                     <div className="text-[12px] font-semibold">One-tap strategy profile</div>
                     <p className="text-[11px] text-[var(--color-dim)] mt-1 max-w-[560px] leading-relaxed">
-                      Balanced requires 8/12 independent confluence checks. Max-profit adds a 10% stop and 25% target; it is research-tuned on a small sample.
+                      Balanced requires 2/3 scored confluence checks. Max-profit adds a 10% stop and 25% target; it is research-tuned on a small sample.
                     </p>
                   </div>
                   <Chip tone="info">PAPER ONLY</Chip>
@@ -311,7 +311,7 @@ export default function SettingsModal() {
                     ["target_pct", "Net target", "%", 1, "Default target as a percentage of the option premium, after charges."],
                     ["sl_pct", "Stop loss", "%", 1, "Default stop as a percentage of premium. The ATR stop may widen it."],
                     ["min_confidence", "Min confidence", "/100", 1, "Minimum engine score required before a setup can become a call."],
-                    ["min_confluence", "Min confluence", "/12", 1, "How many of the 12 independent confluence checks must pass."],
+                    ["min_confluence", "Min confluence", "/3", 1, "How many of the 3 scored confluence checks must pass."],
                     ["max_lots", "Max lots", "", 1, "Hard cap on lots per trade, regardless of budget."],
                     ["min_premium", "Min premium", "₹", 5, "Skip very cheap options where spreads and charges dominate."],
                     ["max_spread_pct", "Max spread", "%", 0.1, "Reject a contract when its bid/ask spread is wider than this."],

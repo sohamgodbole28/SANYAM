@@ -2,7 +2,7 @@
 
 Fast-scan WAIT probes are intentionally not written to the signals journal on
 every tick. This module keeps the most recent decision in memory so the call
-panel can show the realtime readiness score and all 12 checks without flooding
+panel can show the realtime readiness score and all scored checks without flooding
 the database.
 """
 

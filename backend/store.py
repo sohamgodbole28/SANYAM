@@ -33,7 +33,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "max_lots": 20,
         "allow_opening_range": False,
         "context_mode": True,
-        "min_confluence": 8,
+        "min_confluence": 2,
         "context_adjust": True,
         "sentiment_gate": True,
         "ai_policy": "advisory",

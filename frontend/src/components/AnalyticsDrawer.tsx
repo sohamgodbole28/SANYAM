@@ -328,7 +328,7 @@ export default function AnalyticsDrawer() {
                         </div>
                         <div className="pt-1">
                           <b className="text-[var(--color-fg)]">Profile:</b> min conf {practice.constraints?.min_confidence ?? "—"} · SL {practice.constraints?.sl_pct ?? "—"}% · target {practice.constraints?.target_pct ?? "—"}%
-                          {practice.constraints?.context_mode && ` · confluence ≥${practice.constraints?.min_confluence ?? 8}/12`}
+                          {practice.constraints?.context_mode && ` · confluence ≥${practice.constraints?.min_confluence ?? 2}/3`}
                           {practice.constraints?.setup_min && Object.keys(practice.constraints.setup_min).length > 0 && ` · disabled ${Object.entries(practice.constraints.setup_min).map(([k, v]) => `${k}≥${v}`).join(", ")}`}
                         </div>
                         <div className="pt-1">

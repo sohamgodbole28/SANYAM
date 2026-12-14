@@ -114,7 +114,7 @@ export default function RiskPanel() {
           ))}
         </div>
         <div className="text-[10.5px] text-[var(--color-dim)] leading-snug mb-2">
-          Balanced requires 8/12 independent confluence checks. Max-profit adds a 10% stop and 25% target; it is research-tuned on a small sample.
+          Balanced requires 2/3 scored confluence checks. Max-profit adds a 10% stop and 25% target; it is research-tuned on a small sample.
         </div>
 
         <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">₹ / % presets</span>}>Position sizing</SectionTitle>
@@ -148,7 +148,7 @@ export default function RiskPanel() {
             <NumField label="Level band" suffix="pts" value={draft.proximity_points} step={5} onChange={(n) => setDraft({ ...draft, proximity_points: n })} />
             <NumField label="Max spread" suffix="%" value={draft.max_spread_pct} step={0.1} onChange={(n) => setDraft({ ...draft, max_spread_pct: n })} />
             <NumField label="Max lots" value={draft.max_lots} step={1} onChange={(n) => setDraft({ ...draft, max_lots: n })} />
-            <NumField label="Min confluence" suffix="/12" value={draft.min_confluence ?? 6} step={1} onChange={(n) => setDraft({ ...draft, min_confluence: n })} />
+            <NumField label="Min confluence" suffix="/3" value={draft.min_confluence ?? 2} step={1} onChange={(n) => setDraft({ ...draft, min_confluence: n })} />
             <label className="flex items-end gap-1.5 pb-1.5 text-[11px] text-[var(--color-muted)]">
               <input type="checkbox" checked={!!draft.context_mode} onChange={(e) => setDraft({ ...draft, context_mode: e.target.checked })} className="accent-[#22c55e]" />
               MTF gate

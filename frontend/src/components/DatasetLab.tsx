@@ -161,7 +161,7 @@ export default function DatasetLab() {
             <div className="flex items-center gap-1">
               <select value={profile} onChange={(e) => setProfile(e.target.value)} className="select !w-auto !py-0.5 !text-[10.5px]" title="Research profile">
                 <option value="baseline">Baseline</option>
-                <option value="balanced">Balanced (MTF confluence ≥8/12)</option>
+                <option value="balanced">Balanced (MTF confluence ≥2/3)</option>
                 <option value="loss_control">Loss-control (confluence + 10% SL)</option>
                 <option value="max_profit">Max-profit (confluence + 25% target)</option>
               </select>

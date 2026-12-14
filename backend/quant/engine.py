@@ -120,7 +120,7 @@ DEFAULT_CONSTRAINTS = {
     # Multi-timeframe / microstructure confluence. Off by default so existing
     # behaviour is unchanged; research profiles turn it on.
     "context_mode": False,
-    "min_confluence": 6,
+    "min_confluence": 2,
     "context_adjust": True,
     "sentiment_gate": True,
     "ai_policy": "advisory",
@@ -601,7 +601,7 @@ def evaluate_timeframe(
                 f"({sentiment_ctx.get('label')}) is strongly opposed to {direction}."
             )
         if constraints.get("context_mode"):
-            floor = int(constraints.get("min_confluence") or 6)
+            floor = int(constraints.get("min_confluence") or 2)
             if ctx["tier"] == "D":
                 blocked.append(
                     f"Confluence tier D ({ctx['score']:.0f}/100): independent timeframes/model "
@@ -1090,7 +1090,7 @@ def market_readiness(snap: dict) -> dict[str, Any]:
         bias, bias_source = "bullish", "neutral fallback"
     if not bars:
         return {
-            "score": 0, "tier": "D", "passed": 0, "total": 12,
+            "score": 0, "tier": "D", "passed": 0, "total": 3,
             "failed": [], "checks": [], "bias": bias, "bias_label": bias_source,
             "market_scan": True,
             "note": "Waiting for the first completed 5-minute candle.",
@@ -1197,7 +1197,7 @@ def _wait_hypothesis(
     target = _next_target(levels, trigger, side) if trigger else None
     distance = abs(spot - trigger) if trigger else 0.0
     distance_pct = round(distance / spot * 100, 2) if spot else 0.0
-    floor = int(constraints.get("min_confluence") or 6)
+    floor = int(constraints.get("min_confluence") or 2)
     min_premium = float(constraints.get("min_premium") or 55)
     max_spread = float(constraints.get("max_spread_pct") or 1.5)
     htf = (ctx or {}).get("htf") or {}
@@ -1208,7 +1208,7 @@ def _wait_hypothesis(
         "Volume: expansion on the trigger candle (volume z ≥ 1.5; midday chop needs a multi-sigma move).",
         f"OI: {'Call' if side == 'bearish' else 'Put'} writers active and PCR "
         f"{'falling' if side == 'bearish' else 'rising'} at the level.",
-        f"Confluence: at least {floor}/12 checks"
+        f"Confluence: at least {floor}/3 checks"
         + (f"; currently {(ctx or {}).get('passed')}/{(ctx or {}).get('total')}."
            if (ctx or {}).get("total") else "."),
         f"HTF: 15m trend should be {side}; now {htf.get('ema') or 'n/a'} ({htf_basis}).",
