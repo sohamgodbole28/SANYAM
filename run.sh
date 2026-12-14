@@ -14,14 +14,16 @@ if [ ! -x ".venv/bin/python" ] || [ ! -d "frontend/node_modules" ]; then
   ./setup.sh
 fi
 
-# Make the same Node discovery available as setup.sh (nvm, local toolchain).
-if ! command -v node >/dev/null 2>&1; then
-  for candidate in "$HOME/.nvm/versions/node"/*/bin /usr/local/node/bin /tmp/opencode/node/node22/bin; do
-    if [ -x "$candidate/node" ]; then export PATH="$candidate:$PATH"; break; fi
-  done
-fi
-command -v node >/dev/null 2>&1 || { echo "Node.js 20+ is required. Run ./setup.sh first." >&2; exit 1; }
-command -v npm >/dev/null 2>&1 || { echo "npm is required. Run ./setup.sh first." >&2; exit 1; }
+# Resolve Node.js from PATH, a version manager, or the project-local runtime.
+# If none exists, this downloads the official LTS build into .runtime/node.
+NODE_BIN="$(bash ./scripts/ensure_node.sh)" || {
+  echo "Node.js 20+ could not be prepared. See the message above." >&2
+  exit 1
+}
+export PATH="$NODE_BIN:$PATH"
+command -v node >/dev/null 2>&1 || { echo "Node.js 20+ is required." >&2; exit 1; }
+command -v npm >/dev/null 2>&1 || { echo "npm is required (it ships with Node.js)." >&2; exit 1; }
+echo "Node     : $(node -v)"
 
 if [ ! -f ".env" ]; then
   cp .env.example .env

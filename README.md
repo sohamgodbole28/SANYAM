@@ -12,7 +12,10 @@ A human-in-the-loop decision-support terminal for intraday Nifty 50 options. It 
 
 ## Quick start (one click)
 
-**Prerequisites:** Python **3.10+** and Node.js **20+**. Git is only needed if you want to clone/update the repo.
+**Prerequisites:** Python **3.10+**. Node.js **20+** is used by the frontend; if it is not
+installed, `setup.sh` / `run.sh` download the current official LTS build into
+`.runtime/node` automatically (Linux, no sudo needed). Git is only needed if you
+want to clone/update the repo.
 
 ### Windows
 

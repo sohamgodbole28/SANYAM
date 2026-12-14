@@ -111,11 +111,14 @@ The system is designed for a discretionary trader who wants a repeatable process
 
 ### Prerequisites
 
-- **Python 3.10 or newer**
-- **Node.js 20 or newer** (includes npm)
-- A modern browser
-- Internet for live Upstox data, news and optional AI
-- Optional: Git, if you want to clone or update the repository
+- **Python 3.10 or newer.**
+- **Node.js 20 or newer** (includes npm) for the frontend. On Linux, if Node is
+  missing, `setup.sh` / `run.sh` download the current official LTS build into
+  `.runtime/node` automatically. No sudo is required, and the folder is
+  gitignored. On Windows, install Node from https://nodejs.org/ first.
+- A modern browser.
+- Internet for live Upstox data, news and optional AI.
+- Optional: Git, if you want to clone or update the repository.
 
 ### Windows — one click
 

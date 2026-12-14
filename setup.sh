@@ -40,18 +40,16 @@ say "Installing Python dependencies"
 # ---------------------------------------------------------------------------
 # Node / Next.js
 # ---------------------------------------------------------------------------
-if ! command -v node >/dev/null 2>&1; then
-  # Be helpful in this workspace, but do not depend on a hard-coded path.
-  for candidate in "$HOME/.nvm/versions/node"/*/bin /usr/local/node/bin /tmp/opencode/node/node22/bin; do
-    if [ -x "$candidate/node" ]; then export PATH="$candidate:$PATH"; break; fi
-  done
-fi
+say "Checking Node.js"
+NODE_BIN="$(bash ./scripts/ensure_node.sh)" \
+  || fail "Node.js 20+ could not be prepared. Install it from https://nodejs.org/ and run setup again."
+export PATH="$NODE_BIN:$PATH"
 
-command -v node >/dev/null 2>&1 || fail "Node.js 20+ is required. Install Node.js, then run this again."
-command -v npm >/dev/null 2>&1 || fail "npm is required. Install Node.js (which includes npm), then run this again."
-
+command -v node >/dev/null 2>&1 || fail "Node.js 20+ is required."
+command -v npm >/dev/null 2>&1 || fail "npm is required (it ships with Node.js)."
 node -e 'const v=process.versions.node.split(".").map(Number); process.exit(v[0]>=20?0:1)' \
   || fail "Node.js 20 or newer is required. Current: $(node -v)"
+echo "Node $(node -v) · npm $(npm -v)"
 
 say "Installing frontend dependencies"
 (cd frontend && npm install --no-audit --no-fund)
