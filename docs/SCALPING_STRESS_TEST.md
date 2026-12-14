@@ -1,110 +1,83 @@
-# Scalping stress test — 14 Dec 2026
+# Scalping stress test — updated 15 Dec 2026 (78 real sessions)
 
-## Questions
+## Headline
 
-1. Should the two excluded windows (11:15–13:30 and the shoulders) be traded?
-2. Why 3m/5m instead of 1m with the live feed?
-3. Which settings and trusted scalping strategies are actually reliable?
+The first test used 23 imported sessions and produced an optimistic Lab Best
+(+₹3,371 / PF 1.27). Importing the remaining **55 real Upstox sessions** from the
+same period overturned it. On **78 sessions** the lead configuration is:
+
+- **5m, all-day 09:25–15:00, pullback only, 15m HTF filter, +20 / −15.**
+- 75 trades · 41.3% win · **+₹5,170** · PF **1.14** · max DD **₹8,790**.
+- CE +₹1,151 (32 trades), PE +₹4,019 (43 trades).
+- 54 unseen sessions: −₹225 (PF 0.99) — essentially flat.
+- Monthly: Aug −₹1,681, Sep −₹1,486, Oct +₹8,386, Nov −₹130, Dec +₹80.
+
+**This is thin and not a proven edge.** October 2026 carries the result; the
+first half of the sample is negative. The system is paper-only and every preset
+is labelled as a screen, not a guarantee.
 
 ## Method
 
-- 23 real Upstox sessions (Aug–Dec 2026), warm-started with the prior session.
+- 78 real Upstox 1-minute Nifty spot sessions (Aug 19–Dec 14 2026), warm-started
+  with the prior session. Every date was fetched from Upstox; 55 were unseen
+  during the first tuning pass.
 - One position at a time (max open 1), actual lab engine, PaperBroker fills,
-  full charges, contract gates (ATM / 1-ITM, delta 0.50–0.65, 1 lot).
-- Options are real where archived, causally reconstructed otherwise; no futures
-  volume in replay (VWAP = spot proxy, volume neutral).
-- Chronological split: first half vs second half of trading dates.
-- 26-variant matrix plus a confirmed upstox-only run of the promising cells.
-- Sample is small. Treat these as screens, not proof.
+  full round-trip charges, contract gates (ATM / 1-ITM, delta 0.50–0.65, 1 lot).
+- Options are reconstructed causally on all sessions (no intraday chain archive
+  in these datasets); replay has no futures volume, so VWAP uses the spot proxy
+  and the volume filter is neutral. Live trading uses real Upstox futures volume.
+- Chronological splits (`first` = earliest half of trade dates, `second` = latest)
+  and the 23-session tuning set vs 55-session holdout.
 
-## 1. Timeframe: 5m wins, 1m does not
+## 78-session comparison (5m, all-day, +20 target unless noted)
 
-| Variant | Trades | Win% | Net | PF |
-|---|---:|---:|---:|---:|
-| 5m base (doc 17/9, two windows) | 8 | 25.0 | −₹1,623 | 0.61 |
-| 3m base | 17 | 29.4 | −₹2,590 | 0.68 |
-| 1m base | 23 | 21.7 | −₹2,516 | 0.68 |
-| 1m + midday | 28 | 25.0 | −₹2,388 | 0.76 |
+| Variant | Trades | Win% | Net | PF | Max DD | First / second half | 55-session holdout |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **Pullback only + HTF, stop 15** | 75 | 41.3 | **+₹5,170** | **1.14** | ₹8,790 | −₹559 / +₹5,729 | −₹225 / PF 0.99 |
+| Pullback only + HTF, stop 12 | 79 | 36.7 | +₹4,567 | 1.13 | ₹8,532 | −₹1,507 / +₹6,075 | −₹1,819 / 0.93 |
+| Pullback only, stop 10 | 81 | 33.3 | +₹4,400 | 1.14 | ₹9,498 | −₹4,008 / +₹8,408 | −₹1,552 / 0.93 |
+| Pullback + breakout (old Lab Best), stop 12 | 82 | 35.4 | +₹3,261 | 1.09 | ₹8,641 | −₹1,363 / +₹4,624 | −₹2,299 / 0.92 |
+| Pullback only, ADX ≥ 18 | 92 | 35.9 | +₹3,789 | 1.09 | ₹8,294 | −₹3,380 / +₹7,169 | −₹3,038 / 0.90 |
+| Pullback, stop 10 + ADX ≥ 18 | 96 | 32.3 | +₹3,057 | 1.08 | ₹11,813 | −₹7,094 / +₹10,151 | −₹1,923 / 0.93 |
+| Pullback + breakout + ADX18 + stop10 + ORB30 + H2 | 105 | 30.5 | +₹423 | 1.01 | ₹14,502 | −₹9,544 / +₹9,967 | −₹3,754 / 0.87 |
+| Document 17/9 baseline | 49 | 30.6 | −₹2,364 | 0.86 | ₹6,829 | −₹4,585 / +₹2,220 | −₹2,529 / 0.79 |
 
-1m produces more trades but worse win rate and PF. 3m is between. The live feed
-improves fill timing, not signal quality; the document's 3m/5m choice holds, and
-**5m is the base**. 1m is available in Settings but not recommended.
+Key overfit warning: the "stop 10 + ADX ≥ 18" cell earned **+₹7,146 / PF 1.83**
+on the 23-session screen but collapsed to +₹3,057 / PF 1.08 / DD ₹11,813 on 78
+sessions. It is not adopted. The earlier 23-session numbers are kept in git
+history only.
 
-## 2. Windows: the midday exclusion was too strict, but only with a wider stop
+## Other strategies stress-tested on 78 sessions
 
-All-day = 09:25–15:00 (morning + midday + afternoon).
+| Strategy (5m, all-day, +20 / −12) | Trades | Win% | Net | PF | Max DD | Notes |
+|---|---:|---:|---:|---:|---:|---|
+| Pullback long only | 35 | 37.1 | +₹2,071 | 1.13 | ₹7,805 | Sep −₹3,452; 55-session holdout +₹600 |
+| Pullback short only | 44 | 36.4 | +₹2,496 | 1.13 | ₹3,865 | 55-session holdout −₹2,419 |
+| H2/L2 20-EMA second pullback | 13 | 38.5 | +₹1,103 | 1.25 | ₹1,624 | 10 L2 shorts +₹3,107; 3 H2 longs −₹2,005; holdout −₹1,399 |
+| Midday box | 8 | 25.0 | +₹121 | 1.05 | ₹1,376 | noise |
+| ORB 15m | 0 | — | ₹0 | — | — | never passed gates |
+| VWAP reclaim | 0 | — | ₹0 | — | — | never passed gates |
+| ORB 30m | 2 | 0.0 | −₹621 | — | ₹621 | too rare, both stopped |
 
-| 5m variant | Trades | Win% | Net | PF | First half | Second half |
-|---|---:|---:|---:|---:|---:|---:|
-| Base (two windows), stop 9 | 8 | 25.0 | −₹1,623 | 0.61 | −₹833 | −₹790 |
-| All-day, stop 9 | 16 | 37.5 | +₹600 | 1.09 | +₹665 | −₹65 |
-| All-day, stop 12 | 16 | 50.0 | **+₹2,391** | 1.34 | +₹1,778 | +₹614 |
-| All-day, stop 15 | 15 | 53.3 | +₹1,747 | 1.24 | +₹1,194 | +₹554 |
-| All-day, stop 20 | 15 | 53.3 | +₹1,520 | 1.20 | +₹496 | +₹1,024 |
+Ensembles with H2 were worse than the lead alone:
 
-Including midday helps only when the stop is widened. The document's ₹8–10 cap
-is too tight for option-premium noise: several long trades were directionally
-right (`spot` went in favour) but were stopped by a 15–20 point premium swing
-before the target.
+| Ensemble | Trades | Net | PF | Max DD | First half |
+|---|---:|---:|---:|---:|---:|
+| Lead (pullback stop 15) | 75 | +₹5,170 | 1.14 | ₹8,790 | −₹559 |
+| Lead + H2 | 85 | +₹3,580 | 1.08 | ₹10,013 | −₹3,614 |
+| Lead + H2 (stop 12) | 89 | +₹3,146 | 1.08 | ₹10,220 | −₹4,393 |
 
-## 3. Exit plateau and the HTF filter
+H2 trades took precedence/position slots from pullback and degraded the book, so
+H2 and ORB30 remain **off** (available as research toggles in Settings).
 
-| 5m all-day variant | Trades | Win% | Net | PF | Max DD | First / second |
-|---|---:|---:|---:|---:|---:|---:|
-| Stop 12, target 20 | 16 | 50.0 | +₹4,144 | 1.60 | ₹2,781 | +₹2,557 / +₹1,587 |
-| Stop 15, target 20 | 15 | 53.3 | +₹3,500 | 1.48 | ₹3,105 | +₹1,972 / +₹1,527 |
-| Stop 20, target 20 | 15 | 53.3 | +₹3,272 | 1.44 | ₹2,503 | +₹1,275 / +₹1,998 |
-| Stop 15, target 20 + **15m HTF filter** | 10 | 60.0 | **+₹4,167** | **2.10** | **₹1,803** | +₹3,087 / +₹1,079 |
-| Stop 12, target 20 + **15m HTF filter** | 11 | 54.5 | **+₹4,298** | **2.07** | **₹1,621** | +₹3,477 / +₹821 |
-| Pullback only, stop 15, target 20 | 14 | 57.1 | +₹4,520 | 1.73 | ₹3,105 | +₹1,972 / +₹2,548 |
-| Profit lock (6% / 40% giveback) | 15 | 53.3 | −₹349 | 0.94 | ₹3,187 | hurts winners |
+## Decision for the lab
 
-The plateau across stop 12–20 and target 20 is more convincing than any single
-cell. The 15m EMA alignment filter cuts the drawdown roughly in half and
-removes the losing consolidation-breakout trade.
-
-## 4. Setups and sides
-
-- **9/21 EMA pullback** is the edge. **Breakout** was negative in every variant
-  tested; with the HTF filter it no longer fires.
-- **Opening Range Breakout, VWAP reclaim, Midday Box** added no robust edge in
-  this implementation (ORB/VWAP mostly produced the same trades; the midday box
-  added losing trades).
-- **Sides:** with stop 12/target 20/HTF, shorts are 7 trades, 71% win,
-  +₹4,429; longs 3 trades, 33% win, −₹262. Without the HTF filter, longs are
-  still negative. The short side carries the result.
-- The sample is balanced by day (12 up / 11 down sessions), so this is not simply
-  a falling market — put premiums also benefit from volatility expansion, which
-  calls do not. The long side needs separate work.
-
-## 5. Honest robustness check
-
-The best cells are positive in both halves, but the profit is concentrated:
-
-| Month | Trades | Net |
-|---|---:|---:|
-| Sep 2026 | 5 | +₹4,060 |
-| Oct 2026 | 1 | −₹973 |
-| Nov 2026 | 2 | +₹752 |
-| Dec 2026 | 2 | +₹327 |
-
-Total: 10 trades (stop 15 / target 20 / HTF), +₹4,167, PF 2.10, max DD ₹1,803.
-Eleven trades with stop 12: +₹4,298, PF 2.07, DD ₹1,621.
-
-**This is not yet evidence of a durable edge.** Ten trades over five months, one
-dominant month, short-side concentration, reconstructed options, and a large
-multiple-testing surface all apply.
-
-## 6. Decision for the lab
-
-- 5m, all-day window 09:25–15:00.
-- Target +₹20, stop ₹12 premium points (stop 12 chosen for the lower drawdown;
-  stop 15 is the higher-PF alternative).
-- 15m HTF filter ON.
-- Pullback + breakout enabled; ORB, VWAP and Midday Box OFF.
-- Longs and shorts both enabled.
-- 1 lot, full exit, max 1 open position.
-
-Next: forward paper-test this profile and add more sessions; separately fix the
-long side (a regime filter or a different long trigger) before calling the
-system reliable.
+- **Lab Best**: 5m, 09:25–15:00, pullback only, 15m HTF filter, +20 / −15,
+  longs + shorts, 1 lot, max 1 open position.
+- The parallel adaptive engine still evaluates every enabled strategy on every
+  scan; the lead profile enables only the strategy that survived the larger
+  sample. Other setups are one toggle away and clearly marked research.
+- Risk guards: daily loss cap ₹4,000, max 3 consecutive losses, max 10 trades/day,
+  hard stop active after entry, stale-feed and token-expiry gates.
+- **No positive-profit guarantee is possible.** Forward paper trading should run
+  with unchanged settings and the evidence re-evaluated after more sessions.

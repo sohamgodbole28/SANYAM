@@ -195,8 +195,25 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
 
               <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-3">
                 <SectionTitle right={<Chip tone={conflu.tier === "A" ? "up" : conflu.tier === "B" ? "info" : conflu.tier === "C" ? "warn" : "muted"}>{conflu.tier || "—"} · {conflu.passed ?? "—"}/{conflu.total ?? "—"}</Chip>}>
-                  Confluence
+                  Scalp checklist
                 </SectionTitle>
+                {Array.isArray(sig.strategy_board) && !!sig.strategy_board.length && (
+                  <div className="mb-2 space-y-1">
+                    {sig.strategy_board.map((b: any) => (
+                      <div key={b.strategy_id} className={clsx("flex items-center justify-between gap-2 rounded px-2 py-1 text-[10.5px]", b.chosen ? "border border-[#245233] bg-[#12251a]" : "bg-[#0e0e12]")} title={b.reason}>
+                        <span className="truncate">{b.name}{b.side ? ` · ${b.side === "bullish" ? "CE" : "PE"}` : ""}</span>
+                        <span className={clsx("text-[9.5px] font-semibold", b.state === "ACTIVE" ? "text-[var(--color-up)]" : b.state === "BLOCKED" ? "text-[var(--color-warn)]" : "text-[var(--color-dim)]")}>
+                          {b.chosen ? "CALL · " : ""}{b.state}{b.score ? ` ${b.score}` : ""}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {sig.strategy_switch_from && (
+                  <div className="mb-2 text-[10.5px] text-[var(--color-warn)]">
+                    Adaptive switch from <b>{sig.strategy_switch_from.name}</b> to <b>{sig.setup?.name || "current strategy"}</b>.
+                  </div>
+                )}
                 {conflu.score != null && <div className="text-[10.5px] text-[var(--color-muted)] mb-1">Weighted score <b className="num">{conflu.score}</b></div>}
                 {conflu.tier == null && conflu.passed == null ? (
                   <div className="text-[10.5px] text-[var(--color-dim)]">No confluence summary stored for this signal.</div>
@@ -219,7 +236,7 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
                   </div>
                 )}
                 <div className="text-[9.5px] text-[var(--color-dim)] mt-2">
-                  The engine's score parts are below. The 12-check list is shown when the signal carries the full context snapshot.
+                  The engine's score parts are below. The 8-filter scalping checklist is shown when the signal carries the full context snapshot.
                 </div>
               </div>
 

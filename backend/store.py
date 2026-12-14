@@ -84,6 +84,22 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "scalp_breakout_enabled": True,
         "scalp_pullback_enabled": True,
         "scalp_htf_filter": False,
+        "scalp_htf_neutral_min_score": 0.0,
+        "scalp_orb30_enabled": False,
+        "scalp_orb30_min_range": 40.0,
+        "scalp_orb30_sl_points": 10.0,
+        "scalp_orb30_target_points": 20.0,
+        "scalp_orb30_direction_filter": False,
+        "scalp_orb30_use_filters": False,
+        "scalp_orb30_gap_max_pct": 0.8,
+        "scalp_h2_enabled": False,
+        "scalp_h2_min_adx": 18.0,
+        "scalp_h2_rsi_bull": 50.0,
+        "scalp_h2_rsi_bear": 50.0,
+        "scalp_h2_sl_points": 12.0,
+        "scalp_h2_target_points": 20.0,
+        "scalp_h2_lookback": 10,
+        "scalp_h2_use_htf": True,
         "mode": "paper",
     },
     "ai": {
@@ -300,9 +316,52 @@ def get_settings(redact: bool = True) -> dict[str, Any]:
         if key:
             out["ai"][role]["api_key"] = f"{key[:4]}...{key[-4:]}" if len(key) > 10 else "••••"
     b = out["broker"]
+    raw_broker = merged.get("broker") or {}
+    token_present = bool(raw_broker.get("access_token"))
     for f in ("api_key", "api_secret", "access_token"):
         if b.get(f):
             b[f] = "••••"
+    # Surface Upstox token validity so the UI can warn before the daily
+    # 03:30 IST expiry instead of discovering it at the opening bell.
+    try:
+        from datetime import datetime as _dt, time as _time, timedelta as _td
+        from backend.market.calendar import IST as _IST, is_trading_day as _is_td, next_trading_day as _next_td
+        now = _dt.now(_IST)
+        exp_raw = str(b.get("token_expires_at") or "")
+        exp_dt = None
+        if exp_raw:
+            try:
+                exp_dt = _dt.fromisoformat(exp_raw.replace("Z", "+00:00"))
+                if exp_dt.tzinfo is None:
+                    exp_dt = exp_dt.replace(tzinfo=_IST)
+            except Exception:
+                exp_dt = None
+        if token_present and exp_dt is None:
+            from backend.market import upstox as _up
+            exp_dt = _dt.fromisoformat(_up.token_expiry())
+            b["token_expires_at"] = exp_dt.isoformat()
+        expired = bool(exp_dt and exp_dt <= now)
+        if token_present and exp_dt is not None:
+            in_live = _is_td(now.date()) and _time(9, 15) <= now.time() <= _time(15, 30)
+            if in_live:
+                refresh_needed = expired
+            else:
+                if _is_td(now.date()) and now.time() < _time(9, 15):
+                    open_day = now.date()
+                else:
+                    open_day = _next_td(now.date())
+                next_open = _dt.combine(open_day, _time(9, 15), tzinfo=_IST)
+                refresh_needed = expired or exp_dt < next_open
+            b["token_present"] = True
+            b["token_expired"] = expired
+            b["token_refresh_needed"] = refresh_needed
+            b["token_hours_left"] = round((exp_dt - now).total_seconds() / 3600, 1)
+        else:
+            b["token_present"] = token_present
+            b["token_expired"] = expired
+            b["token_refresh_needed"] = False
+    except Exception:
+        pass
     return out
 
 

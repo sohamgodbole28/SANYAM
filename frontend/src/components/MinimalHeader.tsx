@@ -29,6 +29,9 @@ export default function MinimalHeader() {
   const fastScan = settings?.risk?.decision_trigger === "instant";
   const scanSeconds = Number(settings?.risk?.decision_scan_seconds || 5);
   const active = activePreset(settings?.risk);
+  const brokerInfo: any = (settings as any)?.broker || {};
+  const tokenExpired = !!brokerInfo.token_expired;
+  const tokenRefresh = !!brokerInfo.token_refresh_needed && !!brokerInfo.token_present;
   const stale = !!snapshot?.meta?.stale;
   const delayed = (!feed?.ok && !snapshot?.meta?.simulated) || stale;
   const feedLabel = !marketOpen
@@ -77,14 +80,24 @@ export default function MinimalHeader() {
               {marketOpen ? "OPEN" : preOpen ? "PRE-OPEN" : "CLOSED"}
             </Chip>
           </Tip>
-          <Tip side="bottom" text={!marketOpen ? (feedV3?.connected ? "Market closed. Upstox V3 feed is connected for the next session." : "Market closed.") : feed?.reason || "Upstox market data."}>
-            <Chip tone={marketOpen && delayed ? "down" : snapshot?.meta?.simulated ? "warn" : "info"}>{feedLabel}</Chip>
+          <Tip side="bottom" text={!marketOpen ? (tokenRefresh ? "Market closed. The Upstox token expires at 03:30 IST; refresh it in Settings → Data before 09:15." : feedV3?.connected ? "Market closed. Upstox V3 feed is connected." : "Market closed.") : feed?.reason || "Upstox market data."}>
+            <Chip tone={(marketOpen && delayed) || tokenExpired ? "down" : (tokenRefresh || snapshot?.meta?.simulated) ? "warn" : "info"}>{feedLabel}</Chip>
           </Tip>
+          {tokenRefresh && (
+            <Tip side="bottom" text="Upstox access tokens expire daily at 03:30 IST. Open Settings → Data and use Connect / Regenerate token or paste a fresh token before 09:15.">
+              <Chip tone={tokenExpired ? "down" : "warn"}>{tokenExpired ? "TOKEN EXPIRED" : "REFRESH TOKEN"}</Chip>
+            </Tip>
+          )}
           <Tip side="bottom" text={fastScan ? `Fast scan re-checks the live feed every ${scanSeconds}s. Setups still form on completed candles; the hard stop remains active.` : "Candle-close cadence. Click to enable fast scan."}>
             <button type="button" onClick={() => setFastScan(!fastScan)} className="cursor-pointer" aria-label="Toggle fast scan">
               <Chip tone={fastScan ? "warn" : "muted"}>{fastScan ? `${scanSeconds}S SCAN` : "CANDLE CLOSE"}</Chip>
             </button>
           </Tip>
+          {snapshot?.session?.is_expiry_day && (
+            <Tip side="bottom" text="Weekly expiry day. Contract selection favours ATM/1-strike ITM; after 13:00 it requires 1-strike ITM and theta/gamma protection tightens after 13:30.">
+              <Chip tone="warn">EXPIRY</Chip>
+            </Tip>
+          )}
           {marketOpen && risk && risk.level !== "GREEN" && (
             <Chip tone={risk.level === "RED" ? "down" : "warn"}>EVENT {risk.level}</Chip>
           )}
@@ -133,7 +146,7 @@ export default function MinimalHeader() {
                   );
                 })}
                 <div className="border-t border-[var(--color-line)] mt-1 pt-1 px-2.5 pb-1 text-[9.5px] text-[var(--color-dim)] leading-snug">
-                  23-session test, 1 position, full charges, reconstructed options. Evidence is a screen, not a guarantee.
+                  78-session walk-forward, 1 position, full charges, reconstructed options. Evidence is a screen, never a guarantee.
                 </div>
                 <button
                   type="button"

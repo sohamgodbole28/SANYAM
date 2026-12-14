@@ -25,7 +25,7 @@ export default function HypothesisCard({ h }: { h: any }) {
       <div className="text-[11px] leading-snug text-[var(--color-muted)]">{h.headline}</div>
 
       {h.trigger && (
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[10.5px]">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
           <div className="flex justify-between"><span className="text-[var(--color-dim)]">Trigger</span><span className="num text-right">{h.trigger.name} {fmt.num(h.trigger.price, 2)}</span></div>
           <div className="flex justify-between"><span className="text-[var(--color-dim)]">Distance</span><span className="num text-right">{fmt.num(h.trigger.distance_points, 0)} pts · {fmt.num(h.trigger.distance_pct, 2)}%</span></div>
           {h.target && <div className="flex justify-between"><span className="text-[var(--color-dim)]">First target</span><span className="num text-right">{h.target.name} {fmt.num(h.target.price, 2)}</span></div>}
@@ -34,7 +34,7 @@ export default function HypothesisCard({ h }: { h: any }) {
       )}
 
       {h.alternate?.trigger && (
-        <div className="rounded border border-[var(--color-line)] bg-[#0b0b0e] px-2 py-1.5 text-[9.5px] text-[var(--color-muted)]">
+        <div className="rounded border border-[var(--color-line)] bg-[#0b0b0e] px-2 py-1.5 text-[11px] text-[var(--color-muted)]">
           <b className={h.alternate.direction === "bullish" ? "text-[var(--color-up)]" : "text-[var(--color-down)]"}>
             Alternate {h.alternate.direction}:
           </b>{" "}
@@ -48,7 +48,7 @@ export default function HypothesisCard({ h }: { h: any }) {
           <div className="label flex items-center gap-1"><ArrowUpRight size={9} /> What must happen to trigger</div>
           <div className="space-y-1 mt-1">
             {h.needs.map((x: string, i: number) => (
-              <div key={i} className="flex gap-1.5 text-[10px] leading-snug text-[var(--color-muted)]">
+              <div key={i} className="flex gap-1.5 text-[11px] leading-snug text-[var(--color-muted)]">
                 <span className="mt-[5px] w-1 h-1 rounded-full bg-[var(--color-orange)] shrink-0" />
                 <span>{x}</span>
               </div>
@@ -62,7 +62,7 @@ export default function HypothesisCard({ h }: { h: any }) {
           <div className="label flex items-center gap-1"><Crosshair size={9} /> If it triggers</div>
           <div className="space-y-1 mt-1">
             {h.success_path.map((x: string, i: number) => (
-              <div key={i} className="flex gap-1.5 text-[10px] leading-snug text-[var(--color-muted)]">
+              <div key={i} className="flex gap-1.5 text-[11px] leading-snug text-[var(--color-muted)]">
                 <span className="num text-[var(--color-dim)]">{i + 1}.</span>
                 <span>{x}</span>
               </div>
@@ -72,7 +72,7 @@ export default function HypothesisCard({ h }: { h: any }) {
       )}
 
       {h.invalidation && (
-        <div className="rounded border border-[#5a2a2e] bg-[#2a1416] px-2 py-1.5 text-[9.5px] leading-snug text-[#f87171]">
+        <div className="rounded border border-[#5a2a2e] bg-[#2a1416] px-2 py-1.5 text-[11px] leading-snug text-[#f87171]">
           <b className="inline-flex items-center gap-1"><ShieldAlert size={9} /> Invalidation:</b> {h.invalidation}
         </div>
       )}

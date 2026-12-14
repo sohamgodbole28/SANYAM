@@ -67,6 +67,22 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_breakout_enabled": True,
     "scalp_pullback_enabled": True,
     "scalp_htf_filter": False,
+    "scalp_htf_neutral_min_score": 0.0,
+    "scalp_orb30_enabled": False,
+    "scalp_orb30_min_range": 40.0,
+    "scalp_orb30_sl_points": 10.0,
+    "scalp_orb30_target_points": 20.0,
+    "scalp_orb30_direction_filter": False,
+    "scalp_orb30_use_filters": False,
+    "scalp_orb30_gap_max_pct": 0.8,
+    "scalp_h2_enabled": False,
+    "scalp_h2_min_adx": 18.0,
+    "scalp_h2_rsi_bull": 50.0,
+    "scalp_h2_rsi_bear": 50.0,
+    "scalp_h2_sl_points": 12.0,
+    "scalp_h2_target_points": 20.0,
+    "scalp_h2_lookback": 10,
+    "scalp_h2_use_htf": True,
 }
 
 _SIDE_OPTION = {"bullish": "CE", "bearish": "PE"}
@@ -111,20 +127,28 @@ def _window_info(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str,
             now_hm = _hm((snap.get("meta") or {}).get("replay", {}).get("bar_time", "")[11:16])
         except Exception:
             now_hm = None
-    ok = _in_windows(now_hm, constraints.get("scalp_windows") or SCALP_DEFAULTS["scalp_windows"])
-    if now_hm is None:
-        label = "Window unknown"
-    elif ok and 13 * 60 + 30 <= now_hm <= 15 * 60:
-        label = "Afternoon scalp window"
-    elif ok:
-        label = "Morning scalp window"
-    else:
-        label = "Outside scalp windows"
+    windows = constraints.get("scalp_windows") or SCALP_DEFAULTS["scalp_windows"]
+    ok = _in_windows(now_hm, windows)
+    label = "Window unknown" if now_hm is None else "Outside scalp windows"
+    if now_hm is not None and ok:
+        for w in windows or []:
+            try:
+                a, b = _hm(w[0]), _hm(w[1])
+            except Exception:
+                continue
+            if a is not None and b is not None and a <= now_hm <= b:
+                if a >= 13 * 60:
+                    label = "Afternoon scalp window"
+                elif b <= 11 * 60 + 30:
+                    label = "Morning scalp window"
+                else:
+                    label = "All-day scalp window"
+                break
     return {
         "ok": ok,
         "label": label,
         "now": session.get("ist_time"),
-        "windows": constraints.get("scalp_windows") or SCALP_DEFAULTS["scalp_windows"],
+        "windows": windows,
     }
 
 
@@ -231,8 +255,22 @@ def _view(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
         range20 = max(float(b["h"]) for b in seg) - min(float(b["l"]) for b in seg)
 
     htf_ind = (snap.get("indicators") or {}).get("15m") or {}
+    tf_min = {"1m": 1, "3m": 3, "5m": 5}.get(tf, 5)
+    bar_complete = True
+    meta = snap.get("meta") or {}
+    if not meta.get("simulated") and work:
+        try:
+            now_iso = meta.get("real_ist") or meta.get("now_ist")
+            now_ts = datetime.fromisoformat(str(now_iso)).timestamp() if now_iso else None
+            last_t = float(work[-1]["t"])
+            if now_ts is not None:
+                bar_complete = now_ts >= last_t + tf_min * 60
+        except Exception:
+            bar_complete = True
     return {
         "tf": tf,
+        "bar_complete": bar_complete,
+        "bar_start": (work[-1] or {}).get("time") if work else None,
         "bars": bars,
         "work": work,
         "htf_align": htf_ind.get("ema_alignment"),
@@ -256,6 +294,8 @@ def _view(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
         "fut_vwap_series": fut_vwap_series,
         "range20": round(range20, 2),
         "window": _window_info(snap, constraints),
+        "prev_close": _f((snap.get("spot") or {}).get("prev_close")),
+        "day_open": _f(bars[0]["o"]) if bars else 0.0,
         "simulated": bool((snap.get("meta") or {}).get("simulated")),
         "replay": bool((snap.get("meta") or {}).get("replay")),
     }
@@ -386,6 +426,8 @@ def _context_for(side: str, view: dict[str, Any], constraints: dict[str, Any], c
             "volume_ratio": round(view["volume_ratio"], 2) if view["volume_ratio"] is not None else None,
             "range20": view["range20"],
             "window": view["window"],
+            "bar_complete": view.get("bar_complete", True),
+            "bar_start": view.get("bar_start"),
         },
     }
 
@@ -406,8 +448,11 @@ def _base_blocked(snap: dict[str, Any], view: dict[str, Any], constraints: dict[
     if minutes_left is not None and minutes_left <= 10:
         blocked.append(f"Only {minutes_left} min to close: no fresh entries in the last 10 minutes.")
     if not view["window"]["ok"]:
+        win_txt = ", ".join(
+            f"{w[0]}–{w[1]}" for w in (view["window"].get("windows") or []) if isinstance(w, (list, tuple)) and len(w) >= 2
+        ) or "configured windows"
         blocked.append(
-            f"Outside scalp windows (09:25–11:15 and 13:30–15:00 IST); now {view['window']['now']}."
+            f"Outside scalp windows ({win_txt} IST); now {view['window']['now']}."
         )
     return blocked
 
@@ -447,8 +492,8 @@ def _common_gates(view: dict[str, Any], side: str, constraints: dict[str, Any]) 
             blocked.append(f"Price is on the wrong side of VWAP ({view['vwap_price']:.1f} vs {view['vwap']:.1f}).")
     if constraints.get("scalp_htf_filter"):
         htf = view.get("htf_align")
-        if htf != side:
-            blocked.append(f"15m EMA alignment is {htf or 'n/a'} — trend filter needs {side}.")
+        if htf in {"bullish", "bearish"} and htf != side:
+            blocked.append(f"15m EMA alignment is {htf} — trend filter blocks {side}.")
     if view["rsi"] is not None:
         if side == "bullish" and view["rsi"] < rsi_bull:
             blocked.append(f"RSI {view['rsi']:.1f} < {rsi_bull:.0f}.")
@@ -656,40 +701,50 @@ def _pullback_candidate(view: dict[str, Any], side: str, constraints: dict[str, 
                 rej_idx, pat, trigger_price = idx - 1, pat_b, float(bars[idx - 1]["l"])
     if rej_idx is None or trigger_price is None:
         return None
-    lo_i = max(0, rej_idx - 5)
-    pull_idx = list(range(lo_i, rej_idx))
-    if not pull_idx or len(view["bars"]) < 7:
+    win_start = max(0, rej_idx - 5)
+    window = list(range(win_start, rej_idx))
+    if not window or len(view["bars"]) < 7:
         return None
-    seg = [bars[j] for j in pull_idx]
-    # Trend established before the pullback (9 above/below 21 with separation).
+    # Anchor the pullback at the most recent touch of the 9 EMA. Only closes from
+    # that touch through the rejection candle must hold the 21 EMA — bars before
+    # the pullback started are not part of it.
+    hold_tol = max(atr * 0.35, 5.0)
+    if side == "bullish":
+        touches = [j for j in window if float(bars[j]["l"]) <= float(e9s[j]) + tol]
+    else:
+        touches = [j for j in window if float(bars[j]["h"]) >= float(e9s[j]) - tol]
+    if not touches:
+        return None
+    touch_i = touches[-1]
+    pull_idx = list(range(touch_i, rej_idx)) or [touch_i]
     gap = float(e9s[rej_idx]) - float(e21s[rej_idx])
     if side == "bullish":
         if gap <= 0:
             return None
-        touched = any(float(bars[j]["l"]) <= float(e9s[j]) + tol for j in pull_idx)
-        held = all(float(bars[j]["c"]) >= float(e21s[j]) - tol for j in pull_idx + [rej_idx])
+        held = all(float(bars[j]["c"]) >= float(e21s[j]) - hold_tol for j in pull_idx + [rej_idx])
         swing = min(float(bars[j]["l"]) for j in pull_idx + [rej_idx])
         spot_sl = min(swing, float(e21s[rej_idx])) - 2.0
     else:
         if gap >= 0:
             return None
-        touched = any(float(bars[j]["h"]) >= float(e9s[j]) - tol for j in pull_idx)
-        held = all(float(bars[j]["c"]) <= float(e21s[j]) + tol for j in pull_idx + [rej_idx])
+        held = all(float(bars[j]["c"]) <= float(e21s[j]) + hold_tol for j in pull_idx + [rej_idx])
         swing = max(float(bars[j]["h"]) for j in pull_idx + [rej_idx])
         spot_sl = max(swing, float(e21s[rej_idx])) + 2.0
-    if not (touched and held):
+    if not held:
         return None
     blocked = list(base_blocked) + _common_gates(view, side, constraints)
     # RSI dip/hook: dipped toward 50-55 then back above 60 (mirror for bear).
     rsi_now = view["rsi"]
+    rsi_bull_th = _f(constraints.get("scalp_rsi_bull"), 60.0)
+    rsi_bear_th = _f(constraints.get("scalp_rsi_bear"), 40.0)
     rsi_vals = []
-    for j in range(max(0, rej_idx - 4), rej_idx + 1):
+    for j in range(max(0, rej_idx - 5), rej_idx + 1):
         v = rsi_fn(bars[: j + 1], 14)
         if v is not None:
             rsi_vals.append(v)
     if side == "bullish":
-        if rsi_now is not None and rsi_vals and not (min(rsi_vals) <= 60 and rsi_now >= 60):
-            blocked.append(f"RSI hook missing (dip min {min(rsi_vals):.1f}, now {rsi_now:.1f}; needs dip then ≥ 60).")
+        if rsi_now is not None and rsi_vals and not (min(rsi_vals) <= rsi_bull_th and rsi_now >= rsi_bull_th):
+            blocked.append(f"RSI hook missing (dip min {min(rsi_vals):.1f}, now {rsi_now:.1f}; needs dip then ≥ {rsi_bull_th:.0f}).")
         if pat is None or pat.get("strength", 0) < 2:
             # A strong rejection body is accepted when no named pattern fired.
             b = bars[rej_idx]
@@ -699,8 +754,8 @@ def _pullback_candidate(view: dict[str, Any], side: str, constraints: dict[str, 
             if not (float(b["c"]) > float(b["o"]) and wick_ok and body / rng >= 0.35):
                 blocked.append("No bullish rejection candle (hammer / engulfing) at the 9 EMA.")
     else:
-        if rsi_now is not None and rsi_vals and not (max(rsi_vals) >= 40 and rsi_now <= 40):
-            blocked.append(f"RSI hook missing (bounce max {max(rsi_vals):.1f}, now {rsi_now:.1f}; needs hook below 40).")
+        if rsi_now is not None and rsi_vals and not (max(rsi_vals) >= rsi_bear_th and rsi_now <= rsi_bear_th):
+            blocked.append(f"RSI hook missing (bounce max {max(rsi_vals):.1f}, now {rsi_now:.1f}; needs hook below {rsi_bear_th:.0f}).")
         if pat is None or pat.get("strength", 0) < 2:
             b = bars[rej_idx]
             rng = max(float(b["h"]) - float(b["l"]), 1e-9)
@@ -864,11 +919,222 @@ def _midday_box_candidate(view: dict[str, Any], side: str, constraints: dict[str
     )
 
 
-def evaluate_scalp(snap: dict[str, Any], constraints: dict[str, Any], daily_locked: bool = False,
-                   daily_lock_reason: str | None = None) -> list[dict[str, Any]]:
+def _orb30_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                     base_blocked: list[str], ctx: dict[str, Any]) -> dict[str, Any] | None:
+    """30-minute Opening Range Breakout (one trade/day, range filter, 2:1 RR).
+
+    Based on the Nifty 30-minute ORB research: first 30-minute high/low, skip
+    ranges under 40 points, skip >0.8% open gaps, first close beyond the range,
+    stop 10 premium points, target 20 premium points (2:1).
+    """
+    today = view["bars"]
+    tf_min = {"1m": 1, "3m": 3, "5m": 5}.get(view["tf"], 5)
+    need = max(6, 30 // tf_min)
+    if len(today) <= need:
+        return None
+    orb = today[:need]
+    or_high = max(float(b["h"]) for b in orb)
+    or_low = min(float(b["l"]) for b in orb)
+    width = or_high - or_low
+    blocked = list(base_blocked)
+    min_range = _f(constraints.get("scalp_orb30_min_range"), 40.0)
+    if width < min_range:
+        blocked.append(f"OR30 range {width:.0f} pts < {min_range:.0f} — tiny-range skip.")
+    prev = _f(view.get("prev_close"))
+    op = _f(view.get("day_open"))
+    gap_max = _f(constraints.get("scalp_orb30_gap_max_pct"), 0.8)
+    gap_pct = abs(op - prev) / prev * 100 if prev else 0.0
+    if gap_pct > gap_max:
+        blocked.append(f"Open gap {gap_pct:.2f}% > {gap_max:.2f}% — ORB skew skip.")
+    # one trade/day: if any prior post-OR candle closed beyond either edge, skip
+    for b in today[need:-1]:
+        if float(b["c"]) > or_high or float(b["c"]) < or_low:
+            return None
+    last = today[-1]
+    if side == "bullish" and not float(last["c"]) > or_high:
+        return None
+    if side == "bearish" and not float(last["c"]) < or_low:
+        return None
+    # opening-range candle direction
+    or_dir = "bullish" if float(today[need - 1]["c"]) >= float(today[0]["o"]) else "bearish"
+    if constraints.get("scalp_orb30_direction_filter") and side != or_dir:
+        blocked.append(f"OR30 direction filter: opening range was {or_dir}.")
+    if constraints.get("scalp_orb30_use_filters", False):
+        blocked += _common_gates(view, side, constraints)
+    if side == "bullish":
+        trigger = or_high
+        spot_sl = or_low
+        pat = _pattern_at(view["work"], len(view["work"]) - 1, "bullish")
+    else:
+        trigger = or_low
+        spot_sl = or_high
+        pat = _pattern_at(view["work"], len(view["work"]) - 1, "bearish")
+    sl_pts = _f(constraints.get("scalp_orb30_sl_points"), 10.0)
+    tgt_pts = _f(constraints.get("scalp_orb30_target_points"), 20.0)
+    cand = _make_candidate(
+        view, side, "scalp_orb30",
+        "ORB 30m Breakout" if side == "bullish" else "ORB 30m Breakdown",
+        "ORB30", "30-minute opening range breakout; skip tiny ranges and big gaps; 2:1 premium target.",
+        "OR30 HIGH" if side == "bullish" else "OR30 LOW",
+        trigger, spot_sl, constraints, ctx, blocked, pat,
+        {"setup_style": "orb30", "or_high": round(or_high, 2), "or_low": round(or_low, 2),
+         "or_width": round(width, 2), "target_points": tgt_pts, "sl_points": sl_pts},
+    )
+    base_score = 55.0
+    base_score += 10 if width >= 80 else 6 if width >= 60 else 0
+    if view.get("volume_ratio") is not None and view["volume_ratio"] >= 1.2:
+        base_score += 5
+    if constraints.get("scalp_orb30_use_filters", False):
+        base_score += min(12.0, ctx.get("score", 0) * 0.15)
+    cand["score"] = 45 if blocked else int(max(0, min(100, round(base_score))))
+    return cand
+
+
+def _h2_signal(bars: list[dict], j: int, side: str, e9s, e21s, tol: float) -> bool:
+    b = bars[j]
+    rng = max(float(b["h"]) - float(b["l"]), 1e-9)
+    body = abs(float(b["c"]) - float(b["o"]))
+    if body / rng < 0.35:
+        return False
+    if side == "bullish":
+        return float(b["c"]) > float(b["o"]) and float(b["c"]) >= float(e9s[j]) and float(b["l"]) <= float(e21s[j]) + tol
+    return float(b["c"]) < float(b["o"]) and float(b["c"]) <= float(e9s[j]) and float(b["h"]) >= float(e21s[j]) - tol
+
+
+def _h2_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                  base_blocked: list[str], ctx: dict[str, Any]) -> dict[str, Any] | None:
+    """Al Brooks-style second pullback (H2/L2) at the 20 EMA (EMA21 here).
+
+    Trend must be intact; two pullback attempts near the 20 EMA with the second
+    holding (higher low / lower high), then a signal bar closing back through
+    the 9 EMA; enter on the break of the signal bar extreme.
+    """
+    bars = view["work"]
+    if len(bars) < 35 or len(view["bars"]) < 5 or view["e9_series"] is None:
+        return None
+    e9s, e21s = view["e9_series"], view["e21_series"]
+    atr = view["atr"] or 0
+    tol = max(atr * 0.22, 4.0)
+    idx = len(bars) - 1
+    rej = None
+    pat = None
+    trigger = None
+    # Case A (live): signal on the last closed bar and spot breaks its extreme
+    if _h2_signal(bars, idx, side, e9s, e21s, tol):
+        if (side == "bullish" and view["spot"] > float(bars[idx]["h"])) or (side == "bearish" and view["spot"] < float(bars[idx]["l"])):
+            rej, trigger = idx, (float(bars[idx]["h"]) if side == "bullish" else float(bars[idx]["l"]))
+    # Case B (replay/next candle): previous bar was the signal, last bar breaks it
+    if rej is None and idx >= 1 and _h2_signal(bars, idx - 1, side, e9s, e21s, tol):
+        if (side == "bullish" and float(bars[idx]["h"]) > float(bars[idx - 1]["h"])) or (side == "bearish" and float(bars[idx]["l"]) < float(bars[idx - 1]["l"])):
+            rej = idx - 1
+            trigger = float(bars[idx - 1]["h"]) if side == "bullish" else float(bars[idx - 1]["l"])
+    if rej is None or trigger is None:
+        return None
+    look = int(constraints.get("scalp_h2_lookback") or 10)
+    w0 = max(0, rej - look)
+    # Trend: 9/21 aligned and 21 EMA sloping with the side
+    gap = float(e9s[rej]) - float(e21s[rej])
+    slope = float(e21s[rej]) - float(e21s[max(0, rej - 5)])
+    if side == "bullish" and not (gap > 0 and slope > 0):
+        return None
+    if side == "bearish" and not (gap < 0 and slope < 0):
+        return None
+    # Count pullback attempts that reached the 20 EMA zone and check the last holds.
+    attempts: list[tuple[int, float]] = []
+    prev_touch = False
+    for j in range(w0, rej):
+        b = bars[j]
+        if side == "bullish":
+            touch = float(b["l"]) <= float(e21s[j]) + tol
+            val = float(b["l"])
+        else:
+            touch = float(b["h"]) >= float(e21s[j]) - tol
+            val = float(b["h"])
+        if touch and not prev_touch:
+            attempts.append((j, val))
+        prev_touch = touch
+    if len(attempts) < 2:
+        return None
+    first_v, last_v = attempts[0][1], attempts[-1][1]
+    if side == "bullish" and last_v < first_v - tol:
+        return None
+    if side == "bearish" and last_v > first_v + tol:
+        return None
+    blocked = list(base_blocked)
+    min_atr = _f(constraints.get("scalp_min_atr"), 12.0)
+    if view["atr"] is None or view["atr"] < min_atr:
+        blocked.append(f"ATR below {min_atr:.0f}.")
+    h2_adx = _f(constraints.get("scalp_h2_min_adx"), 18.0)
+    if view["adx"] is None or view["adx"] < h2_adx:
+        blocked.append(f"H2 needs ADX ≥ {h2_adx:.0f} (now {view['adx'] or 0:.1f}).")
+    rsi_now = view["rsi"]
+    rb = _f(constraints.get("scalp_h2_rsi_bull"), 50.0)
+    rs = _f(constraints.get("scalp_h2_rsi_bear"), 50.0)
+    if rsi_now is not None:
+        if side == "bullish" and rsi_now < rb:
+            blocked.append(f"H2 RSI {rsi_now:.1f} < {rb:.0f}.")
+        if side == "bearish" and rsi_now > rs:
+            blocked.append(f"H2 RSI {rsi_now:.1f} > {rs:.0f}.")
+    if view["vwap"]:
+        wrong = (view["vwap_price"] < view["vwap"]) if side == "bullish" else (view["vwap_price"] > view["vwap"])
+        if wrong:
+            blocked.append("H2 price is on the wrong side of VWAP.")
+    if constraints.get("scalp_htf_filter", False) and constraints.get("scalp_h2_use_htf", True):
+        htf = view.get("htf_align")
+        if htf in {"bullish", "bearish"} and htf != side:
+            blocked.append(f"HTF {htf} blocks {side}.")
+    if side == "bullish":
+        swing = min(float(bars[j]["l"]) for j in range(w0, rej + 1))
+        spot_sl = min(swing, float(e21s[rej])) - 2.0
+        pat = _pattern_at(bars, rej, "bullish")
+    else:
+        swing = max(float(bars[j]["h"]) for j in range(w0, rej + 1))
+        spot_sl = max(swing, float(e21s[rej])) + 2.0
+        pat = _pattern_at(bars, rej, "bearish")
+    sl_pts = _f(constraints.get("scalp_h2_sl_points"), 12.0)
+    tgt_pts = _f(constraints.get("scalp_h2_target_points"), 20.0)
+    cand = _make_candidate(
+        view, side, "scalp_h2",
+        "20 EMA Second Pullback (H2)" if side == "bullish" else "20 EMA Second Pullback (L2)",
+        "H2/L2", "Trend intact; two pullbacks to the 20 EMA with the second holding; break of the signal bar.",
+        "H2 SIGNAL HIGH" if side == "bullish" else "L2 SIGNAL LOW",
+        trigger, spot_sl, constraints, ctx, blocked, pat,
+        {"setup_style": "h2", "attempts": len(attempts), "target_points": tgt_pts, "sl_points": sl_pts},
+    )
+    return cand
+
+
+def _strategy_registry(constraints: dict[str, Any]):
+    return [
+        ("scalp_pullback", "9/21 EMA Pullback", _pullback_candidate, True, constraints.get("scalp_pullback_enabled", True)),
+        ("scalp_breakout", "9/21 Breakout", _breakout_candidate, False, constraints.get("scalp_breakout_enabled", True)),
+        ("scalp_orb30", "ORB 30m", _orb30_candidate, False, constraints.get("scalp_orb30_enabled", False)),
+        ("scalp_h2", "20 EMA Second Pullback (H2/L2)", _h2_candidate, False, constraints.get("scalp_h2_enabled", False)),
+        ("scalp_orb", "ORB 15m", _orb_candidate, False, constraints.get("scalp_orb_enabled", False)),
+        ("scalp_vwap", "VWAP Reclaim", _vwap_candidate, False, constraints.get("scalp_vwap_enabled", False)),
+        ("scalp_midday_box", "Midday Range Breakout", _midday_box_candidate, False, constraints.get("scalp_midday_box_enabled", False)),
+    ]
+
+
+def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], daily_locked: bool = False,
+                            daily_lock_reason: str | None = None) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Evaluate every enabled strategy on the current bar (OR-style parallel monitor).
+
+    Returns (candidates, strategy_board). The board has one entry per enabled
+    strategy with its state on this scan: ACTIVE / BLOCKED / IDLE. Strategies are
+    re-evaluated every scan; no strategy is sticky, so the active call can move
+    from A to B as soon as A stops qualifying and B becomes valid.
+    """
     view = _view(snap, constraints)
+    registry = _strategy_registry(constraints)
+    floor = _f(constraints.get("min_confidence"), 62.0)
     if len(view["bars"]) < 30:
-        return []
+        board = [
+            {"strategy_id": sid, "name": name, "state": "IDLE", "score": 0,
+             "reason": "warming up (needs 30 bars)", "sides": []}
+            for sid, name, fn, ns, enabled in registry if enabled
+        ]
+        return [], board
     chain = snap.get("option_chain") or {}
     base_blocked = _base_blocked(snap, view, constraints, daily_locked, daily_lock_reason)
     out: list[dict[str, Any]] = []
@@ -877,23 +1143,53 @@ def evaluate_scalp(snap: dict[str, Any], constraints: dict[str, Any], daily_lock
         sides.append("bullish")
     if constraints.get("scalp_allow_short", True):
         sides.append("bearish")
+    per: dict[str, list[dict[str, Any]]] = {sid: [] for sid, *_ in registry}
     for side in sides:
         ctx = _context_for(side, view, constraints, chain)
-        setups = [
-            (_breakout_candidate, False, constraints.get("scalp_breakout_enabled", True)),
-            (_pullback_candidate, True, constraints.get("scalp_pullback_enabled", True)),
-            (_orb_candidate, False, constraints.get("scalp_orb_enabled", False)),
-            (_vwap_candidate, False, constraints.get("scalp_vwap_enabled", False)),
-            (_midday_box_candidate, False, constraints.get("scalp_midday_box_enabled", False)),
-        ]
-        for fn, needs_snap, enabled in setups:
+        for sid, name, fn, needs_snap, enabled in registry:
             if not enabled:
                 continue
             cand = fn(view, side, constraints, base_blocked, ctx, snap) if needs_snap else fn(view, side, constraints, base_blocked, ctx)
             if cand:
                 out.append(cand)
+                per[sid].append(cand)
+    neutral_floor = _f(constraints.get("scalp_htf_neutral_min_score"), 0.0)
+    if constraints.get("scalp_htf_filter") and view.get("htf_align") not in {"bullish", "bearish"} and neutral_floor > 0:
+        for c in out:
+            if c["score"] < neutral_floor and not c.get("blocked_reasons"):
+                c["blocked_reasons"].append(
+                    f"15m HTF neutral: needs score ≥ {neutral_floor:.0f} (now {c['score']})."
+                )
     out.sort(key=lambda c: c["score"], reverse=True)
-    return out
+    board: list[dict[str, Any]] = []
+    for sid, name, fn, needs_snap, enabled in registry:
+        if not enabled:
+            continue
+        cands = per.get(sid) or []
+        if not cands:
+            board.append({"strategy_id": sid, "name": name, "state": "IDLE", "score": 0,
+                          "reason": "no pattern on this bar", "sides": []})
+            continue
+        best = max(cands, key=lambda c: c["score"])
+        blocked = best.get("blocked_reasons") or []
+        if blocked:
+            state, reason = "BLOCKED", blocked[0]
+        elif best["score"] < floor:
+            state, reason = "BLOCKED", f"score {best['score']} below {floor:.0f}"
+        else:
+            state, reason = "ACTIVE", "setup valid"
+        board.append({
+            "strategy_id": sid, "name": name, "state": state,
+            "side": best["side"], "score": best["score"], "reason": reason,
+            "setup_name": best["name"], "setup_id": best["setup_id"],
+            "trigger": best.get("trigger_level"), "sides": sorted({c["side"] for c in cands}),
+        })
+    return out, board
+
+
+def evaluate_scalp(snap: dict[str, Any], constraints: dict[str, Any], daily_locked: bool = False,
+                   daily_lock_reason: str | None = None) -> list[dict[str, Any]]:
+    return evaluate_scalp_detailed(snap, constraints, daily_locked, daily_lock_reason)[0]
 
 
 def scalp_context(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
@@ -932,10 +1228,11 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
     atm = _f(chain.get("atm") or round(spot / 50) * 50)
     option_type = setup["option_type"]
     cands = premium_candidates(chain, spot, option_type, atm, 4, as_of=(snap.get("meta") or {}).get("trading_date"))
+    extra = setup.get("extra") or {}
     min_delta = _f(constraints.get("scalp_min_delta"), 0.50)
     max_delta = _f(constraints.get("scalp_max_delta"), 0.65)
-    target_points = _f(constraints.get("scalp_target_points"), 17.0)
-    sl_cap = _f(constraints.get("scalp_sl_points"), 9.0)
+    target_points = _f(extra.get("target_points"), _f(constraints.get("scalp_target_points"), 17.0))
+    sl_cap = _f(extra.get("sl_points"), _f(constraints.get("scalp_sl_points"), 9.0))
     max_lots = int(constraints.get("scalp_max_lots") or 1)
     budget = _f(constraints.get("budget"), 20000.0)
     max_loss = _f(constraints.get("max_loss_per_trade"), 1500.0)
@@ -1187,9 +1484,12 @@ def generate_scalp_signal(
         )
         view = _view(snap, constraints)
         ctx = scalp_context(snap, constraints)
+        _, pre_board = evaluate_scalp_detailed(snap, constraints)
         return {
             "action": "NO_TRADE", "direction": None, "setup": None, "contract": None,
             "confidence": 0, "confidence_kind": "preopen", "candidates": [],
+            "strategy_board": pre_board, "active_strategy": None,
+            "bar_complete": view.get("bar_complete", True),
             "context": ctx, "confluence": {"score": ctx["score"], "tier": ctx["tier"], "passed": ctx["passed"], "total": ctx["total"], "failed": ctx["failed"]},
             "no_trade_reasons": [reason],
             "warnings": ["Scalp entries start at 09:25 IST and run 09:25–11:15 and 13:30–15:00."],
@@ -1200,7 +1500,7 @@ def generate_scalp_signal(
         }
 
     view = _view(snap, constraints)
-    candidates = evaluate_scalp(snap, constraints, daily_locked, daily_lock_reason)
+    candidates, board = evaluate_scalp_detailed(snap, constraints, daily_locked, daily_lock_reason)
     floor = _f(constraints.get("min_confidence"), 62.0)
 
     def passes(c: dict[str, Any]) -> bool:
@@ -1243,6 +1543,8 @@ def generate_scalp_signal(
             "action": "NO_TRADE", "direction": None, "setup": None, "contract": None,
             "confidence": confidence,
             "confidence_kind": "setup_wait" if best_candidate else "readiness",
+            "strategy_board": board, "active_strategy": None,
+            "bar_complete": view.get("bar_complete", True),
             "candidates": candidates, "context": ctx, "confluence": confluence,
             "hypothesis": _scalp_hypothesis(snap, view, ctx, best_candidate, constraints),
             "no_trade_reasons": no_trade_reasons, "warnings": warnings,
@@ -1250,17 +1552,28 @@ def generate_scalp_signal(
             "event_risk": event_risk, "entry_window": _entry_window(session_now),
         }
 
-    contract = choose_scalp_contract(snap, best, constraints)
-    if not contract or contract.get("error"):
+    contract = None
+    contract_errors: list[str] = []
+    chosen = best
+    for cand in allowed:
+        ctry = choose_scalp_contract(snap, cand, constraints)
+        if ctry and not ctry.get("error"):
+            chosen, contract = cand, ctry
+            break
+        contract_errors.append(f"{cand['name']}: {(ctry or {}).get('error') or 'no strike'}")
+    best = chosen
+    if not contract:
         reasons = [
-            (contract or {}).get("error") or "Contract selection failed.",
-            *((contract or {}).get("detail") or [])[:3],
+            "No strike passes the scalping strike/delta/budget gates for any armed strategy.",
+            *contract_errors[:3],
             f"Top scalp setup: {best['name']} scored {best['score']}/100.",
         ]
         ctx = best.get("context") or scalp_context(snap, constraints)
         return {
             "action": "NO_TRADE", "direction": best["side"], "setup": best, "contract": None,
             "confidence": int(best["score"]), "confidence_kind": "setup_wait",
+            "strategy_board": board, "active_strategy": None,
+            "bar_complete": view.get("bar_complete", True),
             "candidates": candidates, "context": ctx, "confluence": best.get("confluence"),
             "hypothesis": _scalp_hypothesis(snap, view, ctx, best, constraints),
             "no_trade_reasons": reasons, "warnings": ["The setup is valid but no ATM/1-ITM strike passes the delta/budget/charge gates."],
@@ -1285,10 +1598,21 @@ def generate_scalp_signal(
     confidence = int(min(96, best["score"]))
     if _f(contract.get("spread_pct")) > 1.2:
         confidence = max(0, confidence - 2)
+    for b in board:
+        if b.get("strategy_id") == best.get("setup_id"):
+            b["chosen"] = True
+    active_strategy = {
+        "strategy_id": best.get("setup_id"), "name": best.get("name"),
+        "side": best.get("side"), "score": best.get("score"),
+        "trigger": best.get("trigger_level"),
+    }
     return {
         "action": f"BUY_{best['option_type']}",
         "direction": best["side"],
         "setup": best,
+        "strategy_board": board,
+        "active_strategy": active_strategy,
+        "bar_complete": view.get("bar_complete", True),
         "contract": contract,
         "confidence": confidence,
         "confidence_kind": "setup",

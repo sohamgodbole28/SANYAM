@@ -706,6 +706,7 @@ async def test_upstox() -> dict[str, Any]:
 async def broker_status() -> dict[str, Any]:
     settings = get_settings(redact=False)
     broker = settings.get("broker") or {}
+    safe = (get_settings(redact=True).get("broker") or {})
     provider = broker.get("provider", "none")
     token_present = bool(broker.get("access_token") or os.getenv("UPSTOX_ACCESS_TOKEN"))
     configured = provider == "upstox" and token_present
@@ -714,7 +715,10 @@ async def broker_status() -> dict[str, Any]:
         "configured": configured,
         "token_present": token_present,
         "token_updated_at": broker.get("token_updated_at"),
-        "token_expires_at": broker.get("token_expires_at"),
+        "token_expires_at": safe.get("token_expires_at") or broker.get("token_expires_at"),
+        "token_expired": safe.get("token_expired"),
+        "token_refresh_needed": safe.get("token_refresh_needed"),
+        "token_hours_left": safe.get("token_hours_left"),
         "redirect_uri": broker.get("redirect_uri"),
         "market_data": provider == "upstox" and token_present,
         "read_only": True,
@@ -907,7 +911,13 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
                         "scalp_windows", "scalp_breakout_windows", "scalp_pullback_windows",
                         "scalp_expiry_itm_after", "scalp_delta_target", "scalp_orb_enabled",
                         "scalp_vwap_enabled", "scalp_midday_box_enabled", "scalp_breakout_enabled",
-                        "scalp_pullback_enabled", "scalp_allow_long", "scalp_allow_short", "scalp_htf_filter"):
+                        "scalp_pullback_enabled", "scalp_allow_long", "scalp_allow_short", "scalp_htf_filter",
+                        "scalp_orb30_enabled", "scalp_orb30_min_range", "scalp_orb30_sl_points",
+                        "scalp_orb30_target_points", "scalp_orb30_direction_filter", "scalp_orb30_use_filters",
+                        "scalp_orb30_gap_max_pct", "scalp_h2_enabled", "scalp_h2_min_adx",
+                        "scalp_h2_rsi_bull", "scalp_h2_rsi_bear", "scalp_h2_sl_points",
+                        "scalp_h2_target_points", "scalp_h2_lookback", "scalp_h2_use_htf",
+                        "scalp_htf_neutral_min_score"):
                 if key in patch and patch[key] is not None:
                     run_constraints[key] = patch[key]
             if isinstance(patch.get("setup_min"), dict):

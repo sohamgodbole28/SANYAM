@@ -61,7 +61,9 @@ export default function AICallPanel() {
   const confidenceKind = (sig as any)?.confidence_kind;
   const ringLabel = confidenceKind === "readiness" ? "READY" : confidenceKind === "preopen" ? "PRE-OPEN" : "CONF";
   const trend = ctx?.htf?.ema || snapshot?.indicators?.["5m"]?.ema_alignment || "neutral";
-  const pattern = sig?.setup?.pattern?.name || snapshot?.patterns?.["5m"]?.slice(-1)?.[0]?.name || "—";
+  const board: any[] = (sig as any)?.strategy_board || [];
+  const switchedFrom = (sig as any)?.strategy_switch_from;
+  const forming = (sig as any)?.bar_complete === false || (ctx as any)?.scalp?.bar_complete === false;
 
   async function trade() {
     if (!sig?.id) return;
@@ -87,9 +89,16 @@ export default function AICallPanel() {
           <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--color-muted)]">TODAY&apos;S CALL</span>
           <Hint text="One decision at a time. Sanyam shows the highest-quality setup, or WAIT if none qualifies." />
         </div>
-        <span className="text-[10.5px] text-[var(--color-dim)] num">
-          {sig?.created_at || sig?.generated_at ? fmt.time(sig.created_at || sig.generated_at || "") : scanning ? "reading…" : "live"}
-        </span>
+        <div className="flex items-center gap-1.5">
+          {forming && (
+            <Tip text="Live forming candle: strategies are re-checked every scan and the call can switch to whichever strategy is active now. Paper entries need two consecutive confirmations.">
+              <Chip tone="warn">FORMING</Chip>
+            </Tip>
+          )}
+          <span className="text-[10.5px] text-[var(--color-dim)] num">
+            {sig?.created_at || sig?.generated_at ? fmt.time(sig.created_at || sig.generated_at || "") : scanning ? "reading…" : "live"}
+          </span>
+        </div>
       </div>
 
       <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
@@ -114,15 +123,18 @@ export default function AICallPanel() {
                   {label.text}
                 </div>
                 <div className="text-[11.5px] text-[var(--color-muted)] mt-1.5 truncate">
-                  {isBuy && c ? `${c.strike} ${c.option_type} · ${c.expiry || ""}` : sig?.setup?.name || "No qualified setup"}
+                  {isBuy && c ? `${c.strike} ${c.option_type} · ${c.expiry || ""}` : sig?.setup?.name || (board.length ? `Monitoring ${board.length} strateg${board.length === 1 ? "y" : "ies"} · WAIT` : "No qualified setup")}
                 </div>
+                {isBuy && sig?.setup?.name && (
+                  <div className="text-[10.5px] text-[var(--color-dim)] mt-0.5 truncate">{sig.setup.name}</div>
+                )}
               </div>
             </div>
             {sig && (
               <Tip
                 text={confidenceKind === "readiness"
-                  ? "Scalp checklist: 9/21 EMA, VWAP, ADX, RSI, ATR, futures volume and the session window. This is not a trade confidence until a setup triggers."
-                  : "Confidence score from the deterministic engine: setup quality, confluence, trend and option-chain confirmation. 80+ is strong, 65–79 is acceptable, below 65 is usually WAIT."}
+                  ? "Scalp readiness from the 8-filter checklist. Not a trade confidence until a setup triggers."
+                  : "Deterministic setup score from the active strategy and checklist. 80+ strong, 65–79 acceptable, below 65 WAIT."}
                 side="left"
               >
                 <Ring value={sig.confidence} label={ringLabel} />
@@ -195,6 +207,11 @@ export default function AICallPanel() {
         {tab === "why" && sig && (
           <div className="space-y-2 animate-in">
             <HypothesisCard h={(sig as any).hypothesis} />
+            {switchedFrom && (
+              <div className="rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-2 text-[11px] leading-snug text-[var(--color-warn)]">
+                <b>Adaptive switch:</b> {switchedFrom.name} is no longer the active setup. The call now uses <b>{sig?.setup?.name || "the current strategy"}</b>. All enabled strategies are re-checked every scan.
+              </div>
+            )}
             <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">engine rationale</span>}>Why this call</SectionTitle>
             {(sig.rationale || []).slice(0, 4).map((r, i) => (
               <div key={i} className="flex gap-2 text-[11px] leading-snug">
@@ -225,7 +242,32 @@ export default function AICallPanel() {
 
         {tab === "checklist" && sig && (
           <div className="space-y-3 animate-in">
-            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-[var(--color-muted)]">
+            {!!board.length && (
+              <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-2.5">
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Strategy monitor</span>
+                  <span className="text-[9.5px] text-[var(--color-dim)]">all enabled · every scan</span>
+                </div>
+                <div className="space-y-1">
+                  {board.map((b: any) => (
+                    <div key={b.strategy_id} title={b.reason} className={clsx("flex items-center justify-between gap-2 rounded px-2 py-1.5 text-[11px]", b.chosen ? "border border-[#245233] bg-[#12251a]" : "border border-transparent bg-[#0e0e12]")}>
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className={clsx("w-1.5 h-1.5 rounded-full shrink-0", b.state === "ACTIVE" ? "bg-[var(--color-up)]" : b.state === "BLOCKED" ? "bg-[var(--color-warn)]" : "bg-[#3a3a44]")} />
+                        <span className="truncate">{b.name}</span>
+                        {b.side && <span className="text-[9.5px] text-[var(--color-dim)]">{b.side === "bullish" ? "CE" : "PE"}</span>}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {b.chosen && <span className="text-[9.5px] font-semibold text-[var(--color-up)]">CALL</span>}
+                        <span className={clsx("text-[9.5px] font-semibold", b.state === "ACTIVE" ? "text-[var(--color-up)]" : b.state === "BLOCKED" ? "text-[var(--color-warn)]" : "text-[var(--color-dim)]")}>{b.state}</span>
+                        {b.score ? <span className="num text-[10px] text-[var(--color-dim)]">{b.score}</span> : null}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-1.5 text-[9.5px] leading-snug text-[var(--color-dim)]">The active strategy sets the call; when it stops qualifying, the next valid strategy can take over on any scan.</div>
+              </div>
+            )}
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px] text-[var(--color-muted)]">
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Setup</span><span className="text-right">{sig.setup?.name || "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Timeframe</span><span>{sig.setup?.timeframe || "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Spread</span><span className="num">{c?.spread_pct != null ? `${c.spread_pct}%` : "—"}</span></div>
@@ -265,13 +307,13 @@ export default function AICallPanel() {
                         {chk.ok ? <Check size={9} /> : <XCircle size={9} />}
                       </span>
                       <div className="min-w-0">
-                        <span className={clsx("font-semibold", chk.ok ? "text-[var(--color-muted)]" : "text-[var(--color-down)]")}>
+                        <span className={clsx("font-semibold text-[11.5px]", chk.ok ? "text-[var(--color-muted)]" : "text-[var(--color-down)]")}>
                           {String(chk.name || "").replaceAll("_", " ")}
                         </span>
-                        <span className={clsx("ml-1 text-[9.5px]", chk.ok ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                        <span className={clsx("ml-1 text-[10px]", chk.ok ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
                           {chk.ok ? "PASS" : "FAIL"}
                         </span>
-                        <div className="text-[9.5px] text-[var(--color-dim)] leading-snug">{chk.detail}</div>
+                        <div className="text-[10.5px] text-[var(--color-dim)] leading-snug">{chk.detail}</div>
                       </div>
                     </div>
                   ))}
@@ -321,11 +363,15 @@ export default function AICallPanel() {
                 onClick={() => s.id && setTraceId(Number(s.id))}
                 className="w-full flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22] px-2.5 py-2 text-[11px] text-left"
               >
-                <div className="flex items-center gap-2">
-                  <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
-                    {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
-                  </span>
-                  <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}</span>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
+                      {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
+                    </span>
+                    <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}</span>
+                    {(s as any).strategy_switch_from && <span className="text-[9.5px] text-[var(--color-warn)]">SWITCH</span>}
+                  </div>
+                  <div className="text-[10px] text-[var(--color-dim)] truncate mt-0.5">{s.setup?.name || "No qualified setup"}</div>
                 </div>
                 <div className="flex items-center gap-3 text-[var(--color-dim)] num">
                   <span>{s.confidence}</span>

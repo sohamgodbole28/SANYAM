@@ -228,7 +228,15 @@ class MarketService:
             expiry = nearest_expiry(d)
             exp = datetime.fromisoformat(expiry["date"]).date()
             days = max((exp - d).days + 1, 1)
-            chain = make_option_chain(spot, d, "range", vix or 14.0, candles[0]["o"], _derive_pivots(candles, prior), atm=round(spot / 50) * 50)
+            try:
+                piv = _derive_pivots(candles, prior)
+                import math as _math
+                if any(not _math.isfinite(float(v)) for v in piv.values()):
+                    raise ValueError("non-finite pivots")
+            except Exception:
+                from backend.quant.pivots import fibonacci_pivots
+                piv = fibonacci_pivots(spot, spot, spot)
+            chain = make_option_chain(spot, d, "range", vix or 14.0, candles[0]["o"], piv, atm=round(spot / 50) * 50)
             chain["source"] = "synthetic"
             chain["synthetic"] = True
         chain["chain_timestamp"] = now.timestamp() if chain.get("source") != "synthetic" else None

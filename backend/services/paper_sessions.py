@@ -127,11 +127,16 @@ def log_decision(
         "ai": {"verdict": ai.get("verdict"), "adjustment": ai.get("confidence_adjustment"), "key_risk": ai.get("key_risk")},
         "duplicate_of": signal.get("duplicate_of"),
         "hypothesis": signal.get("hypothesis"),
+        "strategy_board": signal.get("strategy_board"),
+        "active_strategy": signal.get("active_strategy"),
+        "strategy_switch_from": signal.get("strategy_switch_from"),
+        "bar_complete": signal.get("bar_complete"),
         "skip_reason": skip_reason,
         "execution": execution,
         "scan_meta": {
             k: (signal.get("scan_meta") or {}).get(k)
-            for k in ("scan_id", "source", "source_label", "simulated", "feed_health", "generated_at")
+            for k in ("scan_id", "source", "source_label", "simulated", "feed_health",
+                      "generated_at", "bar_complete", "active_strategy", "trigger")
             if (signal.get("scan_meta") or {}).get(k) is not None
         },
         "market": {

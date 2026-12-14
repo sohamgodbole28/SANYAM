@@ -1,0 +1,155 @@
+import unittest
+from unittest.mock import patch
+
+from backend.quant.engine import DEFAULT_CONSTRAINTS, generate_signal
+from backend.quant.scalping import evaluate_scalp_detailed
+from backend.replay.session import ReplaySession
+
+
+class AdaptiveStrategyBoardTest(unittest.TestCase):
+    def test_defaults_keep_research_strategies_off(self):
+        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_orb30_enabled"))
+        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_h2_enabled"))
+        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_orb_enabled"))
+        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_vwap_enabled"))
+
+    def test_board_lists_every_enabled_strategy_with_valid_state(self):
+        snap = ReplaySession("2026-12-11", "simulator").snapshot(180)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "scalp_orb30_enabled": True,
+            "scalp_h2_enabled": True,
+            "scalp_htf_filter": True,
+            "scalp_windows": [["09:25", "15:00"]],
+        }
+        cands, board = evaluate_scalp_detailed(snap, constraints)
+        ids = {b["strategy_id"] for b in board}
+        self.assertEqual(ids, {"scalp_pullback", "scalp_breakout", "scalp_orb30", "scalp_h2"})
+        for b in board:
+            self.assertIn(b["state"], {"ACTIVE", "BLOCKED", "IDLE"})
+            self.assertIn("reason", b)
+        # Every candidate must be represented on the board.
+        for c in cands:
+            self.assertIn(c["setup_id"], ids)
+
+        sig = generate_signal(snap, constraints, daily_locked=False)
+        self.assertIn("strategy_board", sig)
+        self.assertIn("bar_complete", sig)
+        self.assertEqual({b["strategy_id"] for b in sig["strategy_board"]}, ids)
+        if str(sig.get("action", "")).startswith("BUY"):
+            chosen = [b for b in sig["strategy_board"] if b.get("chosen")]
+            self.assertEqual(len(chosen), 1)
+            self.assertEqual(chosen[0]["strategy_id"], sig["setup"]["setup_id"])
+            active = sig.get("active_strategy") or {}
+            self.assertEqual(active.get("strategy_id"), sig["setup"]["setup_id"])
+
+    def test_forming_bar_marker_is_present(self):
+        snap = ReplaySession("2026-12-11", "simulator").snapshot(180)
+        sig = generate_signal(snap, DEFAULT_CONSTRAINTS, daily_locked=False)
+        self.assertIn("bar_complete", sig)
+        self.assertIn("bar_complete", (sig.get("context") or {}).get("scalp") or {})
+
+
+    def test_strategy_switch_is_detected_only_when_setup_changes(self):
+        from backend.services.signals import annotate_strategy_switch
+
+        calls = []
+
+        class Events:
+            @staticmethod
+            def log_event(kind, detail):
+                calls.append((kind, detail))
+
+        from datetime import datetime
+        from backend.market.calendar import IST
+        today = datetime.now(IST).date().isoformat()
+        prev = [{
+            "id": 10, "action": "BUY_PE", "status": "ACTIVE",
+            "created_at": f"{today}T10:05:00",
+            "setup": {"setup_id": "scalp_breakout", "name": "9/21 Breakout"},
+        }]
+        same = {"action": "BUY_PE", "id": 11,
+                "setup": {"setup_id": "scalp_breakout", "name": "9/21 Breakout"}}
+        changed = {"action": "BUY_PE", "id": 12,
+                   "setup": {"setup_id": "scalp_pullback", "name": "9/21 EMA Pullback"},
+                   "warnings": []}
+        with patch("backend.services.signals.list_signals", return_value=prev):
+            self.assertFalse(annotate_strategy_switch(same, Events))
+            self.assertTrue(annotate_strategy_switch(changed, Events))
+        self.assertEqual(changed["strategy_switch_from"]["setup_id"], "scalp_breakout")
+        self.assertEqual(changed["strategy_switch_from"]["name"], "9/21 Breakout")
+        self.assertEqual(changed["warnings"][0], "Adaptive switch: 9/21 Breakout -> 9/21 EMA Pullback.")
+        self.assertEqual(calls, [("strategy_switch", "scalp_breakout -> scalp_pullback")])
+
+    def test_pending_confirmation_key_includes_setup_and_contract(self):
+        from backend.services.autonomous import _signal_key
+        a = {"action": "BUY_PE", "setup": {"setup_id": "scalp_breakout"},
+             "contract": {"strike": 25900, "option_type": "PE"}}
+        b = {"action": "BUY_PE", "setup": {"setup_id": "scalp_pullback"},
+             "contract": {"strike": 25900, "option_type": "PE"}}
+        c = {"action": "BUY_PE", "setup": {"setup_id": "scalp_breakout"},
+             "contract": {"strike": 25900, "option_type": "PE"}}
+        self.assertNotEqual(_signal_key(a), _signal_key(b))
+        self.assertEqual(_signal_key(a), _signal_key(c))
+
+
+    def test_decision_log_preserves_strategy_board_and_switch(self):
+        from unittest.mock import patch
+        from backend.services import paper_sessions
+
+        captured = {}
+        def fake_append(name, row):
+            captured[name] = row
+        sig = {
+            "id": 5, "action": "BUY_PE", "confidence": 88,
+            "setup": {"setup_id": "scalp_pullback", "name": "9/21 EMA Pullback",
+                      "timeframe": "5m"},
+            "contract": {"strike": 25850, "option_type": "PE"},
+            "strategy_board": [{"strategy_id": "scalp_pullback", "state": "ACTIVE",
+                                "chosen": True, "score": 88}],
+            "active_strategy": {"strategy_id": "scalp_pullback"},
+            "strategy_switch_from": {"setup_id": "scalp_breakout", "name": "9/21 Breakout"},
+            "bar_complete": False,
+        }
+        with patch.object(paper_sessions, "_append", side_effect=fake_append):
+            paper_sessions.log_decision(sig, "instant")
+        row = captured["decisions"]
+        self.assertEqual(row["strategy_board"], sig["strategy_board"])
+        self.assertEqual(row["active_strategy"], sig["active_strategy"])
+        self.assertEqual(row["strategy_switch_from"]["setup_id"], "scalp_breakout")
+        self.assertFalse(row["bar_complete"])
+
+    def test_today_replay_takes_the_midday_pullback(self):
+        """Regression: 14 Dec 2026 must arm the 12:05 PE pullback when the
+        full Upstox session is present (the old pullback window + strict HTF
+        filter blocked it). Skipped if the dataset is not imported."""
+        try:
+            from backend.datasets.store import list_datasets
+            from backend.replay.dataset_session import DatasetSession
+        except Exception:
+            self.skipTest("dataset store unavailable")
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-12-14" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-12-14 Upstox dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "12:05"), None)
+        self.assertIsNotNone(idx)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp",
+            "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_target_points": 20,
+            "scalp_sl_points": 12,
+            "scalp_htf_filter": True,
+            "min_confidence": 62,
+        }
+        snap = sess.snapshot(idx)
+        sig = generate_signal(snap, constraints, daily_locked=False)
+        self.assertEqual(sig["action"], "BUY_PE")
+        self.assertEqual(sig["setup"]["setup_id"], "scalp_pullback")
+
+
+if __name__ == "__main__":
+    unittest.main()

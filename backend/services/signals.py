@@ -38,6 +38,59 @@ def _publish_live(signal: dict[str, Any], origin: str, persisted: bool) -> None:
         pass
 
 
+def annotate_strategy_switch(signal: dict[str, Any], paper_sessions_ref: Any = None) -> bool:
+    """Mark a BUY call whose strategy differs from the previous persisted BUY.
+
+    Returns True when a switch was detected. Safe to call once per persisted
+    signal; compares only against saved signals, never fast probes.
+    """
+    try:
+        cur_setup = signal.get("setup") or {}
+        cur_id = cur_setup.get("setup_id")
+        sig_id = signal.get("id")
+        today = datetime.now(IST).date().isoformat()
+        prev_buys = [
+            x for x in list_signals(12)
+            if str(x.get("action", "")).startswith("BUY")
+            and (x.get("setup") or {}).get("setup_id")
+            and x.get("id") != sig_id
+            and not x.get("duplicate_of")
+            and str(x.get("created_at") or "")[:10] == today
+        ]
+        if not prev_buys or not cur_id:
+            return False
+        prev = prev_buys[0]
+        prev_setup = prev.get("setup") or {}
+        prev_id = prev_setup.get("setup_id")
+        if prev_id == cur_id:
+            return False
+        signal["strategy_switch_from"] = {
+            "signal_id": prev.get("id"),
+            "setup_id": prev_id,
+            "name": prev_setup.get("name") or prev_id,
+        }
+        note = (
+            f"Adaptive switch: {prev_setup.get('name') or prev_id} -> "
+            f"{cur_setup.get('name') or cur_id}."
+        )
+        warnings = list(signal.get("warnings") or [])
+        if note not in warnings:
+            warnings.append(note)
+        signal["warnings"] = warnings
+        ref = paper_sessions_ref
+        if ref is None:
+            try:
+                from backend.services import paper_sessions as ref
+            except Exception:
+                ref = None
+        if ref is not None:
+            ref.log_event("strategy_switch", f"{prev_id} -> {cur_id}")
+        return True
+    except Exception as exc:
+        log.debug("strategy switch check skipped: %s", exc)
+        return False
+
+
 async def execute_scan(
     pivot_ref: str = "spot",
     scenario: str | None = None,
@@ -107,6 +160,8 @@ async def execute_scan(
         "daily_lock": lock,
         "trigger": "instant" if fast else "candle_close",
         "generated_at": signal.get("generated_at"),
+        "bar_complete": signal.get("bar_complete", True),
+        "active_strategy": signal.get("active_strategy"),
     }
     if fast:
         signal.setdefault("warnings", []).insert(
@@ -128,9 +183,17 @@ async def execute_scan(
         },
         "event_risk": snap["event_risk"],
     }
+    # --- Adaptive strategy handoff ------------------------------------
+    # Every scan re-evaluates all enabled strategies. The switch note is only
+    # computed when a call is about to be persisted, so 5-second fast probes do
+    # not spam the audit log with the same handoff.
+    if persist and signal.get("action", "").startswith("BUY") and signal.get("contract"):
+        annotate_strategy_switch(signal, paper_sessions)
+
     # --- Same-setup cooldown -------------------------------------------
     # Auto-scan every minute must not flood the journal with identical cards.
-    # Reuse the active card for 15 minutes if action + setup + contract match.
+    # Reuse the active card for 15 minutes if action + setup + contract + the
+    # active profile match.
     if signal.get("action", "").startswith("BUY") and signal.get("contract"):
         try:
             from datetime import datetime as _dt
@@ -140,9 +203,20 @@ async def execute_scan(
                 created = _dt.fromisoformat(str(prev.get("created_at") or "").replace("Z", ""))
                 prev_constraints = prev.get("constraints") or {}
                 new_constraints = signal.get("constraints") or {}
-                same_profile = (
-                    bool(prev_constraints.get("context_mode")) == bool(new_constraints.get("context_mode"))
-                    and int(prev_constraints.get("min_confluence") or 6) == int(new_constraints.get("min_confluence") or 6)
+                profile_keys = [
+                    "strategy_mode", "context_mode", "min_confluence", "min_confidence",
+                    "scalp_timeframe", "scalp_target_points", "scalp_sl_points",
+                    "scalp_htf_filter", "scalp_windows", "scalp_breakout_enabled",
+                    "scalp_pullback_enabled", "scalp_orb_enabled", "scalp_orb30_enabled",
+                    "scalp_h2_enabled", "scalp_vwap_enabled", "scalp_midday_box_enabled",
+                    "scalp_allow_long", "scalp_allow_short", "scalp_min_adx",
+                    "scalp_min_atr", "scalp_rsi_bull", "scalp_rsi_bear",
+                    "scalp_htf_neutral_min_score",
+                ]
+                same_profile = all(
+                    (bool(prev_constraints.get(k)) if k == "context_mode" else prev_constraints.get(k))
+                    == (bool(new_constraints.get(k)) if k == "context_mode" else new_constraints.get(k))
+                    for k in profile_keys
                 )
                 same = (
                     prev.get("status") == "ACTIVE"

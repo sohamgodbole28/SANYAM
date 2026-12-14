@@ -1,4 +1,4 @@
-# Scalping engine — implementation map (14 Dec 2026)
+# Scalping engine — implementation map (15 Dec 2026)
 
 Source: `Scalping indicators for algo.docx` (project root). This lab build replaces
 the pivot setup engine with the document's 9/21 EMA scalping method.
@@ -71,20 +71,41 @@ prepends the previous session's 1m candles (spot and futures) for indicator
 calculation, while VWAP/opening-range/volume stay session-only. Replay datasets
 use the previous available dataset for the same warm-up.
 
-## 8. Initial validation snapshot
+## 8. Validation snapshot (78 real Upstox sessions, 15 Dec 2026)
 
-23 Upstox/yahoo sessions, reconstructed options where needed, 1 lot, target +17,
-stop 9, after charges:
+The first 23-session screen was overfit. With 55 additional unseen sessions the
+lead profile is 5m, all-day, pullback only, 15m HTF, +20 / −15:
 
-| Timeframe | Trades | Win rate | Net | PF | Max DD |
+| Variant | Trades | Win rate | Net | PF | Max DD |
 |---|---:|---:|---:|---:|---:|
-| 5m | 8 | 25.0% | −₹1,623 | 0.61 | ₹2,867 |
-| 3m | 16 | 37.5% | +₹1,511 | 1.27 | ₹2,573 |
+| **Lead: pullback only, +20/−15** | 75 | 41.3% | +₹5,170 | 1.14 | ₹8,790 |
+| Pullback only, +20/−12 | 79 | 36.7% | +₹4,567 | 1.13 | ₹8,532 |
+| Old lead: pullback + breakout, +20/−12 | 82 | 35.4% | +₹3,261 | 1.09 | ₹8,641 |
+| Document 17/9 baseline | 49 | 30.6% | −₹2,364 | 0.86 | ₹6,829 |
 
-Sample is far too small to call an edge. 5m is the lab default for stability;
-3m is available in Settings. This needs a longer walk-forward before any live use.
+Holdout (54 unseen sessions for the lead): −₹225, PF 0.99. Monthly: Aug −₹1,681,
+Sep −₹1,486, Oct +₹8,386, Nov −₹130, Dec +₹80. The edge is thin and October-led;
+this is a forward-paper screen, not proof of durable profitability. See
+`docs/SCALPING_STRESS_TEST.md` and `docs/STRATEGY_RESEARCH.md`.
 
-## 9. Caveats
+## 9. Parallel adaptive monitoring
+
+- `evaluate_scalp_detailed()` evaluates every enabled strategy on every scan
+  (including the forming candle) and returns candidates + a per-strategy board
+  (ACTIVE / BLOCKED / IDLE, side, score, reason).
+- `generate_scalp_signal()` uses OR logic (any enabled strategy can trigger),
+  tries candidates in score order with contract fallback, marks the chosen
+  strategy and publishes `active_strategy`, `strategy_board` and `bar_complete`.
+- `signals.py` detects a same-day handoff from the previous persisted BUY's
+  `setup_id` to the new one, attaches `strategy_switch_from`, appends a warning
+  and logs a `strategy_switch` event. Decision logs keep the board and switch.
+- Fast-scan confirmation is keyed by action + setup_id + strike + option_type;
+  if the active setup changes before two confirmations, pending is reset and
+  logged as `instant_pending_reset`.
+- UI: FORMING chip, active strategy name, adaptive-switch note, and the Strategy
+  monitor in the Checklist tab. Trace modal shows the same board and switch.
+
+## 10. Caveats
 
 - Replay datasets have no futures volume, so VWAP falls back to a spot equal-weight
   proxy and the volume filter is neutral in backtests. Live uses real futures data.

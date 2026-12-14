@@ -1,6 +1,7 @@
-// Tested scalp profiles. Evidence numbers come from the 23-session
-// Upstox/yahoo walk-forward (one position, full charges, reconstructed options
-// where the chain archive has no coverage). They are screens, not a promise.
+// Tested scalp profiles. Evidence numbers come from the 78-session real Upstox
+// walk-forward (one position, full charges, reconstructed options). The 55
+// sessions added after the first 23-session screen are reported as holdout in
+// each caveat. Profiles are screens, not a promise.
 
 export type PresetEvidence = {
   sessions: number;
@@ -37,6 +38,8 @@ const BASE: Record<string, any> = {
   scalp_min_delta: 0.5,
   scalp_max_delta: 0.65,
   scalp_orb_enabled: false,
+  scalp_orb30_enabled: false,
+  scalp_h2_enabled: false,
   scalp_vwap_enabled: false,
   scalp_midday_box_enabled: false,
   scalp_allow_long: true,
@@ -65,26 +68,34 @@ export const PRESETS: Preset[] = [
   {
     id: "lab_best",
     name: "Lab Best",
-    tagline: "5m · all day · HTF · +20 / −12",
-    patch: { ...BASE, scalp_sl_points: 12 },
-    evidence: { sessions: 23, trades: 11, win: 54.5, net: 4298, pf: 2.07, dd: 1621 },
-    caveat: "Short-side led; profit concentrated in Sep 2026. Reconstructed options. Not proven live.",
+    tagline: "5m · all day · HTF · pullback only · +20 / −15",
+    patch: { ...BASE, scalp_sl_points: 15, scalp_breakout_enabled: false },
+    evidence: { sessions: 78, trades: 75, win: 41.3, net: 5170, pf: 1.14, dd: 8790 },
+    caveat: "Least-fragile 78-session cell: CE +₹1,151 and PE +₹4,019, but 54 unseen sessions net −₹225 and October carries the result. Reconstructed options. Not a guarantee.",
   },
   {
-    id: "lab_wide",
-    name: "Lab Wide Stop",
-    tagline: "5m · all day · HTF · +20 / −15",
-    patch: { ...BASE, scalp_sl_points: 15 },
-    evidence: { sessions: 23, trades: 10, win: 60.0, net: 4167, pf: 2.10, dd: 1803 },
-    caveat: "Fewer trades, slightly better PF, wider stop. Same Sep concentration caveat.",
+    id: "lab_tight",
+    name: "Tight Stop",
+    tagline: "5m · all day · HTF · pullback only · +20 / −12",
+    patch: { ...BASE, scalp_sl_points: 12, scalp_breakout_enabled: false },
+    evidence: { sessions: 78, trades: 79, win: 36.7, net: 4567, pf: 1.13, dd: 8532 },
+    caveat: "Lower drawdown than Lab Best, but 55 unseen sessions were −₹1,819 / PF 0.93. Do not judge it on the original 23 sessions.",
   },
   {
-    id: "pullback_only",
-    name: "Pullback Only",
-    tagline: "5m · all day · +20 / −15 · no HTF",
-    patch: { ...BASE, scalp_sl_points: 15, scalp_htf_filter: false, scalp_breakout_enabled: false },
-    evidence: { sessions: 23, trades: 14, win: 57.1, net: 4520, pf: 1.73, dd: 3105 },
-    caveat: "More trades and a larger drawdown; no higher-timeframe filter.",
+    id: "pullback_long",
+    name: "Long Pullback · research",
+    tagline: "5m · all day · HTF · long only · +20 / −12",
+    patch: { ...BASE, scalp_sl_points: 12, scalp_breakout_enabled: false, scalp_allow_short: false },
+    evidence: { sessions: 78, trades: 35, win: 37.1, net: 2071, pf: 1.13, dd: 7805 },
+    caveat: "Directional research profile. September 2026 lost −₹3,452; larger drawdown than shorts. Not a general edge.",
+  },
+  {
+    id: "pullback_short",
+    name: "Short Pullback · research",
+    tagline: "5m · all day · HTF · short only · +20 / −12",
+    patch: { ...BASE, scalp_sl_points: 12, scalp_breakout_enabled: false, scalp_allow_long: false },
+    evidence: { sessions: 78, trades: 44, win: 36.4, net: 2496, pf: 1.13, dd: 3865 },
+    caveat: "Smaller drawdown, but 55 unseen sessions were −₹2,419 / PF 0.86. Will underperform in a bullish regime.",
   },
   {
     id: "doc_17_9",
@@ -97,16 +108,8 @@ export const PRESETS: Preset[] = [
       scalp_sl_points: 9,
       scalp_htf_filter: false,
     },
-    evidence: { sessions: 23, trades: 8, win: 25.0, net: -1623, pf: 0.61, dd: 2867 },
-    caveat: "The scalping document's baseline. Negative in the 23-session test; kept for comparison.",
-  },
-  {
-    id: "short_pullback",
-    name: "Short Pullback · research",
-    tagline: "5m · all day · HTF · short only · +20 / −15",
-    patch: { ...BASE, scalp_sl_points: 15, scalp_allow_long: false },
-    evidence: { sessions: 23, trades: 7, win: 71.4, net: 4429, pf: 2.93, dd: 2290 },
-    caveat: "Directional research profile. Will underperform in a bullish regime; do not treat as general edge.",
+    evidence: { sessions: 78, trades: 49, win: 30.6, net: -2364, pf: 0.86, dd: 6829 },
+    caveat: "The scalping document's baseline. Negative on 78 sessions; kept as a comparison reference only.",
   },
 ];
 

@@ -169,7 +169,7 @@ export default function SettingsModal() {
                 <div className="flex items-center justify-between gap-2">
                   <div>
                     <div className="text-[12px] font-semibold">Tested profiles · one click</div>
-                    <p className="text-[11px] text-[var(--color-dim)] mt-0.5">Evidence from 23 sessions, one position, full charges. Apply, then edit any field below — every decision logs the exact settings used.</p>
+                    <p className="text-[11px] text-[var(--color-dim)] mt-0.5">Evidence from 78 real sessions, one position, full charges; 55 were unseen holdout. Apply, then edit any field below — every decision logs the exact settings used.</p>
                   </div>
                   <Chip tone={active ? "up" : "warn"}>{active ? active.name : "CUSTOM"}</Chip>
                 </div>
@@ -241,7 +241,9 @@ export default function SettingsModal() {
                 </div>
                 <div className="mt-2 pt-2 border-t border-[var(--color-line)] flex flex-wrap items-center gap-x-4 gap-y-2">
                   <span className="text-[10px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Research setups</span>
-                  <ToggleRow label="ORB" checked={!!risk.scalp_orb_enabled} onChange={(v) => setRisk({ scalp_orb_enabled: v })} />
+                  <ToggleRow label="ORB 15m" checked={!!risk.scalp_orb_enabled} onChange={(v) => setRisk({ scalp_orb_enabled: v })} />
+                  <ToggleRow label="ORB 30m" checked={!!risk.scalp_orb30_enabled} onChange={(v) => setRisk({ scalp_orb30_enabled: v })} />
+                  <ToggleRow label="H2/L2 20 EMA" checked={!!risk.scalp_h2_enabled} onChange={(v) => setRisk({ scalp_h2_enabled: v })} />
                   <ToggleRow label="VWAP reclaim" checked={!!risk.scalp_vwap_enabled} onChange={(v) => setRisk({ scalp_vwap_enabled: v })} />
                   <ToggleRow label="Midday box" checked={!!risk.scalp_midday_box_enabled} onChange={(v) => setRisk({ scalp_midday_box_enabled: v })} />
                 </div>
@@ -285,6 +287,9 @@ export default function SettingsModal() {
                 <div className="flex items-center gap-2 mt-2 flex-wrap">
                   <Chip tone={draft.broker?.access_token ? "up" : "warn"}>{draft.broker?.access_token ? "TOKEN SAVED" : "TOKEN MISSING"}</Chip>
                   {draft.broker?.token_expires_at && <span className="text-[10.5px] text-[var(--color-dim)]">expires {String(draft.broker.token_expires_at).replace("T", " ").slice(0, 16)}</span>}
+                  {(draft.broker as any)?.token_refresh_needed && (
+                    <Chip tone={(draft.broker as any)?.token_expired ? "down" : "warn"}>{(draft.broker as any)?.token_expired ? "EXPIRED · REFRESH NOW" : "REFRESH BEFORE OPEN"}</Chip>
+                  )}
                   <button className="btn !py-1 !text-[10.5px]" onClick={connectUpstox} disabled={upstoxConnecting}>
                     {upstoxConnecting ? <Loader2 size={10} className="animate-spin" /> : <ShieldCheck size={10} />} Connect / Regenerate token
                   </button>

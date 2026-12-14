@@ -59,6 +59,11 @@ def _signal_key(signal: dict) -> tuple:
 
 
 async def _persist_signal(signal: dict, origin: str) -> dict:
+    try:
+        from backend.services.signals import annotate_strategy_switch
+        annotate_strategy_switch(signal)
+    except Exception:
+        pass
     signal_id = await asyncio.to_thread(save_signal, signal)
     signal["id"] = signal_id
     signal["persisted"] = True
@@ -181,6 +186,12 @@ async def autonomous_loop() -> None:
             if fast:
                 key = _signal_key(signal)
                 if key != _pending_key:
+                    if _pending_key is not None:
+                        log_event(
+                            "instant_pending_reset",
+                            f"setup changed before confirmation: {(signal.get('setup') or {}).get('setup_id')}",
+                            mode=mode,
+                        )
                     _pending_key = key
                     log_event("instant_pending", f"{signal.get('action')} {signal.get('contract', {}).get('contract_label') or ''}".strip(), mode=mode)
                     await asyncio.sleep(1)

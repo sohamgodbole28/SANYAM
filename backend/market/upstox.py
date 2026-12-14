@@ -318,6 +318,18 @@ def live_snapshot() -> dict[str, Any]:
         data_date = previous_trading_day(now.date())
         candles = fetch_historical_1m(data_date)
         if not candles:
+            # The Upstox historical endpoint can lag the just-finished session
+            # (e.g. around midnight). Fall back to the saved dataset for that
+            # date so pre-market never breaks with no data.
+            try:
+                from backend.datasets.store import list_datasets, load_dataset
+                candidates = [x for x in list_datasets() if str(x.get("date")) == data_date.isoformat()]
+                candidates.sort(key=lambda x: 0 if "upstox" in str(x.get("source")) else 1)
+                if candidates:
+                    candles = sorted(load_dataset(candidates[0]["id"]).get("candles") or [], key=lambda c: c["t"])
+            except Exception as exc:
+                _ = exc
+        if not candles:
             raise UpstoxError("Upstox returned no Nifty candles for today or the previous session.")
     # Early in the session there may be only 1–4 completed 1-minute candles.
     # Do not replace them with yesterday's session just because the list is short.
@@ -386,7 +398,17 @@ def live_snapshot() -> dict[str, Any]:
 
 
 def historical_snapshot(d: date) -> dict[str, Any]:
-    candles = fetch_historical_1m(d)
+    # The historical endpoint does not serve the current session; use the
+    # intraday endpoint for today so the day can be imported after the close.
+    if d == datetime.now(IST).date():
+        try:
+            candles = fetch_intraday_1m()
+        except Exception:
+            candles = []
+        if len(candles) < 30:
+            candles = fetch_historical_1m(d)
+    else:
+        candles = fetch_historical_1m(d)
     if len(candles) < 30:
         raise UpstoxError(f"Upstox has no 1-minute Nifty candles for {d}.")
     daily = fetch_daily(max(60, (datetime.now(IST).date() - d).days + 15))
