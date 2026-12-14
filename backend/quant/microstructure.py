@@ -236,8 +236,13 @@ def staleness_gate(spot_age_s: float | None, chain_age_s: float | None,
         "spot_age_s": round(spot_age_s, 2) if spot_age_s is not None else None,
         "chain_age_s": round(chain_age_s, 2) if chain_age_s is not None else None,
         "reason": (
-            "Feeds are fresh." if feed_ok and spot_ok else
-            f"Option chain data is older than {option_stale_seconds}s — live buy signals suppressed."
+            "Feeds are fresh."
+            if feed_ok and spot_ok
+            else f"Spot price is older than {spot_stale_seconds}s — live buy signals suppressed."
+            if feed_ok
+            else f"Option chain data is older than {option_stale_seconds}s — live buy signals suppressed."
+            if spot_ok
+            else "Spot and option-chain data are stale — live buy signals suppressed."
         ),
     }
 

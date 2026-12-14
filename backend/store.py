@@ -10,8 +10,9 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from contextlib import contextmanager
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Iterator
 
 from backend.config import DB_PATH
 
@@ -106,12 +107,29 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 SECRET_FIELDS = {"api_key", "api_secret", "access_token"}
 
 
-def get_db() -> sqlite3.Connection:
+@contextmanager
+def get_db() -> Iterator[sqlite3.Connection]:
+    """Open a short-lived connection and always close it.
+
+    `with sqlite3.Connection` commits, but it does not close the file handle.
+    The UI polls state every few seconds, so leaking one connection per query
+    eventually exhausts the process file-descriptor limit and every endpoint
+    starts failing with "unable to open database file". This wrapper commits or
+    rolls back and closes the handle on every exit.
+    """
     conn = sqlite3.connect(DB_PATH, timeout=10, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    try:
+        yield conn
+    except BaseException:
+        conn.rollback()
+        raise
+    else:
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def ensure_db() -> None:

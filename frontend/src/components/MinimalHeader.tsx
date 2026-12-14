@@ -20,7 +20,12 @@ export default function MinimalHeader() {
     deep?.provider === "mock" || deep?.provider === "ollama" ||
     !!(deep?.has_key || (deep?.api_key && deep.api_key !== ""))
   );
-  const marketOpen = snapshot?.session?.market_open;
+  const marketOpen = !!snapshot?.session?.market_open;
+  const sessionPhase = String(snapshot?.session?.phase || "");
+  const preOpen = !marketOpen && (
+    sessionPhase.startsWith("pre_open")
+    || /pre[- ]?open/i.test(String(snapshot?.session?.label || ""))
+  );
   const feed = snapshot?.meta?.feed_health;
 
   const tabs = [
@@ -61,13 +66,25 @@ export default function MinimalHeader() {
         </div>
 
         <div className="flex items-center gap-1.5">
-          <Tip side="bottom" text={marketOpen ? "The NSE cash market is open." : "The market is closed. Signals remain visible, but new live entries are suppressed."}>
-            <Chip tone={marketOpen ? "up" : "muted"}><Dot tone={marketOpen ? "up" : "muted"} pulse={marketOpen} /> {marketOpen ? "OPEN" : "CLOSED"}</Chip>
+          <Tip
+            side="bottom"
+            text={
+              marketOpen
+                ? "The NSE cash market is open."
+                : preOpen
+                  ? "The NSE pre-open window is active (09:00–09:15). Regular entries and the first 5-minute candle start at 09:15."
+                  : "The market is closed. Signals remain visible, but new live entries are suppressed."
+            }
+          >
+            <Chip tone={marketOpen ? "up" : preOpen ? "warn" : "muted"}>
+              <Dot tone={marketOpen ? "up" : preOpen ? "warn" : "muted"} pulse={marketOpen} />
+              {marketOpen ? "OPEN" : preOpen ? "PRE-OPEN" : "CLOSED"}
+            </Chip>
           </Tip>
           <div className="hidden md:flex items-center gap-1.5">
             <Tip side="bottom" text={feed?.reason || (snapshot?.meta?.source === "upstox" ? "Primary feed: Upstox." : "Feed source shown on the chart.")}>
-              <Chip tone={snapshot?.meta?.stale ? "down" : snapshot?.meta?.simulated ? "warn" : "info"}>
-                {snapshot?.meta?.stale ? "STALE" : snapshot?.meta?.simulated ? "SIM" : "UPSTOX"}
+              <Chip tone={(!feed?.ok && !snapshot?.meta?.simulated) || snapshot?.meta?.stale ? "down" : snapshot?.meta?.simulated ? "warn" : "info"}>
+                {snapshot?.meta?.stale ? "STALE" : !feed?.ok && !snapshot?.meta?.simulated ? "DELAYED" : snapshot?.meta?.simulated ? "SIM" : "UPSTOX"}
               </Chip>
             </Tip>
             {risk && (
