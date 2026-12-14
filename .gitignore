@@ -42,3 +42,6 @@ Sanyam.desktop
 
 # Project-local Node runtime downloaded by scripts/ensure_node.sh
 .runtime/
+
+# Isolated experimental copy
+/sanyam-experimental/
