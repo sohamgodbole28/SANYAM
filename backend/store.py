@@ -41,6 +41,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "decision_minutes": 5,
         "decision_trigger": "instant",
         "decision_scan_seconds": 5,
+        "auto_profile_switch": False,
         "rr_ratio": 0.0,
         "ai_max_calls": 4,
         "ai_budget_seconds": 240,

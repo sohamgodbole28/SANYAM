@@ -159,15 +159,76 @@ export const PRESETS: Preset[] = [
   },
 ];
 
+export type TradePlan = {
+  id: string;
+  name: string;
+  target: number;
+  stop: number;
+  tagline: string;
+};
+
+export const TRADE_PLANS: TradePlan[] = [
+  { id: "quick", name: "Quick", target: 10, stop: 8, tagline: "Low target · low loss" },
+  { id: "tight", name: "Tight", target: 15, stop: 10, tagline: "Small target · tight stop" },
+  { id: "balanced", name: "Balanced", target: 20, stop: 12, tagline: "Balanced 20 / 12" },
+  { id: "lab", name: "Lab", target: 20, stop: 15, tagline: "Current Lab Best 20 / 15" },
+  { id: "wide", name: "Wide", target: 30, stop: 18, tagline: "Larger target · wider stop" },
+  { id: "runner", name: "Runner", target: 40, stop: 15, tagline: "High target · low loss" },
+  { id: "research", name: "Research", target: 60, stop: 40, tagline: "PM research 60 / 40" },
+];
+
+const TARGET_STOP_FIELDS = [
+  ["scalp_target_points", "scalp_sl_points"],
+  ["scalp_pm_target_points", "scalp_pm_sl_points"],
+  ["scalp_dip_target_points", "scalp_dip_sl_points"],
+  ["scalp_drive_target_points", "scalp_drive_sl_points"],
+  ["scalp_ignition_target_points", "scalp_ignition_sl_points"],
+] as const;
+
+export function applyTradePlanToRisk(risk: any, plan: TradePlan): Record<string, any> {
+  const out = { ...(risk || {}) };
+  for (const [t, s] of TARGET_STOP_FIELDS) {
+    out[t] = plan.target;
+    out[s] = plan.stop;
+  }
+  out.trade_plan_id = plan.id;
+  return out;
+}
+
+const PLAN_FIELD_SET = new Set<string>(TARGET_STOP_FIELDS.flatMap(([t, s]) => [t, s]));
+
+export function activeTradePlan(risk: any): TradePlan | null {
+  if (!risk) return null;
+  const matches = (plan: TradePlan) =>
+    TARGET_STOP_FIELDS.every(([t, s]) => Number(risk[t]) === plan.target && Number(risk[s]) === plan.stop);
+  if (risk.trade_plan_id) {
+    const byId = TRADE_PLANS.find((p) => p.id === risk.trade_plan_id);
+    if (byId && matches(byId)) return byId;
+  }
+  return TRADE_PLANS.find(matches) || null;
+}
+
 export function activePreset(risk: any): Preset | null {
   if (!risk) return null;
-  for (const p of PRESETS) {
-    const ok = Object.entries(p.patch).every(([k, v]) => {
+  const check = (p: Preset, ignorePlanFields = false) =>
+    Object.entries(p.patch).every(([k, v]) => {
+      if (ignorePlanFields && PLAN_FIELD_SET.has(k)) return true;
+      if (k === "profile_id" || k === "trade_plan_id") return true;
       const cur = risk[k];
       if (typeof v === "object") return JSON.stringify(cur) === JSON.stringify(v);
       return cur === v || Number(cur) === Number(v);
     });
-    if (ok) return p;
+  if (risk.profile_id) {
+    const named = PRESETS.find((p) => p.id === risk.profile_id);
+    if (named && check(named, true)) return named;
+  }
+  for (const p of PRESETS) {
+    if (check(p, false)) return p;
+  }
+  // Older saved settings may predate profile_id/target-plan separation.
+  // Match the strategy shape while ignoring only the target/stop plan fields.
+  for (const p of PRESETS) {
+    if (check(p, true)) return p;
   }
   return null;
 }

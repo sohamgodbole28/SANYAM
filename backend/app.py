@@ -22,6 +22,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from backend.ai.providers import PROVIDER_INFO, list_models, test_connection
 from backend.ai.persona import get_persona_history, get_persona_state, persona_loop, run_persona
+from backend.services.auto_profile import auto_profile_loop
 from backend.market.calendar import IST, nifty_expiries, session_phase
 from backend.market.news import fetch_news
 from backend.market.providers import market_service
@@ -79,17 +80,19 @@ _scan_lock = asyncio.Lock()
 _monitor_task: asyncio.Task | None = None
 _auto_task: asyncio.Task | None = None
 _persona_task: asyncio.Task | None = None
+_auto_profile_task: asyncio.Task | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_db()
-    global _monitor_task, _auto_task, _persona_task
+    global _monitor_task, _auto_task, _persona_task, _auto_profile_task
     ensure_session()
     feed_v3.start()
     _monitor_task = asyncio.create_task(_monitor_loop())
     _auto_task = asyncio.create_task(autonomous_loop())
     _persona_task = asyncio.create_task(persona_loop())
+    _auto_profile_task = asyncio.create_task(auto_profile_loop())
 
     async def warm():
         try:
@@ -105,6 +108,8 @@ async def lifespan(app: FastAPI):
         _auto_task.cancel()
     if _persona_task:
         _persona_task.cancel()
+    if _auto_profile_task:
+        _auto_profile_task.cancel()
     await feed_v3.stop()
 
 

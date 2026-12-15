@@ -323,6 +323,28 @@ export default function SettingsModal() {
                   <NumField label="Max open positions" value={risk.max_open_positions} step={1} onChange={(n) => setRisk({ max_open_positions: n })} />
                   <NumField label="Max trades / day" value={risk.max_trades_per_day} step={1} onChange={(n) => setRisk({ max_trades_per_day: n })} />
                 </div>
+                <div className="mt-2 rounded-md border border-[var(--color-line)] bg-[#14110e] p-2 flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <div className="text-[11px] font-semibold">Auto-switch profile by time</div>
+                    <div className="text-[9.5px] text-[var(--color-dim)] mt-0.5">Lab Best before 12:30 IST · Second-Half Setup Finder at 12:30–15:30 IST. Runs server-side even if the browser is closed.</div>
+                  </div>
+                  <ToggleRow label="Enable auto profile schedule" checked={!!risk.auto_profile_switch} onChange={(v) => setRisk({ auto_profile_switch: v })} />
+                </div>
+                <div className="mt-2 rounded-md border border-[var(--color-line)] bg-[#14110e] p-2">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <div className="text-[11px] font-semibold">Exit protection</div>
+                      <div className="text-[9.5px] text-[var(--color-dim)] mt-0.5">Reversal exit checks completed 1m/3m momentum — not every tick; trail/breakeven protect an open profit.</div>
+                    </div>
+                    <ToggleRow label="Reversal exit after profit" checked={!!risk.momentum_exit} onChange={(v) => setRisk({ momentum_exit: v })} />
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
+                    <NumField label="Min open profit" suffix="%" value={risk.momentum_min_profit_pct} step={0.1} onChange={(n) => setRisk({ momentum_min_profit_pct: n })} />
+                    <NumField label="Trail from peak" suffix="%" value={risk.trail_pct} step={1} onChange={(n) => setRisk({ trail_pct: n })} />
+                    <NumField label="Breakeven trigger" suffix="%" value={risk.breakeven_trigger_pct} step={1} onChange={(n) => setRisk({ breakeven_trigger_pct: n })} />
+                    <NumField label="Breakeven lock" suffix="%" value={risk.breakeven_lock_pct} step={1} onChange={(n) => setRisk({ breakeven_lock_pct: n })} />
+                  </div>
+                </div>
                 <div className="flex items-center gap-2 mt-3 flex-wrap rounded-md border border-[var(--color-line)] bg-[#14110e] p-2">
                   <span className="label">Decision cadence</span>
                   <select className="select !w-auto !py-1 !text-[11px]" value={String(Number(risk.decision_minutes || 5))} onChange={(e) => setRisk({ decision_minutes: Number(e.target.value), decision_mode: `${e.target.value}m` })}>

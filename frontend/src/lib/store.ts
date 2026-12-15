@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import { api, WS_BASE } from "./api";
+import { applyTradePlanToRisk, activePreset, activeTradePlan, TRADE_PLANS, type TradePlan } from "./presets";
 import type {
   AnalyticsData, DailyState, Dataset, PaperAccount, PaperOrder, PaperPosition, PaperSession, PaperTrade, PracticeResult,
   PersonaState, ProviderInfo, ReplayData, Settings, Signal, Snapshot,
@@ -129,6 +130,7 @@ interface State {
   lockDay: () => Promise<void>;
   saveRisk: (patch: Partial<Settings["risk"]>) => Promise<void>;
   applyPreset: (preset: { name: string; patch: Record<string, any> }) => Promise<void>;
+  applyTradePlan: (plan: TradePlan) => Promise<void>;
   runPersona: () => Promise<void>;
   setFastScan: (enabled: boolean) => Promise<void>;
   saveSettings: (patch: any) => Promise<boolean>;
@@ -849,10 +851,36 @@ export const useStore = create<State>()((set, get) => ({
     }
   },
 
+  applyTradePlan: async (plan) => {
+    const current = get().settings;
+    if (!current) return;
+    const inferredProfile = activePreset(current.risk);
+    const base: any = { ...current.risk };
+    if (inferredProfile && !base.profile_id) base.profile_id = inferredProfile.id;
+    const risk = applyTradePlanToRisk(base, plan) as Settings["risk"];
+    set({ settings: { ...current, risk } });
+    try {
+      const saved = await api.saveSettings({ risk });
+      set({ settings: saved });
+      toast.success(`Target plan: ${plan.name}`, {
+        description: `+₹${plan.target} target / −₹${plan.stop} stop applied to all enabled strategies. Existing positions keep their original exits.`,
+      });
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Could not apply target plan", { description: String(e?.message || e) });
+    }
+  },
+
   applyPreset: async (preset) => {
     const current = get().settings;
     if (!current) return;
-    const risk: Settings["risk"] = { ...current.risk, ...preset.patch };
+    const baseRisk: any = { ...current.risk, ...preset.patch, profile_id: (preset as any).id };
+    const target = Number((preset as any).patch?.scalp_target_points ?? baseRisk.scalp_target_points ?? 20);
+    const stop = Number((preset as any).patch?.scalp_sl_points ?? baseRisk.scalp_sl_points ?? 12);
+    const matched = TRADE_PLANS.find((p) => p.target === target && p.stop === stop);
+    const planLike: TradePlan = matched || { id: "", name: "", target, stop, tagline: "" };
+    const risk: Settings["risk"] = applyTradePlanToRisk(baseRisk, planLike) as Settings["risk"];
+    if (!matched) (risk as any).trade_plan_id = "";
     set({ settings: { ...current, risk } });
     try {
       const saved = await api.saveSettings({ risk });

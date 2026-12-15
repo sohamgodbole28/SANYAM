@@ -319,6 +319,16 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertEqual(sig["call_tier"], "advisory")
         self.assertIn("Advisory-only early ignition", " ".join(sig["advisory_reasons"]))
 
+
+    def test_auto_profile_schedule_windows(self):
+        from datetime import datetime
+        from backend.services.auto_profile import current_schedule
+        self.assertEqual(current_schedule(datetime(2026, 12, 15, 10, 0)), "lab_best")
+        self.assertEqual(current_schedule(datetime(2026, 12, 15, 12, 29)), "lab_best")
+        self.assertEqual(current_schedule(datetime(2026, 12, 15, 12, 30)), "pm_finder")
+        self.assertEqual(current_schedule(datetime(2026, 12, 15, 14, 0)), "pm_finder")
+        self.assertIsNone(current_schedule(datetime(2026, 12, 13, 12, 30)))  # Sunday
+
     def test_today_replay_takes_the_midday_pullback(self):
         """Regression: 14 Dec 2026 must arm the 12:05 PE pullback when the
         full Upstox session is present (the old pullback window + strict HTF

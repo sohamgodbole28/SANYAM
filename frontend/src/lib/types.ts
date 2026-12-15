@@ -544,6 +544,8 @@ export interface RiskSettings {
   allow_opening_range: boolean;
   mode: string;
   decision_mode?: "5m" | "1m" | "hybrid" | "custom";
+  profile_id?: string;
+  trade_plan_id?: string;
   decision_minutes?: number;
   decision_trigger?: "instant" | "candle_close";
   decision_scan_seconds?: number;

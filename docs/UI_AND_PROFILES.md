@@ -108,3 +108,21 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   and token cap with Test/Load models. See `docs/AI_PERSONA.md`.
 - **Settings → Strategy & Risk** research panel now includes second-half
   threshold/stop/target, advisory floor and the advisory-calls toggle.
+
+## 15 Dec — target/stop plans, exit protection, auto profile schedule
+
+- **TARGET dropdown next to PROFILE** lets you pick a point plan applied to every
+  strategy: Quick +10/−8, Tight +15/−10, Balanced +20/−12, Lab +20/−15,
+  Wide +30/−18, Runner +40/−15, Research +60/−40. Applying a profile resets the
+  plan to that profile's default; changing the plan keeps the selected profile
+  and logs the exact values on every decision. Existing open positions keep their
+  original SL/TP.
+- **Exit protection** in Settings → Strategy & Risk: optional **Reversal exit
+  after profit** (`momentum_exit`, checks completed 1m/3m micro-momentum after
+  min open profit — not tick-by-tick), **Trail from peak %**, **Breakeven
+  trigger/lock %**. Defaults are off/0 to avoid churn; hard SL/TP/time exits
+  remain active regardless.
+- **Auto-switch profile by time** (optional, default OFF): server-side scheduler
+  switches Lab Best (09:00–12:29 IST) → Second-Half Setup Finder
+  (12:30–15:30 IST), including target-plan values and profile ids, even with the
+  browser closed. Logs `auto_profile_switch` events.

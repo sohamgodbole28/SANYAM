@@ -5,14 +5,14 @@ import { ChevronDown, History, Lock, RefreshCw, Settings, Sparkles, Wallet } fro
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
-import { activePreset, PRESETS } from "@/lib/presets";
+import { activePreset, activeTradePlan, PRESETS, TRADE_PLANS } from "@/lib/presets";
 import { Chip, Dot, Tip } from "./ui/Bits";
 import PaperModeToggle from "./PaperModeToggle";
 
 export default function MinimalHeader() {
   const {
     snapshot, view, setView, setSettingsOpen, scan, scanning,
-    daily, settings, lockDay, resetDaily, setFastScan, applyPreset,
+    daily, settings, lockDay, resetDaily, setFastScan, applyPreset, applyTradePlan,
   } = useStore();
   const [presetOpen, setPresetOpen] = useState(false);
   const spot = snapshot?.spot;
@@ -29,6 +29,7 @@ export default function MinimalHeader() {
   const fastScan = settings?.risk?.decision_trigger === "instant";
   const scanSeconds = Number(settings?.risk?.decision_scan_seconds || 5);
   const active = activePreset(settings?.risk);
+  const tradePlan = activeTradePlan(settings?.risk);
   const brokerInfo: any = (settings as any)?.broker || {};
   const tokenExpired = !!brokerInfo.token_expired;
   const tokenRefresh = !!brokerInfo.token_refresh_needed && !!brokerInfo.token_present;
@@ -158,6 +159,30 @@ export default function MinimalHeader() {
               </div>
             </>
           )}
+        </div>
+
+        <div className="flex items-center gap-1.5 rounded-lg border border-[var(--color-line)] bg-[#111114] px-2 py-1">
+          <span className="text-[9px] tracking-[0.12em] text-[var(--color-dim)]">TARGET</span>
+          <select
+            className="select !w-auto !border-0 !bg-transparent !p-0 !text-[11px] !font-semibold !text-[var(--color-fg)] focus:!shadow-none"
+            value={tradePlan?.id || ""}
+            onChange={(e) => {
+              const plan = TRADE_PLANS.find((p) => p.id === e.target.value);
+              if (plan) applyTradePlan(plan);
+            }}
+            aria-label="Choose target and stop plan"
+            title="Target / stop points plan applied to all strategies. Existing open positions keep their original exits."
+          >
+            {!tradePlan && <option value="" className="bg-[#111114] text-[var(--color-muted)]">Custom</option>}
+            {TRADE_PLANS.map((plan) => (
+              <option key={plan.id} value={plan.id} className="bg-[#111114] text-[var(--color-fg)]">
+                {plan.name} +{plan.target} / −{plan.stop}
+              </option>
+            ))}
+          </select>
+          <Tip side="bottom" text={tradePlan ? `${tradePlan.name}: target +₹${tradePlan.target}, stop −₹${tradePlan.stop}. ${tradePlan.tagline}` : "Choose a tested target/stop plan. Existing positions are not modified."}>
+            <span className="num text-[10px] text-[var(--color-muted)]">+{tradePlan?.target ?? (settings?.risk as any)?.scalp_target_points ?? "—"} / −{tradePlan?.stop ?? (settings?.risk as any)?.scalp_sl_points ?? "—"}</span>
+          </Tip>
         </div>
 
         <nav className="flex items-center gap-0.5">
