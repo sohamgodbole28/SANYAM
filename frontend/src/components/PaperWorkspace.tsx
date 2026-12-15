@@ -112,21 +112,53 @@ export default function PaperWorkspace() {
               <div className="space-y-2">
                 {paperPositions.map((p) => {
                   const pl = Number(p.mtm || 0);
+                  const isManual = !!(p as any).meta?.manual || (p as any).meta?.origin === "manual" || (p as any).tag === "MANUAL";
+                  const cur = Number(p.ltp ?? p.avg_price ?? 0);
                   return (
-                    <div key={p.id} className="rounded-lg border border-[var(--color-line2)] bg-[#17171b] p-2.5">
-                      <div className="flex items-center justify-between">
-                        <div className="text-[12px] font-semibold">{p.contract || `Position #${p.id}`}</div>
-                        <Chip tone="info">OPEN</Chip>
+                    <div key={p.id} className="rounded-lg border border-[var(--color-line2)] bg-[#17171b] p-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <div className="text-[12px] font-semibold">{p.contract || `Position #${p.id}`}</div>
+                            <Chip tone={isManual ? "warn" : "info"}>{isManual ? "MANUAL" : "AUTO"}</Chip>
+                            <Chip tone="info">OPEN</Chip>
+                          </div>
+                          <div className="text-[9.5px] text-[var(--color-dim)] mt-1">
+                            Auto-monitor active: stop loss / target / {settings?.risk?.momentum_exit ? "reversal exit" : "time exit"} · checks every {Number((settings?.risk as any)?.exit_monitor_seconds || 10)}s
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="text-[9.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Net P&amp;L</div>
+                          <div className={clsx("text-[17px] font-bold num leading-tight", pl >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                            {pl >= 0 ? "+" : ""}{fmt.inr(pl)}
+                          </div>
+                          {p.mtm_pct != null && <div className={clsx("text-[10px] num", pl >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>{fmt.pct(p.mtm_pct)}</div>}
+                        </div>
                       </div>
-                      <div className="grid grid-cols-4 gap-1 mt-1.5 text-[10.5px] num text-[var(--color-muted)]">
-                        <div><div className="text-[10.5px] text-[var(--color-dim)]">ENTRY</div>₹{fmt.num(p.avg_price, 2)}</div>
-                        <div><div className="text-[10.5px] text-[var(--color-dim)]">LTP</div>{p.ltp ? `₹${fmt.num(p.ltp, 2)}` : "—"}</div>
-                        <div><div className="text-[10.5px] text-[var(--color-dim)]">SL</div>₹{fmt.num(p.sl, 2)}</div>
-                        <div><div className="text-[10.5px] text-[var(--color-dim)]">TGT</div>₹{fmt.num(p.tp, 2)}</div>
+                      <div className="grid grid-cols-4 gap-2 mt-2.5 text-[11px] num">
+                        <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] px-2 py-1.5">
+                          <div className="text-[9.5px] text-[var(--color-dim)]">ENTRY</div>
+                          <div className="font-semibold mt-0.5">₹{fmt.num(p.avg_price, 2)}</div>
+                        </div>
+                        <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] px-2 py-1.5">
+                          <div className="text-[9.5px] text-[var(--color-dim)]">CURRENT PRICE</div>
+                          <div className={clsx("font-bold mt-0.5", pl >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                            {cur ? `₹${fmt.num(cur, 2)}` : "—"}
+                          </div>
+                          {p.bid != null && <div className="text-[9px] text-[var(--color-dim)] mt-0.5">Bid ₹{fmt.num(p.bid, 2)}</div>}
+                        </div>
+                        <div className="rounded-md border border-[#4a2024] bg-[#160d0f] px-2 py-1.5">
+                          <div className="text-[9.5px] text-[var(--color-down)]">STOP LOSS</div>
+                          <div className="font-semibold mt-0.5 text-[var(--color-down)]">₹{fmt.num(p.sl, 2)}</div>
+                        </div>
+                        <div className="rounded-md border border-[#245233] bg-[#0d1711] px-2 py-1.5">
+                          <div className="text-[9.5px] text-[var(--color-up)]">TARGET</div>
+                          <div className="font-semibold mt-0.5 text-[var(--color-up)]">₹{fmt.num(p.tp, 2)}</div>
+                        </div>
                       </div>
-                      <div className="flex items-center justify-between mt-2">
-                        <div className={clsx("text-[13px] font-bold num", pl >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
-                          {pl >= 0 ? "+" : ""}{fmt.inr(pl)} {p.mtm_pct != null && <span className="text-[10.5px]">({fmt.pct(p.mtm_pct)})</span>}
+                      <div className="flex items-center justify-between mt-2.5 gap-2">
+                        <div className="text-[10px] text-[var(--color-dim)] num">
+                          {p.lots || 1} lot · {p.qty} qty · MTM vs entry
                         </div>
                         <div className="flex items-center gap-1.5">
                           {p.signal_id != null && (
@@ -140,7 +172,7 @@ export default function PaperWorkspace() {
                               </button>
                             </Tip>
                           )}
-                          <Tip text="Close this paper position at the current bid, minus one tick of slippage." side="left"><button className="btn btn-danger !py-1 !px-2 !text-[10.5px]" onClick={() => closeTrade(p.id, "MANUAL")}>Close at bid</button></Tip>
+                          <Tip text="Close this paper position at the current bid, minus one tick of slippage. Manual positions are also monitored and auto-closed on SL/TP/reversal." side="left"><button className="btn btn-danger !py-1 !px-2 !text-[10.5px]" onClick={() => closeTrade(p.id, "MANUAL")}>Close at bid</button></Tip>
                         </div>
                       </div>
                     </div>
