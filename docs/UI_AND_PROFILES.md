@@ -315,3 +315,23 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   tighter spread/stop ratio (~0.25), 15-min/post-SL re-entry lockout,
   `max_open_positions=1` (or capital ≥ ₹30k), and 2s exit monitor while
   collecting more forward paper evidence.
+
+## 16 Dec — new built-in default risk configuration
+
+- Built-in defaults now use the loose all-strategy Quick configuration:
+  - `trade_plan_id=quick` (+10 / −8 points across all strategies),
+    `small_target_enabled=false`, `profile_id=""` (shows **Custom** because it
+    no longer matches a tested preset).
+  - All strategies enabled: Pullback, Breakout, ORB 15, ORB 30, H2/L2,
+    SANYAM Dip Reversal, Afternoon Drive, Second-Half Setup Finder, Early
+    Ignition (advisory), VWAP Reclaim, Midday Box.
+  - Filters: `min_confidence=50`, `advisory_min_confidence=25`,
+    `scalp_min_adx=14`, `scalp_min_atr=10`, RSI 55/45, EMA sep 1,
+    `scalp_htf_filter=false`, all-day window 09:25–15:20 (pullback 10:00–11:30
+    & 13:45–15:20).
+  - Risk guards: `max_open_positions=2`, `max_trades_per_day=50`,
+    `max_consecutive_losses=5`, `daily_max_loss=4000`,
+    `auto_profile_switch=false`, decision cadence 5m/instant 5s.
+- Both `backend/store.py` DEFAULT_SETTINGS and `backend/quant/scalping.py`
+  SCALP_DEFAULTS were updated; current live saved settings were patched to the
+  same values. Tests updated for the new defaults (147 pass).

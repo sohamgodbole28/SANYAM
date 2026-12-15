@@ -7,11 +7,29 @@ from backend.replay.session import ReplaySession
 
 
 class AdaptiveStrategyBoardTest(unittest.TestCase):
-    def test_defaults_keep_research_strategies_off(self):
-        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_orb30_enabled"))
-        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_h2_enabled"))
-        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_orb_enabled"))
-        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_vwap_enabled"))
+    def test_defaults_enable_all_strategies_with_loose_quick_plan(self):
+        for key in (
+            "scalp_pullback_enabled", "scalp_breakout_enabled", "scalp_orb_enabled",
+            "scalp_orb30_enabled", "scalp_h2_enabled", "scalp_dip_enabled",
+            "scalp_drive_enabled", "scalp_pm_enabled", "scalp_vwap_enabled",
+            "scalp_midday_box_enabled", "scalp_ignition_enabled",
+        ):
+            self.assertTrue(DEFAULT_CONSTRAINTS.get(key), key)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_target_points"), 10.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_sl_points"), 8.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("min_confidence"), 50.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("advisory_min_confidence"), 25.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_min_adx"), 14.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_rsi_bull"), 55.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_rsi_bear"), 45.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_ema_sep_min"), 1.0)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_min_atr"), 10.0)
+        self.assertFalse(DEFAULT_CONSTRAINTS.get("scalp_htf_filter"))
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("scalp_windows"), [["09:25", "15:20"]])
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("max_open_positions"), 2)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("max_trades_per_day"), 50)
+        self.assertEqual(DEFAULT_CONSTRAINTS.get("daily_max_loss"), 4000.0)
+        self.assertFalse(DEFAULT_CONSTRAINTS.get("small_target_enabled"))
 
     def test_board_lists_every_enabled_strategy_with_valid_state(self):
         snap = ReplaySession("2026-12-11", "simulator").snapshot(180)
@@ -19,6 +37,12 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
             **DEFAULT_CONSTRAINTS,
             "scalp_orb30_enabled": True,
             "scalp_h2_enabled": True,
+            "scalp_dip_enabled": False,
+            "scalp_drive_enabled": False,
+            "scalp_pm_enabled": False,
+            "scalp_vwap_enabled": False,
+            "scalp_orb_enabled": False,
+            "scalp_midday_box_enabled": False,
             "scalp_htf_filter": True,
             "scalp_windows": [["09:25", "15:00"]],
         }
@@ -166,6 +190,10 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
             "strategy_mode": "scalp", "scalp_timeframe": "5m",
             "scalp_windows": [["09:25", "15:00"]],
             "scalp_pullback_enabled": False, "scalp_breakout_enabled": False,
+            "scalp_orb30_enabled": False, "scalp_h2_enabled": False,
+            "scalp_dip_enabled": False, "scalp_pm_enabled": False,
+            "scalp_vwap_enabled": False, "scalp_orb_enabled": False,
+            "scalp_midday_box_enabled": False,
             "scalp_drive_enabled": True, "scalp_drive_min_rise_pct": 0.4,
             "scalp_drive_sl_points": 40, "scalp_drive_target_points": 80,
             "max_hold_minutes": 120, "max_loss_per_trade": 3000, "min_confidence": 62,
@@ -276,6 +304,10 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
             "strategy_mode": "scalp", "scalp_timeframe": "5m",
             "scalp_windows": [["09:25", "15:00"]],
             "scalp_pullback_enabled": False, "scalp_breakout_enabled": False,
+            "scalp_orb30_enabled": False, "scalp_h2_enabled": False,
+            "scalp_dip_enabled": False, "scalp_drive_enabled": False,
+            "scalp_vwap_enabled": False, "scalp_orb_enabled": False,
+            "scalp_midday_box_enabled": False,
             "scalp_pm_enabled": True, "scalp_pm_min_move_pct": 0.4,
             "scalp_pm_sl_points": 40, "scalp_pm_target_points": 60,
             "max_hold_minutes": 90, "max_loss_per_trade": 3000, "min_confidence": 62,

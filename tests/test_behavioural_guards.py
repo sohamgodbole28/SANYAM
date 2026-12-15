@@ -73,9 +73,9 @@ class DailyGuardTest(unittest.TestCase):
         self.assertIn("Consecutive-loss", _guard_label("loss_streak"))
 
     def test_defaults_are_tail_guards(self):
-        self.assertEqual(DEFAULT_CONSTRAINTS["max_trades_per_day"], 15)
+        self.assertEqual(DEFAULT_CONSTRAINTS["max_trades_per_day"], 50)
         self.assertEqual(DEFAULT_CONSTRAINTS["max_consecutive_losses"], 5)
-        self.assertEqual(DEFAULT_CONSTRAINTS["max_open_positions"], 3)
+        self.assertEqual(DEFAULT_CONSTRAINTS["max_open_positions"], 2)
 
 
 class LockedSignalTest(unittest.TestCase):
