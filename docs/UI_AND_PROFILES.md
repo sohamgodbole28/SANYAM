@@ -126,3 +126,25 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   switches Lab Best (09:00–12:29 IST) → Second-Half Setup Finder
   (12:30–15:30 IST), including target-plan values and profile ids, even with the
   browser closed. Logs `auto_profile_switch` events.
+
+## 15 Dec — rule-call history validity, higher trade cap, persistent candle chart
+
+- **Today's Call → History** now enriches every rule-based BUY signal with a
+  live validity check against the current option chain/spot:
+  `Valid now`, `Price ran away` (above entry-zone high / +12% / 40% to target),
+  `Stop hit — invalid`, `Spot stop hit — invalid`, `Target reached`,
+  `Entry window passed`, `Stale call`, `Old session`, `Expired contract`,
+  `Market closed`, `Feed stale`, `No live quote`. Each row shows live premium,
+  % vs entry, the brief reason, and a direct Paper Trade button when still
+  allowed (stale/window-passed shows `Trade anyway`; ran-away/invalid disabled).
+  Uses the existing deterministic paper entry gate (1 lot, original SL/TP,
+  max-open/duplicate checks).
+- **Max trades / day raised from 4–6–10 to 15** across defaults, presets and
+  the auto time-switch patches; active live setting set to 15. Daily loss cap
+  (₹4,000) and 3-loss streak guard continue to cap downside.
+- **Candle chart stability/perf** (`ChartPanel.tsx`): the lightweight-charts
+  instance, candlestick series, EMA/VWAP line series and marker plugin are now
+  created once and updated in place (`setData` / `setMarkers`), instead of
+  removing/recreating the chart on every live tick/6s state refresh. Price-line
+  overlays are cleanly replaced, EMA arrays computed once per period, and
+  ResizeObserver updates are coalesced through `requestAnimationFrame`.

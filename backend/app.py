@@ -23,6 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from backend.ai.providers import PROVIDER_INFO, list_models, test_connection
 from backend.ai.persona import enrich_persona_validity, get_persona_history, get_persona_state, persona_loop, run_persona
 from backend.services.auto_profile import auto_profile_loop
+from backend.services.signal_validity import enrich_signal_validity
 from backend.market.calendar import IST, nifty_expiries, session_phase
 from backend.market.news import fetch_news
 from backend.market.providers import market_service
@@ -185,7 +186,7 @@ async def state(
         use_scenario = scenario if scenario not in (None, "auto") else (saved_ui.get("scenario") or scenario)
         use_sim_time = sim_time if sim_time is not None else (saved_ui.get("sim_time") or None)
         snap = build_snapshot(pivot_ref=pivot_ref, scenario=use_scenario, include_news=True, sim_time=use_sim_time)
-        signals = list_signals(40)
+        signals = [enrich_signal_validity(s, snap) for s in list_signals(40)]
         active = [s for s in signals if s.get("action", "").startswith("BUY")][:5]
         settings = get_settings(redact=False)
         risk = settings.get("risk") or {}
@@ -270,7 +271,13 @@ async def scan(
 
 @app.get("/api/signals")
 async def signals(limit: int = 20, actionable_only: bool = False) -> dict[str, Any]:
-    return {"signals": await asyncio.to_thread(list_signals, limit, actionable_only)}
+    rows = await asyncio.to_thread(list_signals, limit, actionable_only)
+    try:
+        snap = await asyncio.to_thread(current_snapshot, False, False)
+        rows = [enrich_signal_validity(s, snap) for s in rows]
+    except Exception:
+        pass
+    return {"signals": rows}
 
 
 @app.get("/api/signals/{signal_id}")
@@ -278,6 +285,11 @@ async def signal_detail(signal_id: int) -> dict[str, Any]:
     sig = await asyncio.to_thread(get_signal, signal_id)
     if not sig:
         raise HTTPException(404, "Signal not found")
+    try:
+        snap = await asyncio.to_thread(current_snapshot, False, False)
+        sig = enrich_signal_validity(sig, snap)
+    except Exception:
+        pass
     return sig
 
 

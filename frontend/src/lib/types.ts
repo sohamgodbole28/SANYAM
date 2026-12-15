@@ -247,6 +247,7 @@ export interface Signal {
   confidence_kind?: "setup" | "setup_wait" | "readiness" | "preopen" | string;
   hypothesis?: any;
   status?: string;
+  validity?: PersonaValidity | null;
   action: "BUY_CE" | "BUY_PE" | "NO_TRADE" | string;
   direction: string | null;
   confidence: number;

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import {
-  ArrowDownRight, ArrowUpRight, Ban, Check, ChevronDown, ChevronUp, Clock3, Plus, ShieldAlert, Sparkles, Wallet, X, XCircle,
+  ArrowDownRight, ArrowUpRight, Ban, Check, ChevronDown, ChevronUp, Clock3, Loader2, Plus, ShieldAlert, Sparkles, Wallet, X, XCircle,
 } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
@@ -47,6 +47,7 @@ export default function AICallPanel() {
   const [traceId, setTraceId] = useState<number | null>(null);
   const [manualOpen, setManualOpen] = useState(false);
   const [noticeMode, setNoticeMode] = useState<"full" | "min" | "hidden">("full");
+  const [tradingHistoryId, setTradingHistoryId] = useState<number | null>(null);
 
   useEffect(() => {
     try {
@@ -88,6 +89,21 @@ export default function AICallPanel() {
     await takePaper(sig.id);
     setView("paper");
   }
+
+  async function tradeHistorySignal(s: any) {
+    if (!s?.id) return;
+    setTradingHistoryId(Number(s.id));
+    try {
+      await takePaper(Number(s.id));
+    } finally {
+      setTradingHistoryId(null);
+    }
+  }
+
+  const validityTone = (v: any): "up" | "down" | "warn" | "muted" =>
+    v?.tone === "up" ? "up" : v?.tone === "down" ? "down" : v?.tone === "warn" ? "warn" : "muted";
+  const historyTradeLabel = (v: any, busy: boolean) =>
+    busy ? "Buying…" : (v?.status === "stale" || v?.status === "window_closed") ? "Trade anyway" : "Paper Trade";
 
   const deepAi: any = settings?.ai?.deep;
   const aiEnabled = !!settings?.ai?.enabled && (
@@ -394,32 +410,81 @@ export default function AICallPanel() {
                 const advisory = (s as any).confirmed === false || (s as any).call_tier === "advisory";
                 const wait = (s as any).no_trade_reasons?.[0] || "No qualified setup";
                 const sub = isBuy ? (s.setup?.name || "Low-confidence setup") : wait;
+                const v = (s as any).validity;
+                const vt = validityTone(v);
+                const busy = !!s.id && tradingHistoryId === Number(s.id);
+                const alreadyPaper = String((s as any).status || "").toUpperCase() === "PAPER_OPEN";
                 return (
-                  <button
+                  <div
                     key={`${s.id ?? "live"}-${idx}`}
-                    type="button"
-                    onClick={() => s.id && setTraceId(Number(s.id))}
-                    className="w-full flex items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22] px-2.5 py-2 text-[11px] text-left"
+                    className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22]"
                   >
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
-                          {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
-                        </span>
-                        {isBuy && <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}</span>}
-                        {isBuy && (advisory
-                          ? <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-warn)]">Advisory · {(s as any).confidence_level || "LOW"}</span>
-                          : <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-up)]">Confirmed</span>)}
-                        {(s as any).strategy_switch_from && <span className="text-[9px] text-[var(--color-warn)]">SWITCH</span>}
+                    <div className="flex items-start gap-2 px-2.5 py-2">
+                      <button
+                        type="button"
+                        onClick={() => s.id && setTraceId(Number(s.id))}
+                        className="min-w-0 flex-1 text-[11px] text-left"
+                      >
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
+                            {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
+                          </span>
+                          {isBuy && <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}</span>}
+                          {isBuy && (advisory
+                            ? <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-warn)]">Advisory · {(s as any).confidence_level || "LOW"}</span>
+                            : <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-up)]">Confirmed</span>)}
+                          {(s as any).strategy_switch_from && <span className="text-[9px] text-[var(--color-warn)]">SWITCH</span>}
+                        </div>
+                        <div className="text-[10px] text-[var(--color-dim)] truncate mt-0.5">{sub}</div>
+                        {isBuy && v && (
+                          <div className="text-[9.5px] text-[var(--color-dim)] leading-snug mt-1 line-clamp-2">{v.reason}</div>
+                        )}
+                      </button>
+                      <div className="flex flex-col items-end gap-1 shrink-0 text-[var(--color-dim)] num">
+                        <div className="flex items-center gap-2 text-[10px]">
+                          <span>{s.id ? `#${s.id}` : "live"}</span>
+                          <span>{s.confidence}</span>
+                          <span>{s.created_at ? fmt.time(s.created_at) : "—"}</span>
+                        </div>
+                        {isBuy && v && (
+                          <>
+                            <div className="flex items-center gap-1.5">
+                              <Chip tone={vt}>{v.label}</Chip>
+                              {v.ltp != null && (
+                                <span className={clsx("font-semibold text-[10px]", vt === "up" ? "text-[var(--color-up)]" : vt === "down" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
+                                  ₹{fmt.num(v.ltp, 2)}
+                                </span>
+                              )}
+                              {v.change_pct != null && (
+                                <span className={clsx("text-[9px]", Number(v.change_pct) >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                                  {Number(v.change_pct) >= 0 ? "+" : ""}{fmt.num(v.change_pct, 1)}%
+                                </span>
+                              )}
+                            </div>
+                            {!!s.id && (
+                              <Tip text={v.allow_trade
+                                ? `Take this rule-based call in the paper book at the live ask (1 lot, original SL ₹${v.stop ?? "—"} / TP ₹${v.target ?? "—"}). Auto-monitored for SL/TP/reversal.`
+                                : `Direct paper trade disabled: ${v.reason}`} side="left">
+                                <button
+                                  type="button"
+                                  className={clsx(
+                                    "btn !px-1.5 !py-0.5 !text-[9.5px] gap-1",
+                                    !v.allow_trade || alreadyPaper ? "btn-ghost opacity-50"
+                                      : vt === "up" ? "btn-primary" : "btn-ghost border-[#5a3a22] !text-[var(--color-warn)]",
+                                  )}
+                                  disabled={!v.allow_trade || busy || alreadyPaper}
+                                  onClick={(e) => { e.stopPropagation(); tradeHistorySignal(s); }}
+                                >
+                                  {busy ? <Loader2 size={9} className="animate-spin" /> : <Wallet size={9} />}
+                                  {alreadyPaper ? "Open" : historyTradeLabel(v, busy)}
+                                </button>
+                              </Tip>
+                            )}
+                          </>
+                        )}
                       </div>
-                      <div className="text-[10px] text-[var(--color-dim)] truncate mt-0.5">{sub}</div>
                     </div>
-                    <div className="flex items-center gap-2.5 text-[var(--color-dim)] num shrink-0">
-                      <span>{s.id ? `#${s.id}` : "live"}</span>
-                      <span>{s.confidence}</span>
-                      <span>{s.created_at ? fmt.time(s.created_at) : "—"}</span>
-                    </div>
-                  </button>
+                  </div>
                 );
               })}
               {!history.length && <div className="text-[11px] text-[var(--color-dim)]">No decisions recorded yet. Automatic decisions appear here at the configured decision cadence.</div>}

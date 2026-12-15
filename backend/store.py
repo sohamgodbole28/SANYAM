@@ -56,7 +56,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "momentum_score_min": 0.10,
         "momentum_minutes": 1,
         "exit_monitor_seconds": 10,
-        "max_trades_per_day": 6,
+        "max_trades_per_day": 15,
         "max_consecutive_losses": 3,
         "max_open_positions": 3,
         "strategy_mode": "scalp",

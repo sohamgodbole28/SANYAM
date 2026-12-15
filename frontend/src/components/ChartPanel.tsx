@@ -66,6 +66,14 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
   const tfRestored = useRef(false);
   const visibleRange = useRef<any>(null);
   const fitKeyRef = useRef("");
+  const chartRef = useRef<any>(null);
+  const seriesRef = useRef<any>(null);
+  const emaSeriesRef = useRef<any[]>([]);
+  const vwapSeriesRef = useRef<any>(null);
+  const markersRef = useRef<any>(null);
+  const priceLinesRef = useRef<any[]>([]);
+  const chartDataRef = useRef<any>(null);
+  const resizeRafRef = useRef<number | null>(null);
 
   // Remember the chart timeframe across reloads. The store default is 5m, but
   // a trader who chose 1m should not have to choose it again after a refresh.
@@ -141,12 +149,17 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
     return () => clearInterval(t);
   }, [playing, replay, setReplayStep]);
 
+  // Create the chart once. Live data updates call setData/setMarkers in place
+  // (instead of tearing down and rebuilding the chart every few seconds),
+  // which removes the flicker/glitch and keeps zoom, crosshair and clicks stable.
   useEffect(() => {
     const el = box.current;
-    if (!el || !chartData.candles.length) return;
+    if (!el) return;
+    const initialW = Math.max(160, Math.floor(el.clientWidth));
+    const initialH = Math.max(180, Math.floor(el.clientHeight));
     const chart = createChart(el, {
-      width: el.clientWidth,
-      height: el.clientHeight,
+      width: initialW,
+      height: initialH,
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: "#b3b3bd",
@@ -173,27 +186,131 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       wickUpColor: "#22c55e", wickDownColor: "#ef4444",
       priceLineColor: "#b3b3bd", priceLineStyle: LineStyle.Dotted,
     });
-    series.setData(chartData.candles.map((c) => ({
+    const emaSeries = ["#d4d4d8", "#ff8a3d", "#ff8a3d"].map((color) =>
+      chart.addSeries(LineSeries, {
+        color, lineWidth: 1, priceLineVisible: false, lastValueVisible: false,
+      }),
+    );
+    const vwapSeries = chart.addSeries(LineSeries, {
+      color: "#a1a1aa", lineWidth: 1, lineStyle: LineStyle.Dashed,
+      priceLineVisible: false, lastValueVisible: false,
+    });
+    const markersPlugin = createSeriesMarkers(series, []);
+    chartRef.current = chart;
+    seriesRef.current = series;
+    emaSeriesRef.current = emaSeries;
+    vwapSeriesRef.current = vwapSeries;
+    markersRef.current = markersPlugin;
+
+    const clickHandler = (param: any) => {
+      const data = chartDataRef.current;
+      if (!data || !param?.time) { setSelectedCandle(null); return; }
+      const candle = nearestCandle(data.candles, Number(param.time) - IST_OFFSET);
+      if (!candle) { setSelectedCandle(null); return; }
+      const idx = data.candles.findIndex((x: any) => Number(x.t) === Number(candle.t));
+      const prevCandle = idx > 0 ? data.candles[idx - 1] : null;
+      const change = prevCandle ? Number(candle.c) - Number(prevCandle.c) : 0;
+      const changePct = prevCandle?.c ? (change / Number(prevCandle.c)) * 100 : 0;
+      const atCandle = (iso: any) => {
+        const ts = istEpoch(iso);
+        return ts != null && nearestCandle([candle], ts)?.t === candle.t;
+      };
+      const payload = {
+        candle,
+        time: candle.time || "",
+        change,
+        changePct,
+        range: Number(candle.h) - Number(candle.l),
+        calls: (data.calls || []).filter((s: any) => atCandle(s.created_at)),
+        trades: (data.trades || []).filter((t: any) => atCandle(t.entry_ts) || atCandle(t.exit_ts)),
+        positions: (data.positions || []).filter((p: any) => atCandle(p.entry_ts)),
+      };
+      setSelectedCandle((cur) => (cur?.candle?.t === candle.t ? null : payload));
+    };
+    chart.subscribeClick(clickHandler);
+
+    let lastW = initialW;
+    let lastH = initialH;
+    const ro = new ResizeObserver(() => {
+      if (!box.current) return;
+      const w = Math.max(160, Math.floor(box.current.clientWidth));
+      const h = Math.max(180, Math.floor(box.current.clientHeight));
+      if (w === lastW && h === lastH) return;
+      lastW = w;
+      lastH = h;
+      if (resizeRafRef.current != null) cancelAnimationFrame(resizeRafRef.current);
+      resizeRafRef.current = requestAnimationFrame(() => {
+        if (!chartRef.current) return;
+        chartRef.current.applyOptions({ width: w, height: h });
+      });
+    });
+    ro.observe(el);
+
+    return () => {
+      try { visibleRange.current = chart.timeScale().getVisibleLogicalRange(); } catch {}
+      if (resizeRafRef.current != null) cancelAnimationFrame(resizeRafRef.current);
+      chart.unsubscribeClick(clickHandler);
+      ro.disconnect();
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      emaSeriesRef.current = [];
+      vwapSeriesRef.current = null;
+      markersRef.current = null;
+      priceLinesRef.current = [];
+    };
+  }, []);
+
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    const markersPlugin = markersRef.current;
+    if (!chart || !series || !markersPlugin) return;
+    chartDataRef.current = chartData;
+
+    // Capture the user's current viewport before refreshing data.
+    let prevRange: any = null;
+    try { prevRange = chart.timeScale().getVisibleLogicalRange(); } catch {}
+
+    // Remove previous price lines; overlays are rebuilt against fresh prices.
+    for (const line of priceLinesRef.current) {
+      try { series.removePriceLine(line); } catch {}
+    }
+    priceLinesRef.current = [];
+    const addPriceLine = (opts: any) => {
+      try {
+        const line = series.createPriceLine(opts);
+        priceLinesRef.current.push(line);
+      } catch {}
+    };
+
+    series.setData(chartData.candles.map((c: any) => ({
       time: (c.t + IST_OFFSET) as any, open: c.o, high: c.h, low: c.l, close: c.c,
     })));
 
-    const closes = chartData.candles.map((c) => c.c);
+    const closes = chartData.candles.map((c: any) => c.c);
     if (effEma && closes.length > 3) {
-      [["#d4d4d8", 9], ["#ff8a3d", 21], ["#ff8a3d", 50]].forEach(([color, period], i) => {
-        const line = chart.addSeries(LineSeries, { color: color as string, lineWidth: 1, priceLineVisible: false, lastValueVisible: false });
-        line.setData(chartData.candles.map((c, idx) => ({ time: (c.t + IST_OFFSET) as any, value: ema(closes, period as number)[idx] })));
+      const periods = [9, 21, 50];
+      const lines = periods.map((period) => ema(closes, period));
+      emaSeriesRef.current.forEach((line, i) => {
+        line.setData(chartData.candles.map((c: any, idx: number) => ({
+          time: (c.t + IST_OFFSET) as any, value: lines[i][idx],
+        })));
       });
+    } else {
+      emaSeriesRef.current.forEach((line) => line.setData([]));
     }
 
     if (effVwap && chartData.candles.length > 2) {
       let pv = 0, vv = 0;
-      const vals = chartData.candles.map((c) => {
+      const vals = chartData.candles.map((c: any) => {
         const tp = (c.h + c.l + c.c) / 3;
         pv += tp * (c.v || 0); vv += c.v || 0;
         return { time: (c.t + IST_OFFSET) as any, value: vv ? pv / vv : tp };
       });
-      const vwapLine = chart.addSeries(LineSeries, { color: "#a1a1aa", lineWidth: 1, lineStyle: LineStyle.Dashed, priceLineVisible: false, lastValueVisible: false });
-      vwapLine.setData(vals);
+      vwapSeriesRef.current?.setData(vals);
+    } else {
+      vwapSeriesRef.current?.setData([]);
     }
 
     if (effPivots && chartData.pivots) {
@@ -210,7 +327,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       order.forEach((name) => {
         const price = Number(levels?.[name]);
         if (!Number.isFinite(price)) return;
-        series.createPriceLine({
+        addPriceLine({
           price, color: colors[name] || "#85858f", lineWidth: 1,
           lineStyle: name === "P" ? LineStyle.Solid : LineStyle.Dashed,
           axisLabelVisible: name === "P", title: name,
@@ -219,7 +336,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       if (overlay === "classic" && chartData.cpr) {
         ([["CPR TC", chartData.cpr.tc], ["CPR P", chartData.cpr.pivot], ["CPR BC", chartData.cpr.bc]] as [string, number][]).forEach(([name, price]) => {
           if (!Number.isFinite(Number(price))) return;
-          series.createPriceLine({ price: Number(price), color: "#d4d4d8", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: name });
+          addPriceLine({ price: Number(price), color: "#d4d4d8", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: name });
         });
       }
     }
@@ -227,10 +344,10 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
     if (effOiWalls && snapshot?.option_chain) {
       const walls = snapshot.option_chain.walls;
       if (walls?.resistance_strike) {
-        series.createPriceLine({ price: Number(walls.resistance_strike), color: "#ef444488", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: "CE WALL" });
+        addPriceLine({ price: Number(walls.resistance_strike), color: "#ef444488", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: "CE WALL" });
       }
       if (walls?.support_strike) {
-        series.createPriceLine({ price: Number(walls.support_strike), color: "#22c55e88", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: "PE WALL" });
+        addPriceLine({ price: Number(walls.support_strike), color: "#22c55e88", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: "PE WALL" });
       }
     }
 
@@ -245,7 +362,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       const setup = call?.setup || {};
       const trigger = Number(setup?.trigger_level?.price);
       if (Number.isFinite(trigger) && trigger > 0) {
-        series.createPriceLine({
+        addPriceLine({
           price: trigger, color: "#d4d4d8", lineWidth: 2, lineStyle: LineStyle.Solid,
           axisLabelVisible: true, title: "CALL ENTRY",
         });
@@ -256,7 +373,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
 
     if (showPatterns && chartData.source === "live") {
       const pats = snapshot?.patterns?.[chartTf] || [];
-      pats.filter((p) => p.strength >= 3).slice(-3).forEach((p) => {
+      pats.filter((p: any) => p.strength >= 3).slice(-3).forEach((p: any) => {
         const candle = chartData.candles[p.index];
         if (!candle) return;
         allMarkers.push({
@@ -287,8 +404,6 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       const candles = chartData.candles;
       const positions = chartData.positions || [];
       const trades = (chartData.trades || []).slice(0, 24);
-      // A call that was traded is represented by its entry marker instead of
-      // both a signal arrow and a buy arrow on the same candle.
       const tradedSignalIds = new Set<number>();
       [...positions, ...trades].forEach((p: any) => {
         const id = Number(p.signal_id);
@@ -365,8 +480,6 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       });
     }
 
-    // lightweight-charts requires chronological markers. Merge markers that
-    // land on the same candle/side so the chart stays readable.
     const merged = new Map<string, any>();
     for (const m of allMarkers) {
       const key = `${m.time}:${m.position}`;
@@ -378,65 +491,26 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       }
     }
     const markers = [...merged.values()].sort((a, b) => Number(a.time) - Number(b.time));
-    if (markers.length) createSeriesMarkers(series, markers as any);
-
-    const clickHandler = (param: any) => {
-      if (!param?.time) { setSelectedCandle(null); return; }
-      const candle = nearestCandle(chartData.candles, Number(param.time) - IST_OFFSET);
-      if (!candle) { setSelectedCandle(null); return; }
-      const idx = chartData.candles.findIndex((x: any) => Number(x.t) === Number(candle.t));
-      const prevCandle = idx > 0 ? chartData.candles[idx - 1] : null;
-      const change = prevCandle ? Number(candle.c) - Number(prevCandle.c) : 0;
-      const changePct = prevCandle?.c ? (change / Number(prevCandle.c)) * 100 : 0;
-      const atCandle = (iso: any) => {
-        const ts = istEpoch(iso);
-        return ts != null && nearestCandle([candle], ts)?.t === candle.t;
-      };
-      const payload = {
-        candle,
-        time: candle.time || "",
-        change,
-        changePct,
-        range: Number(candle.h) - Number(candle.l),
-        calls: (chartData.calls || []).filter((s: any) => atCandle(s.created_at)),
-        trades: (chartData.trades || []).filter((t: any) => atCandle(t.entry_ts) || atCandle(t.exit_ts)),
-        positions: (chartData.positions || []).filter((p: any) => atCandle(p.entry_ts)),
-      };
-      setSelectedCandle((cur) => (cur?.candle?.t === candle.t ? null : payload));
-    };
-    chart.subscribeClick(clickHandler);
+    markersPlugin.setMarkers(markers as any);
 
     const fitKey = `${chartTf}|${overlay}|${minimal}`;
-    const range = visibleRange.current;
-    const atRight = !!(range && range.to >= chartData.candles.length - 3);
     if (fitKeyRef.current !== fitKey) {
       chart.timeScale().fitContent();
       fitKeyRef.current = fitKey;
-    } else if (range) {
+    } else if (prevRange) {
       try {
-        chart.timeScale().setVisibleLogicalRange(range);
-        if (atRight) chart.timeScale().scrollToRealTime();
+        chart.timeScale().setVisibleLogicalRange(prevRange);
+        if (chartData.source === "live" && prevRange.to >= chartData.candles.length - 4) {
+          chart.timeScale().scrollToRealTime();
+        }
       } catch {
         chart.timeScale().fitContent();
       }
     } else {
       chart.timeScale().fitContent();
     }
-    const ro = new ResizeObserver(() => {
-      if (!box.current) return;
-      chart.applyOptions({ width: box.current.clientWidth, height: box.current.clientHeight });
-    });
-    ro.observe(el);
-    return () => {
-      try {
-        visibleRange.current = chart.timeScale().getVisibleLogicalRange();
-      } catch {}
-      chart.unsubscribeClick(clickHandler);
-      ro.disconnect();
-      chart.remove();
-    };
   }, [chartData, effPivots, effVwap, effEma, effOiWalls, showPatterns, showCalls,
-      snapshot?.option_chain, snapshot?.patterns, snapshot?.meta?.trading_date, chartTf, minimal]);
+      snapshot?.option_chain, snapshot?.patterns, snapshot?.meta?.trading_date, chartTf, overlay, minimal]);
 
   const totalReplay = replay?.candles.length || 0;
 

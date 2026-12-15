@@ -84,7 +84,7 @@ MORNING_PATCH: dict[str, Any] = {
     "scalp_pullback_enabled": True,
     "scalp_pm_enabled": False,
     "max_hold_minutes": 0,
-    "max_trades_per_day": 10,
+    "max_trades_per_day": 15,
 }
 
 AFTERNOON_PATCH: dict[str, Any] = {
@@ -101,7 +101,7 @@ AFTERNOON_PATCH: dict[str, Any] = {
     "scalp_pm_target_points": 60,
     "scalp_pm_sl_points": 40,
     "max_hold_minutes": 90,
-    "max_trades_per_day": 4,
+    "max_trades_per_day": 15,
 }
 
 
