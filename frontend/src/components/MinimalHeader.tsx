@@ -146,6 +146,11 @@ export default function MinimalHeader() {
                     </button>
                   );
                 })}
+                {tradePlan && (
+                  <div className="mx-1.5 mt-1 rounded-md border border-[#3a2a20] bg-[#14110e] px-2 py-1.5 text-[9.5px] leading-snug text-[var(--color-warn)]">
+                    Active TARGET plan <b>{tradePlan.name} +{tradePlan.target} / −{tradePlan.stop}</b> overrides the profile's default target/stop on every new call. Existing positions keep their original exits.
+                  </div>
+                )}
                 <div className="border-t border-[var(--color-line)] mt-1 pt-1 px-2.5 pb-1 text-[9.5px] text-[var(--color-dim)] leading-snug">
                   78-session walk-forward, 1 position, full charges, reconstructed options. Evidence is a screen, never a guarantee.
                 </div>
