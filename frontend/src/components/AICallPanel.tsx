@@ -86,7 +86,7 @@ export default function AICallPanel() {
   ];
 
   return (
-    <aside className="panel flex flex-col h-full min-h-0 overflow-hidden">
+    <aside className="panel flex flex-col h-full max-h-full min-h-0 overflow-hidden">
       <div className="px-4 py-3 border-b border-[var(--color-line)] flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--color-muted)]">TODAY&apos;S CALL</span>
@@ -104,7 +104,7 @@ export default function AICallPanel() {
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3.5 space-y-3">
         <div className={clsx(
           "rounded-xl border p-4 relative overflow-hidden",
           label.tone === "up" ? "border-[#245233] bg-[#12251a]"

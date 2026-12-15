@@ -48,7 +48,7 @@ export default function PaperWorkspace() {
   const ret = paperAccount?.return_pct || 0;
 
   return (
-    <div className="flex-1 min-h-0 overflow-y-auto p-3">
+    <div className="h-full w-full min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
       <div className="flex items-center gap-2 flex-wrap mb-3">
         <div>
           <h2 className="display text-[26px] leading-none flex items-center gap-2"><Wallet size={17} className="text-[var(--color-gold)]" /> Paper</h2>

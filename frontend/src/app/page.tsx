@@ -111,23 +111,23 @@ export default function Home() {
     <div className="flex h-screen flex-col overflow-hidden">
       <MinimalHeader />
       {view === "signals" ? (
-        <main className="flex-1 min-h-0 p-3 grid grid-cols-1 min-[980px]:grid-cols-[minmax(0,1fr)_380px] gap-3">
+        <main className="flex-1 min-h-0 p-3 grid grid-cols-1 min-[980px]:grid-cols-[minmax(0,1fr)_380px] min-[980px]:grid-rows-[minmax(0,1fr)] gap-3 overflow-y-auto min-[980px]:overflow-hidden">
           <div className="min-h-0 h-[72vh] min-[980px]:h-auto flex flex-col gap-3">
             <div className="flex-1 min-h-0">
               <ChartPanel minimal />
             </div>
             <PersonaCard />
           </div>
-          <div className="min-h-0 h-[56vh] min-[980px]:h-auto">
+          <div className="min-h-0 h-[68vh] min-[980px]:h-auto overflow-hidden">
             <AICallPanel />
           </div>
         </main>
       ) : view === "replay" ? (
-        <main className="flex-1 min-h-0 overflow-y-auto p-3">
+        <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3">
           <AutonomousReplay />
         </main>
       ) : (
-        <main className="flex-1 min-h-0 overflow-hidden">
+        <main className="flex-1 min-h-0 overflow-hidden flex">
           <PaperWorkspace />
         </main>
       )}
