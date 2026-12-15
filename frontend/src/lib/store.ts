@@ -40,6 +40,7 @@ export interface CallAlert {
 interface State {
   snapshot: Snapshot | null;
   signals: Signal[];
+  signalHistory: Signal[];
   latestSignal: Signal | null;
   liveConnected: boolean;
   paperTrades: PaperTrade[];
@@ -169,6 +170,7 @@ const seenFastScanSignals = new Set<number>();
 export const useStore = create<State>()((set, get) => ({
   snapshot: null,
   signals: [],
+  signalHistory: [],
   latestSignal: null,
   liveConnected: false,
   paperTrades: [],
@@ -251,6 +253,7 @@ export const useStore = create<State>()((set, get) => ({
         snapshot: data.snapshot,
         latestSignal: liveSignal,
         signals: data.signals || [],
+        signalHistory: data.signal_history || data.signals || [],
         paperTrades: data.paper_trades || [],
         paperAccount: data.paper_account || null,
         paperPositions: data.paper_positions || [],
@@ -304,10 +307,12 @@ export const useStore = create<State>()((set, get) => ({
 
       const positions: any[] = data.paper_positions || [];
       const nowOpen = new Set(positions.map((p: any) => Number(p.id)));
+      const closedHistory: any[] = data.paper_trade_history || [];
       // A new paper position appeared (manual or autonomous). Surface it as a
       // real BUY alert with the filled contract and risk levels.
       if (!wasBooted) {
         nowOpen.forEach((id) => seenOpenPositions.add(id));
+        closedHistory.forEach((t: any) => { if (t?.id != null) seenClosedPositions.add(Number(t.id)); });
       } else {
         for (const p of positions) {
           const id = Number(p.id);
@@ -327,6 +332,33 @@ export const useStore = create<State>()((set, get) => ({
             sl: Number(p.sl || 0),
             tp: Number(p.tp || 0),
             note: `AUTO PAPER · ${p.lots ? `${p.lots} lot(s) · ` : ""}${p.qty || ""} qty`,
+          });
+        }
+      }
+      // A newly closed trade appears in paper_trade_history even if the
+      // position opened and closed between two state polls. Surface a SELL
+      // exit alert for it (SL/TP/time/manual/square-off).
+      if (wasBooted) {
+        for (const closed of closedHistory) {
+          const cid = Number(closed?.id);
+          if (!Number.isFinite(cid) || seenClosedPositions.has(cid) || nowOpen.has(cid)) continue;
+          if (!closed?.exit_ts && closed?.exit_price == null) continue;
+          seenClosedPositions.add(cid);
+          seenOpenPositions.delete(cid);
+          const isCallOpt = String(closed.option_type || "").toUpperCase() === "CE";
+          get().pushCallAlert({
+            kind: "SELL",
+            side: "EXIT",
+            title: "POSITION CLOSED",
+            contract: `NIFTY ${closed.expiry || ""} ${Math.round(Number(closed.strike || 0))} ${closed.option_type || ""}`.trim(),
+            entry: Number(closed.avg_price || 0),
+            ltp: Number(closed.exit_price || 0),
+            pnl: Number(closed.realized_pnl || 0),
+            reason: String(closed.exit_reason || "CLOSED"),
+            note: `SELL EXIT · ${isCallOpt ? "CALL" : "PUT"} · Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · ${closed.qty || ""} qty`,
+          });
+          toast.info(`EXIT ${isCallOpt ? "CALL" : "PUT"} · ${closed.exit_reason || "CLOSED"}`, {
+            description: `Net P&L ₹${Number(closed.realized_pnl || 0).toFixed(2)} · exit ₹${Number(closed.exit_price || 0).toFixed(2)}`,
           });
         }
       }
@@ -385,11 +417,16 @@ export const useStore = create<State>()((set, get) => ({
         scanId,
       );
       const prev = get().signals;
+      const prevHist = get().signalHistory || [];
       set({
         latestSignal: sig,
         signals: sig.action?.startsWith("BUY")
           ? [sig, ...prev.filter((s) => s.id !== sig.id)].slice(0, 12)
           : prev,
+        signalHistory: (sig.id != null
+          ? [sig, ...prevHist.filter((s) => s.id !== sig.id)]
+          : [sig, ...prevHist]
+        ).slice(0, 30),
         scanning: false,
       });
       if (sig.action?.startsWith("BUY")) {
@@ -470,7 +507,11 @@ export const useStore = create<State>()((set, get) => ({
   dismiss: async (id) => {
     try {
       await api.dismiss(id);
-      set((s) => ({ signals: s.signals.filter((x) => x.id !== id), latestSignal: s.latestSignal?.id === id ? null : s.latestSignal }));
+      set((s) => ({
+        signals: s.signals.filter((x) => x.id !== id),
+        signalHistory: (s.signalHistory || []).filter((x) => x.id !== id),
+        latestSignal: s.latestSignal?.id === id ? null : s.latestSignal,
+      }));
       toast.info("Signal skipped", { description: "Logged to the shadow counterfactual tracker." });
     } catch (e: any) {
       toast.error("Could not dismiss signal", { description: String(e?.message || e) });

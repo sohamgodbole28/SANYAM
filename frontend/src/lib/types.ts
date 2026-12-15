@@ -612,6 +612,21 @@ export interface PersonaCall {
   spot_at_read?: number | null;
 }
 
+export interface PersonaHistoryEntry {
+  id?: string;
+  ts?: string;
+  origin?: string;
+  call?: PersonaCall;
+  model?: string | null;
+  provider?: string | null;
+  tokens?: number;
+  latency_ms?: number | null;
+  market?: {
+    spot?: number | null; vix?: number | null; feed_ok?: boolean;
+    engine_action?: string | null; engine_confidence?: number | null; session?: string | null;
+  };
+}
+
 export interface PersonaState {
   configured: boolean;
   enabled: boolean;
@@ -625,6 +640,7 @@ export interface PersonaState {
   last_updated?: string | null;
   next_update_at?: string | null;
   call?: PersonaCall | null;
+  history?: PersonaHistoryEntry[];
   usage?: { calls_today?: number; tokens_today?: number; last_tokens?: number; last_latency_ms?: number | null };
   calls_cap?: number;
   interval_seconds?: number;

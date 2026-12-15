@@ -72,6 +72,7 @@ export const api = {
   listModels: (body: any) =>
     request<any>("/api/settings/list-models", { method: "POST", body: JSON.stringify(body) }),
   persona: () => request<any>("/api/persona"),
+  personaHistory: (limit = 40) => request<any>(`/api/persona/history?limit=${limit}`),
   personaRun: () => request<any>("/api/persona/run", { method: "POST" }),
   personaTest: (body: any = {}) =>
     request<any>("/api/persona/test", { method: "POST", body: JSON.stringify(body) }),

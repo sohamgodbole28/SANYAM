@@ -58,6 +58,30 @@ def _signal_key(signal: dict) -> tuple:
     )
 
 
+_PROFILE_KEYS = (
+    "strategy_mode", "scalp_timeframe", "scalp_windows",
+    "scalp_pullback_enabled", "scalp_breakout_enabled", "scalp_orb_enabled",
+    "scalp_orb30_enabled", "scalp_h2_enabled", "scalp_dip_enabled",
+    "scalp_drive_enabled", "scalp_pm_enabled", "scalp_vwap_enabled",
+    "scalp_midday_box_enabled", "min_confidence", "show_advisory_calls",
+    "advisory_min_confidence",
+)
+
+
+def _profile_changed(signal: dict) -> bool:
+    """True when settings changed while this scan was in flight."""
+    latest = (get_settings(redact=False).get("risk") or {})
+    constraints = signal.get("constraints") or {}
+    return any(constraints.get(k) != latest.get(k) for k in _PROFILE_KEYS)
+
+
+def _decision_minutes(risk: dict) -> int:
+    try:
+        return max(1, min(60, int(risk.get("decision_minutes") or 5)))
+    except Exception:
+        return 5
+
+
 async def _persist_signal(signal: dict, origin: str) -> dict:
     if signal.get("confirmed", True) is not False and signal.get("call_tier") != "advisory":
         try:
@@ -72,8 +96,10 @@ async def _persist_signal(signal: dict, origin: str) -> dict:
     await asyncio.to_thread(log_scan_event, "scan", f"{signal.get('action')} {signal.get('confidence')} {origin}")
     try:
         advisory = signal.get("confirmed", True) is False or signal.get("call_tier") == "advisory"
+        is_buy = str(signal.get("action") or "").startswith("BUY")
+        ev_name = "advisory_call" if advisory else ("signal_confirmed" if is_buy else "decision_snapshot")
         log_event(
-            "advisory_call" if advisory else "signal_confirmed",
+            ev_name,
             f"#{signal_id} {signal.get('action')} {signal.get('confidence', '')}".strip(),
             origin=origin, signal_id=signal_id,
         )
@@ -93,6 +119,8 @@ async def _try_entry(signal: dict, mode: str) -> dict:
     if signal.get("confirmed", True) is False or signal.get("call_tier") == "advisory":
         return {"ok": False, "error": "advisory calls are never auto-traded; place manually if you accept the risk"}
     latest = get_settings(redact=False)
+    if _profile_changed(signal):
+        return {"ok": False, "error": "strategy profile changed during the scan"}
     if str((latest.get("paper") or {}).get("mode") or "manual") != mode:
         return {"ok": False, "error": "paper mode changed during the scan"}
     lock_now = daily_lock_state(float((latest.get("risk") or {}).get("daily_max_loss") or 8000))
@@ -110,6 +138,7 @@ async def autonomous_loop() -> None:
     global _last_mode, _market_phase, _pending_key
     last_scan = 0.0
     last_feed = 0.0
+    last_history_save = 0.0
     while True:
         try:
             settings = get_settings(redact=False)
@@ -118,6 +147,8 @@ async def autonomous_loop() -> None:
             mode = str(paper.get("mode") or "manual").lower()
             trigger = str(risk.get("decision_trigger") or "instant").lower()
             scan_seconds = max(2, min(int(risk.get("decision_scan_seconds") or 5), 60))
+            decision_minutes = _decision_minutes(risk)
+            decision_interval = decision_minutes * 60
             if mode != _last_mode:
                 log_event("auto_mode", mode, mode=mode)
                 _last_mode = mode
@@ -162,7 +193,7 @@ async def autonomous_loop() -> None:
                 await asyncio.sleep(5)
                 continue
 
-            interval = scan_seconds if fast else max(15, min(int(paper.get("autonomous_scan_seconds") or 60), 300))
+            interval = scan_seconds if fast else decision_interval
             if time.monotonic() - last_scan < interval:
                 await asyncio.sleep(1)
                 continue
@@ -174,8 +205,23 @@ async def autonomous_loop() -> None:
                 fast=fast,
                 persist=not fast,
             )
+            if _profile_changed(signal):
+                _pending_key = None
+                log_event(
+                    "profile_changed_discard",
+                    f"discarded in-flight {signal.get('action')} from previous settings",
+                    mode=mode,
+                )
+                await asyncio.sleep(1)
+                continue
             if not str(signal.get("action") or "").startswith("BUY"):
                 _pending_key = None
+                if fast and time.monotonic() - last_history_save >= decision_interval:
+                    # Persist a WAIT/decision snapshot at the configured decision
+                    # cadence so History shows automatic decisions, while the
+                    # 5s fast probes stay out of the signal journal.
+                    signal = await _persist_signal(signal, "auto_history")
+                    last_history_save = time.monotonic()
                 await asyncio.sleep(1)
                 continue
             if signal.get("duplicate_of"):

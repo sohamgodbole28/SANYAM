@@ -110,6 +110,13 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_pm_vwap_margin_atr": 0.15,
     "scalp_pm_target_points": 60.0,
     "scalp_pm_sl_points": 40.0,
+    # Early momentum ignition — ALWAYS advisory-only (never confirmed/auto).
+    "scalp_ignition_enabled": True,
+    "scalp_ignition_min_move_pct": 0.35,
+    "scalp_ignition_min_body_pct": 0.60,
+    "scalp_ignition_min_range_atr": 1.0,
+    "scalp_ignition_target_points": 30.0,
+    "scalp_ignition_sl_points": 20.0,
 }
 
 _SIDE_OPTION = {"bullish": "CE", "bearish": "PE"}
@@ -1379,6 +1386,84 @@ def _second_half_candidate(view: dict[str, Any], side: str, constraints: dict[st
     return cand
 
 
+def _ignition_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                        base_blocked: list[str], ctx: dict[str, Any]) -> dict[str, Any] | None:
+    """Early momentum ignition — shown ONLY as an advisory, never confirmed.
+
+    The strict pullback checklist needs an established EMA trend (gap > 1.5),
+    ADX > 20 and RSI 60/40. Strong reversal/expansion candles often start
+    before those confirm (for example a rising 5m sequence while the EMA gap
+    is still negative and ADX is 13–17). This detector surfaces that early
+    shape with honest low confidence for manual judgment only; it is always
+    marked blocked so it cannot enter the autonomous trade path.
+    """
+    if not constraints.get("scalp_ignition_enabled", True):
+        return None
+    bars = view["bars"]
+    if not view.get("bar_complete", True):
+        bars = bars[:-1]
+    if len(bars) < 6:
+        return None
+    last = bars[-1]; prev = bars[-2]
+    o, h, l, c = (float(last[k]) for k in ("o", "h", "l", "c"))
+    rng = h - l
+    body = abs(c - o)
+    atr = _f(view.get("atr"))
+    if rng <= 0 or atr <= 0:
+        return None
+    min_body = _f(constraints.get("scalp_ignition_min_body_pct"), 0.60)
+    min_range = _f(constraints.get("scalp_ignition_min_range_atr"), 1.0) * atr
+    if body / rng < min_body or rng < min_range:
+        return None
+    move_pct = (c / float(bars[-4]["c"]) - 1) * 100
+    min_move = _f(constraints.get("scalp_ignition_min_move_pct"), 0.35)
+    e9, e21 = _f(view.get("e9")), _f(view.get("e21"))
+    rsi = view.get("rsi")
+    vwap = _f(view.get("vwap"))
+    if side == "bullish":
+        if c <= o or c <= float(prev["h"]) or move_pct < min_move:
+            return None
+        if rsi is not None and rsi < 50:
+            return None
+        if e9 and e21 and e9 < e21 * 0.999 and (not vwap or c < vwap):
+            return None
+        trigger = float(prev["h"])
+    else:
+        if c >= o or c >= float(prev["l"]) or -move_pct < min_move:
+            return None
+        if rsi is not None and rsi > 50:
+            return None
+        if e9 and e21 and e9 > e21 * 1.001 and (not vwap or c > vwap):
+            return None
+        trigger = float(prev["l"])
+    pat = _pattern_at(bars, len(bars) - 1, side)
+    blocked = list(base_blocked)
+    blocked.append("Advisory-only early ignition — trend/ADX checklist not confirmed; never auto-traded.")
+    spot_now = _f(view.get("spot")) or c
+    sl_pts = _f(constraints.get("scalp_ignition_sl_points"), 20.0)
+    tgt_pts = _f(constraints.get("scalp_ignition_target_points"), 30.0)
+    sign = 1 if side == "bullish" else -1
+    spot_sl = spot_now - sign * (sl_pts / 0.55)
+    cand = _make_candidate(
+        view, side, "scalp_ignition",
+        "Early Momentum Ignition (Advisory)",
+        "IGNITE", "Strong body candle breaking the prior candle extreme with a 3-bar impulse before slow trend filters confirm.",
+        "IGNITION BREAK", trigger, spot_sl, constraints, ctx, blocked, pat,
+        {"setup_style": "ignition_advisory", "move_3bar_pct": round(move_pct, 3),
+         "body_pct": round(body / rng * 100, 1), "target_points": tgt_pts, "sl_points": sl_pts},
+    )
+    score = 44 + min(10, max(0, abs(move_pct) - min_move) * 12)
+    if pat:
+        score += min(4, int(pat.get("strength", 0)))
+    cand["score"] = int(max(35, min(58, round(score))))
+    cand["confluence"] = {**(cand.get("confluence") or {}), "score": cand["score"]}
+    cand["parts"] = {**(cand.get("parts") or {}),
+        "ignition": {"points": 7, "max": 10, "note": f"3-bar move {move_pct:+.2f}%, body {body/rng*100:.0f}% of range, range {rng:.1f} pts."},
+        "advisory": {"points": 2, "max": 4, "note": "Early shape before ADX/EMA confirmation; manual risk decision only."},
+    }
+    return cand
+
+
 def _strategy_registry(constraints: dict[str, Any]):
     return [
         ("scalp_pullback", "9/21 EMA Pullback", _pullback_candidate, True, constraints.get("scalp_pullback_enabled", True)),
@@ -1388,6 +1473,7 @@ def _strategy_registry(constraints: dict[str, Any]):
         ("scalp_dip", "SANYAM Dip Reversal (Long)", _dip_reversal_candidate, True, constraints.get("scalp_dip_enabled", False)),
         ("scalp_drive", "SANYAM Afternoon Drive (Long)", _afternoon_drive_candidate, True, constraints.get("scalp_drive_enabled", False)),
         ("scalp_pm", "Second-Half Setup Finder", _second_half_candidate, True, constraints.get("scalp_pm_enabled", False)),
+        ("scalp_ignition", "Early Momentum Ignition (Advisory)", _ignition_candidate, False, constraints.get("scalp_ignition_enabled", True)),
         ("scalp_orb", "ORB 15m", _orb_candidate, False, constraints.get("scalp_orb_enabled", False)),
         ("scalp_vwap", "VWAP Reclaim", _vwap_candidate, False, constraints.get("scalp_vwap_enabled", False)),
         ("scalp_midday_box", "Midday Range Breakout", _midday_box_candidate, False, constraints.get("scalp_midday_box_enabled", False)),
@@ -1668,13 +1754,61 @@ def _scalp_hypothesis(snap: dict[str, Any], view: dict[str, Any], ctx: dict[str,
     spot = view["spot"]
     ref_price = e9 if e9 is not None else spot
     target_spot = ref_price + sign * (target_points / max(_f(constraints.get("scalp_delta_target"), 0.55), 0.1))
+    pm_only = (
+        bool(constraints.get("scalp_pm_enabled"))
+        and not bool(constraints.get("scalp_pullback_enabled"))
+        and not bool(constraints.get("scalp_breakout_enabled"))
+        and not bool(constraints.get("scalp_dip_enabled"))
+        and not bool(constraints.get("scalp_drive_enabled"))
+    )
+    if pm_only:
+        now_hm = _hm((snap.get("session") or {}).get("ist_time"))
+        start_hm = _hm(constraints.get("scalp_pm_entry_start") or "12:30")
+        end_hm = _hm(constraints.get("scalp_pm_entry_end") or "14:30")
+        in_window = now_hm is not None and start_hm is not None and end_hm is not None and start_hm <= now_hm <= end_hm
+        now_txt = view["window"]["now"] or "—"
+        if not in_window:
+            headline = (
+                f"Second-Half Setup Finder is resting until 12:30–14:30 IST (now {now_txt}). "
+                "It only looks for PM Momentum Drive or PM VWAP Reclaim/Breakdown in the afternoon; it does not use the morning pullback rules."
+            )
+        else:
+            headline = (
+                f"Second-Half Setup Finder: no qualifying PM setup yet on {tf}. "
+                f"EMA gap {view['ema_gap']:+.1f} pts, ADX {adx_now if adx_now is not None else 'n/a'}, "
+                f"RSI {rsi_now if rsi_now is not None else 'n/a'}, ATR {atr_now if atr_now is not None else 'n/a'}."
+            )
+        pm_target = _f(constraints.get("scalp_pm_target_points"), 60.0)
+        pm_sl = _f(constraints.get("scalp_pm_sl_points"), 40.0)
+        pm_needs = [
+            f"PM Momentum Drive: 30m move ≥ {_f(constraints.get('scalp_pm_min_move_pct'), 0.4):.2f}% with price on the VWAP side (long expansion only).",
+            "PM VWAP Reclaim: completed 5m close back through session VWAP with 9/21 EMA alignment and RSI on the correct side of 50.",
+            "Entry window: 12:30–14:30 IST only. No morning trading from this profile.",
+            f"Contract: ATM or 1-strike ITM, target +₹{pm_target:.0f}, stop −₹{pm_sl:.0f} premium points; time exit at max hold.",
+        ]
+        out = {
+            "state": "waiting" if not best else "blocked",
+            "direction": side,
+            "headline": headline,
+            "trigger": None,
+            "target": None,
+            "spot": round(spot, 2),
+            "timeframe": tf,
+            "needs": pm_needs,
+            "success_path": [
+                f"Entry: ATM/1-ITM {option} on the completed 5m trigger; stop −₹{pm_sl:.0f}, target +₹{pm_target:.0f} premium points.",
+                "If you take it, prefer manual paper entry only after confirming the afternoon VWAP/EMA structure.",
+            ],
+            "invalidation": "A close back through VWAP/EMA against the PM setup or loss of the 30m impulse invalidates the afternoon idea — stand aside.",
+        }
+        return out
     needs = [
         f"{tf} EMA 9/21 aligned for {side} with a widening gap (now gap {view['ema_gap']:+.1f} pts).",
         f"Price {'above' if side == 'bullish' else 'below'} VWAP (now {view['vwap_price']:.1f} vs {view['vwap']:.1f}; {view['vwap_source']}).",
         f"ADX ≥ {_f(constraints.get('scalp_min_adx'), 20):.0f} and rising (now {adx_now:.1f})." if adx_now is not None else "ADX warming up (needs ~30 candles).",
         f"RSI {'≥' if side == 'bullish' else '≤'} {_f(constraints.get('scalp_rsi_bull'), 60) if side == 'bullish' else _f(constraints.get('scalp_rsi_bear'), 40):.0f} (now {rsi_now:.1f})." if rsi_now is not None else "RSI warming up.",
         f"ATR ≥ {_f(constraints.get('scalp_min_atr'), 12):.0f} (now {atr_now:.1f})." if atr_now is not None else "ATR warming up.",
-        f"Window: enter only 09:25–11:15 or 13:30–15:00 IST (now {view['window']['now']}).",
+        f"Window: enter only {', '.join(f'{w[0]}–{w[1]}' for w in (view['window'].get('windows') or []) if isinstance(w, (list, tuple)) and len(w) >= 2)} IST (now {view['window']['now']}).",
         "Trigger: pullback to the 9 EMA (or 9–21 zone) + rejection candle, then enter on the break of that candle's high/low; or a tight 3–6 candle consolidation break with volume.",
         f"Contract: ATM or 1-strike ITM {option}, delta 0.50–0.65; target +₹{target_points:.0f}, stop −₹{sl_points:.0f} premium points.",
     ]
@@ -1806,9 +1940,29 @@ def generate_scalp_signal(
 
     if not best:
         if not candidates:
-            no_trade_reasons.append(
-                "No scalp setup armed: waiting for EMA 9/21 alignment, ADX > 20, VWAP side, RSI 60/40 and a 9 EMA pullback/box breakout."
+            pm_only = (
+                bool(constraints.get("scalp_pm_enabled"))
+                and not bool(constraints.get("scalp_pullback_enabled"))
+                and not bool(constraints.get("scalp_breakout_enabled"))
+                and not bool(constraints.get("scalp_dip_enabled"))
+                and not bool(constraints.get("scalp_drive_enabled"))
             )
+            if pm_only:
+                now_hm = _hm((snap.get("session") or {}).get("ist_time"))
+                sh = _hm(constraints.get("scalp_pm_entry_start") or "12:30")
+                eh = _hm(constraints.get("scalp_pm_entry_end") or "14:30")
+                if now_hm is not None and sh is not None and eh is not None and sh <= now_hm <= eh:
+                    no_trade_reasons.append(
+                        "Second-Half Setup Finder: waiting for a PM Momentum Drive (30m expansion ≥ threshold above VWAP) or PM VWAP Reclaim/Breakdown on a completed 5m bar."
+                    )
+                else:
+                    no_trade_reasons.append(
+                        f"Second-Half Setup Finder is off until {constraints.get('scalp_pm_entry_start') or '12:30'}–{constraints.get('scalp_pm_entry_end') or '14:30'} IST (now {view['window']['now'] or '—'})."
+                    )
+            else:
+                no_trade_reasons.append(
+                    "No scalp setup armed: waiting for EMA 9/21 alignment, ADX > 20, VWAP side, RSI 60/40 and a 9 EMA pullback/box breakout."
+                )
         for c in candidates[:4]:
             if c["blocked_reasons"]:
                 no_trade_reasons.append(f"{c['name']} ({c['timeframe']}): {c['blocked_reasons'][0]}")
@@ -1818,9 +1972,10 @@ def generate_scalp_signal(
             no_trade_reasons.append(daily_lock_reason or "Daily trading lock is active.")
         if not no_trade_reasons:
             no_trade_reasons.append("Window open but no clean scalp trigger yet; wait for the rejection/break candle.")
+        win_txt = ", ".join(f"{w[0]}–{w[1]}" for w in (view["window"].get("windows") or []) if isinstance(w, (list, tuple)) and len(w) >= 2)
         warnings.extend([
             "Capital preservation is a position: WAIT is a valid decision.",
-            "Scalp entries only inside 09:25–11:15 and 13:30–15:00 IST; skip flat/tight markets.",
+            f"Scalp entry windows: {win_txt or 'configured windows'} IST; skip flat/tight markets.",
         ])
         best_candidate = candidates[0] if candidates else None
         ctx = (best_candidate.get("context") if best_candidate else None) or scalp_context(snap, constraints)

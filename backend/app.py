@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from backend.ai.providers import PROVIDER_INFO, list_models, test_connection
-from backend.ai.persona import get_persona_state, persona_loop, run_persona
+from backend.ai.persona import get_persona_history, get_persona_state, persona_loop, run_persona
 from backend.market.calendar import IST, nifty_expiries, session_phase
 from backend.market.news import fetch_news
 from backend.market.providers import market_service
@@ -180,7 +180,7 @@ async def state(
         use_scenario = scenario if scenario not in (None, "auto") else (saved_ui.get("scenario") or scenario)
         use_sim_time = sim_time if sim_time is not None else (saved_ui.get("sim_time") or None)
         snap = build_snapshot(pivot_ref=pivot_ref, scenario=use_scenario, include_news=True, sim_time=use_sim_time)
-        signals = list_signals(15)
+        signals = list_signals(40)
         active = [s for s in signals if s.get("action", "").startswith("BUY")][:5]
         settings = get_settings(redact=False)
         risk = settings.get("risk") or {}
@@ -213,6 +213,7 @@ async def state(
         return {
             "snapshot": snap,
             "signals": active if active else signals[:3],
+            "signal_history": signals[:30],
             "all_signal_count": len(signals),
             "paper_trades": (legacy_trades + closed_legacy)[:20],
             "open_paper_count": len(legacy_trades),
@@ -669,6 +670,11 @@ async def persona_status() -> dict[str, Any]:
     return get_persona_state()
 
 
+@app.get("/api/persona/history")
+async def persona_history(limit: int = Query(40, ge=1, le=100)) -> dict[str, Any]:
+    return {"history": get_persona_history(limit)}
+
+
 @app.post("/api/persona/run")
 async def persona_run() -> dict[str, Any]:
     return await run_persona(force=True, origin="manual")
@@ -985,7 +991,9 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
                         "scalp_drive_sl_points", "show_advisory_calls", "advisory_min_confidence",
                         "scalp_pm_enabled", "scalp_pm_entry_start", "scalp_pm_entry_end",
                         "scalp_pm_min_move_pct", "scalp_pm_vwap_margin_atr", "scalp_pm_target_points",
-                        "scalp_pm_sl_points"):
+                        "scalp_pm_sl_points", "scalp_ignition_enabled", "scalp_ignition_min_move_pct",
+                        "scalp_ignition_min_body_pct", "scalp_ignition_min_range_atr",
+                        "scalp_ignition_target_points", "scalp_ignition_sl_points"):
                 if key in patch and patch[key] is not None:
                     run_constraints[key] = patch[key]
             if isinstance(patch.get("setup_min"), dict):

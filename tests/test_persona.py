@@ -29,6 +29,8 @@ class PersonaTest(unittest.TestCase):
         self.assertIn("indicators", payload)
         self.assertIn("option_chain", payload)
         self.assertIn("engine", payload)
+        self.assertIn("candle_context", payload)
+        self.assertTrue(payload["candle_context"]["recent"])
         self.assertLessEqual(len(payload["option_chain"]["near_strikes"]), 5)
         self.assertNotIn("candles", payload)
         self.assertLess(len(encoded), 8000)

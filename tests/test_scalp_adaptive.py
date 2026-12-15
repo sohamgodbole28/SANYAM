@@ -24,7 +24,7 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         }
         cands, board = evaluate_scalp_detailed(snap, constraints)
         ids = {b["strategy_id"] for b in board}
-        self.assertEqual(ids, {"scalp_pullback", "scalp_breakout", "scalp_orb30", "scalp_h2"})
+        self.assertEqual(ids, {"scalp_pullback", "scalp_breakout", "scalp_orb30", "scalp_h2", "scalp_ignition"})
         for b in board:
             self.assertIn(b["state"], {"ACTIVE", "BLOCKED", "IDLE"})
             self.assertIn("reason", b)
@@ -273,6 +273,51 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         )
         got2 = live_decision.get_latest(60)
         self.assertEqual(got2["signal"]["call_tier"], "advisory")
+
+
+    def test_profile_change_discards_inflight_signal(self):
+        from unittest.mock import patch
+        from backend.services.autonomous import _profile_changed
+        sig = {"constraints": {"scalp_pm_enabled": False, "scalp_pullback_enabled": True,
+                               "min_confidence": 62, "show_advisory_calls": True,
+                               "advisory_min_confidence": 35}}
+        latest = {"scalp_pm_enabled": True, "scalp_pullback_enabled": False,
+                  "min_confidence": 62, "show_advisory_calls": True,
+                  "advisory_min_confidence": 35}
+        with patch("backend.services.autonomous.get_settings",
+                   return_value={"risk": latest}):
+            self.assertTrue(_profile_changed(sig))
+        with patch("backend.services.autonomous.get_settings",
+                   return_value={"risk": sig["constraints"]}):
+            self.assertFalse(_profile_changed(sig))
+
+
+    def test_early_ignition_is_advisory_ce_and_never_confirmed(self):
+        from backend.datasets.store import list_datasets
+        from backend.replay.dataset_session import DatasetSession
+
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-09-11" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-09-11 dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "14:06"), None)
+        self.assertIsNotNone(idx)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp", "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_pullback_enabled": False, "scalp_breakout_enabled": False,
+            "scalp_pm_enabled": False, "scalp_ignition_enabled": True,
+            "scalp_ignition_min_move_pct": 0.35,
+            "min_confidence": 62, "show_advisory_calls": True, "advisory_min_confidence": 35,
+        }
+        sig = generate_signal(sess.snapshot(idx), constraints, daily_locked=False)
+        self.assertEqual(sig["action"], "BUY_CE")
+        self.assertEqual(sig["setup"]["setup_id"], "scalp_ignition")
+        self.assertIs(sig["confirmed"], False)
+        self.assertEqual(sig["call_tier"], "advisory")
+        self.assertIn("Advisory-only early ignition", " ".join(sig["advisory_reasons"]))
 
     def test_today_replay_takes_the_midday_pullback(self):
         """Regression: 14 Dec 2026 must arm the 12:05 PE pullback when the

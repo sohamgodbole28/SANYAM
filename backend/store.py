@@ -38,6 +38,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "sentiment_gate": True,
         "ai_policy": "advisory",
         "decision_mode": "5m",
+        "decision_minutes": 5,
         "decision_trigger": "instant",
         "decision_scan_seconds": 5,
         "rr_ratio": 0.0,
@@ -124,6 +125,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "scalp_pm_vwap_margin_atr": 0.15,
         "scalp_pm_target_points": 60.0,
         "scalp_pm_sl_points": 40.0,
+        "scalp_ignition_enabled": True,
+        "scalp_ignition_min_move_pct": 0.35,
+        "scalp_ignition_min_body_pct": 0.60,
+        "scalp_ignition_min_range_atr": 1.0,
+        "scalp_ignition_target_points": 30.0,
+        "scalp_ignition_sl_points": 20.0,
         "mode": "paper",
     },
     "ai": {
@@ -343,6 +350,15 @@ def get_settings(redact: bool = True) -> dict[str, Any]:
         except Exception:
             pass
     merged = _merge(DEFAULT_SETTINGS, stored)
+    # Preserve the old UI auto-scan cadence if decision_minutes was never
+    # stored (the new decision-cadence control writes risk.decision_minutes).
+    try:
+        if "decision_minutes" not in (stored.get("risk") or {}):
+            auto = str((stored.get("ui") or {}).get("auto_scan") or "").strip().lower()
+            if auto.endswith("m") and auto[:-1].isdigit() and 1 <= int(auto[:-1]) <= 60:
+                merged.setdefault("risk", {})["decision_minutes"] = int(auto[:-1])
+    except Exception:
+        pass
     # Defensive cleanup: the UI shows broker secrets as bullet masks; never let
     # a mask prefix (e.g. "••••eyJ...") reach an HTTP header.
     for f in ("api_key", "api_secret", "access_token"):

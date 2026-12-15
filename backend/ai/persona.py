@@ -65,6 +65,7 @@ VERIFIED-DATA RULES
 
 HOW A SENIOR SCALPER THINKS
 - Read the regime first: session phase/minutes to close, spot vs VWAP, 9/21 EMA alignment/slope, ADX, RSI, ATR, VIX, gap vs prior close.
+- Read the supplied recent 5m candle shapes and detected patterns (body %, wicks, engulfing/pin/inside bars). They are computed from exact OHLC data; never ask for or rely on screenshots/OCR.
 - Then read option positioning: ATM strike, PCR, max pain, nearest OI walls; avoid chasing illiquid far strikes and respect expiry theta after 13:30.
 - Morning vs afternoon matters. A morning dip may revert; afternoon moves can persist; do not force trades outside the active opportunity.
 - Prefer high-quality, clean asymmetry: clear trigger, nearby invalidation, realistic target, enough room after costs. If the edge is unclear, WAIT is a professional decision.
@@ -155,6 +156,39 @@ def _indicator_block(ind: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _candle_context(snap: dict[str, Any]) -> dict[str, Any]:
+    """Compact, structure-aware candle shapes + detected patterns (no images)."""
+    from backend.quant.candles import detect_at
+    bars = ((snap.get("candles") or {}).get("5m") or [])[-6:]
+    recent = []
+    for c in bars:
+        try:
+            o, h, l, cl = (float(c[k]) for k in ("o", "h", "l", "c"))
+            rng = max(h - l, 1e-9)
+            body = abs(cl - o)
+            recent.append({
+                "t": c.get("time"), "dir": "bull" if cl >= o else "bear",
+                "o": _round(o), "h": _round(h), "l": _round(l), "c": _round(cl),
+                "body_pct": round(body / rng * 100, 1),
+                "upper_wick_pct": round((h - max(o, cl)) / rng * 100, 1),
+                "lower_wick_pct": round((min(o, cl) - l) / rng * 100, 1),
+            })
+        except Exception:
+            continue
+    patterns = []
+    if bars:
+        for i in range(max(0, len(bars) - 3), len(bars)):
+            for p in detect_at(bars, i):
+                if p.get("bias") == "neutral":
+                    continue
+                patterns.append({
+                    "at": bars[i].get("time"), "name": p.get("name"),
+                    "bias": p.get("bias"), "strength": p.get("strength"),
+                })
+    patterns = patterns[-4:]
+    return {"timeframe": "5m", "recent": recent, "patterns": patterns}
+
+
 def build_persona_payload(snap: dict[str, Any], latest_signal: dict[str, Any] | None = None) -> dict[str, Any]:
     """Compact, verified market status. No raw candle/chain arrays."""
     session = snap.get("session") or {}
@@ -214,6 +248,7 @@ def build_persona_payload(snap: dict[str, Any], latest_signal: dict[str, Any] | 
             "prior_close": _round(src_ohlc.get("close"), 0),
             "pivot": _round(fib.get("P"), 0),
         },
+        "candle_context": _candle_context(snap),
         "option_chain": {
             "available": bool(chain.get("available")),
             "expiry": chain.get("expiry"),
@@ -360,6 +395,7 @@ def _base_state(cfg: dict[str, Any] | None = None) -> dict[str, Any]:
         "last_updated": prev.get("last_updated"),
         "next_update_at": prev.get("next_update_at"),
         "call": prev.get("call"),
+        "history": list(prev.get("history") or [])[-40:],
         "usage": {
             "calls_today": prev.get("usage", {}).get("calls_today", 0),
             "tokens_today": prev.get("usage", {}).get("tokens_today", 0),
@@ -374,13 +410,24 @@ def get_persona_state() -> dict[str, Any]:
     state = _base_state(cfg)
     prev = _load_state() or {}
     if prev:
-        for k in ("last_updated", "next_update_at", "call", "usage", "last_error"):
+        for k in ("last_updated", "next_update_at", "call", "usage", "last_error", "history"):
             if prev.get(k) is not None:
                 state[k] = prev.get(k)
         if prev.get("model") and prev.get("model") != state.get("model"):
             state["last_model"] = prev.get("model")
         if state.get("enabled") and state.get("configured") and prev.get("last_updated"):
             state["state"] = prev.get("state") or "cached"
+        if not state.get("history") and prev.get("call") and prev.get("last_updated"):
+            state["history"] = [{
+                "id": f"p-init-{str(prev.get('last_updated'))[-6:]}",
+                "ts": prev.get("last_updated"),
+                "origin": prev.get("last_origin") or "cached",
+                "call": prev.get("call"),
+                "model": prev.get("model"),
+                "provider": prev.get("provider"),
+                "tokens": (prev.get("usage") or {}).get("last_tokens"),
+                "latency_ms": (prev.get("usage") or {}).get("last_latency_ms"),
+            }]
     # reflect live budget / market phase without making an API call
     try:
         phase = session_phase()
@@ -485,17 +532,41 @@ async def run_persona(force: bool = False, origin: str = "loop") -> dict[str, An
         _calls_count += 1
         _tokens_count += tokens
         _last_call_epoch = time.time()
+        ts = datetime.now(IST).isoformat()
         nxt = datetime.fromtimestamp(time.time() + interval, IST).isoformat()
+        prev_state = get_persona_state()
+        entry = {
+            "id": f"p-{int(time.time() * 1000)}",
+            "ts": ts,
+            "origin": origin,
+            "call": call,
+            "model": meta.get("model") or cfg.get("model"),
+            "provider": meta.get("provider") or cfg.get("provider"),
+            "tokens": tokens,
+            "latency_ms": meta.get("latency_ms"),
+            "market": {
+                "spot": payload.get("spot", {}).get("ltp"),
+                "vix": payload.get("vix", {}).get("level"),
+                "feed_ok": payload.get("feed", {}).get("ok"),
+                "engine_action": payload.get("engine", {}).get("action"),
+                "engine_confidence": payload.get("engine", {}).get("confidence"),
+                "session": payload.get("session", {}).get("phase"),
+            },
+        }
+        history = list(prev_state.get("history") or [])
+        history.append(entry)
+        history = history[-40:]
         new_state = {
-            **get_persona_state(),
+            **prev_state,
             "state": "live" if call.get("call") != "WAIT" else "watching",
-            "last_updated": datetime.now(IST).isoformat(),
+            "last_updated": ts,
             "last_origin": origin,
             "next_update_at": nxt,
             "last_error": None,
             "model": meta.get("model") or cfg.get("model"),
             "provider": meta.get("provider") or cfg.get("provider"),
             "call": call,
+            "history": history,
             "market_snapshot_used": {
                 "spot": payload.get("spot", {}).get("ltp"),
                 "vix": payload.get("vix", {}).get("level"),
@@ -508,6 +579,15 @@ async def run_persona(force: bool = False, origin: str = "loop") -> dict[str, An
             },
         }
         _save_state(new_state)
+        try:
+            from backend.services import paper_sessions
+            paper_sessions.log_event(
+                "persona_call",
+                f"{call.get('call')} {call.get('conviction')}/100 {call.get('setup') or ''}".strip(),
+                persona_id=entry["id"], conviction=call.get("conviction"),
+            )
+        except Exception:
+            pass
         return new_state
     except Exception as exc:
         log.warning("persona call failed: %s", exc)
@@ -516,12 +596,19 @@ async def run_persona(force: bool = False, origin: str = "loop") -> dict[str, An
         st["last_error"] = str(exc)[:300]
         try:
             _save_state({**(_load_state() or {}), "last_updated": st.get("last_updated"),
-                         "call": st.get("call"), "usage": st.get("usage"), "last_error": st.get("last_error")})
+                         "call": st.get("call"), "usage": st.get("usage"), "history": st.get("history") or [],
+                         "last_error": st.get("last_error")})
         except Exception:
             pass
         return st
     finally:
         _inflight = False
+
+
+def get_persona_history(limit: int = 40) -> list[dict[str, Any]]:
+    st = get_persona_state()
+    hist = list(st.get("history") or [])
+    return list(reversed(hist[-max(1, min(100, limit)):]))
 
 
 async def persona_loop() -> None:

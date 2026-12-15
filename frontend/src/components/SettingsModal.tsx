@@ -287,6 +287,7 @@ export default function SettingsModal() {
                   <ToggleRow label="SANYAM dip reversal" checked={!!risk.scalp_dip_enabled} onChange={(v) => setRisk({ scalp_dip_enabled: v })} />
                   <ToggleRow label="SANYAM afternoon drive" checked={!!risk.scalp_drive_enabled} onChange={(v) => setRisk({ scalp_drive_enabled: v })} />
                   <ToggleRow label="Second-half setup finder" checked={!!risk.scalp_pm_enabled} onChange={(v) => setRisk({ scalp_pm_enabled: v })} />
+                  <ToggleRow label="Early ignition (advisory)" checked={risk.scalp_ignition_enabled !== false} onChange={(v) => setRisk({ scalp_ignition_enabled: v })} />
                   <ToggleRow label="VWAP reclaim" checked={!!risk.scalp_vwap_enabled} onChange={(v) => setRisk({ scalp_vwap_enabled: v })} />
                   <ToggleRow label="Midday box" checked={!!risk.scalp_midday_box_enabled} onChange={(v) => setRisk({ scalp_midday_box_enabled: v })} />
                 </div>
@@ -322,7 +323,14 @@ export default function SettingsModal() {
                   <NumField label="Max open positions" value={risk.max_open_positions} step={1} onChange={(n) => setRisk({ max_open_positions: n })} />
                   <NumField label="Max trades / day" value={risk.max_trades_per_day} step={1} onChange={(n) => setRisk({ max_trades_per_day: n })} />
                 </div>
-                <div className="flex items-center gap-2 mt-3 flex-wrap rounded-md border border-[#5a3a22] bg-[#1a1712] p-2">
+                <div className="flex items-center gap-2 mt-3 flex-wrap rounded-md border border-[var(--color-line)] bg-[#14110e] p-2">
+                  <span className="label">Decision cadence</span>
+                  <select className="select !w-auto !py-1 !text-[11px]" value={String(Number(risk.decision_minutes || 5))} onChange={(e) => setRisk({ decision_minutes: Number(e.target.value), decision_mode: `${e.target.value}m` })}>
+                    {[1, 2, 3, 5, 10, 15].map((m) => <option key={m} value={m}>{m} min</option>)}
+                  </select>
+                  <span className="text-[10px] text-[var(--color-dim)]">Automatic WAIT/BUY decision snapshots are saved to History every cadence. Fast scan only re-checks price between snapshots.</span>
+                </div>
+                <div className="flex items-center gap-2 mt-2 flex-wrap rounded-md border border-[#5a3a22] bg-[#1a1712] p-2">
                   <ToggleRow label="Fast scan" checked={(risk.decision_trigger || "instant") === "instant"} onChange={(v) => setRisk({ decision_trigger: v ? "instant" : "candle_close" })} />
                   <span className="text-[10.5px] text-[var(--color-muted)]">every</span>
                   <input type="number" min={2} max={60} className="input num !w-[58px] !py-1 !text-[11px]" value={risk.decision_scan_seconds || 5} disabled={(risk.decision_trigger || "instant") !== "instant"} onChange={(e) => setRisk({ decision_scan_seconds: Math.max(2, Math.min(60, Number(e.target.value) || 5)) })} />

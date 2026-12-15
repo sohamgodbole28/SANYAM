@@ -41,7 +41,7 @@ function actionLabel(sig: Signal | null) {
 
 export default function AICallPanel() {
   const {
-    latestSignal, signals, snapshot, scanning, scan, takePaper, dismiss, daily, setView, paperAccount, settings, setPaperMode,
+    latestSignal, signals, signalHistory, snapshot, scanning, scan, takePaper, dismiss, daily, setView, paperAccount, settings, setPaperMode,
   } = useStore();
   const [tab, setTab] = useState<CallTab>("why");
   const [traceId, setTraceId] = useState<number | null>(null);
@@ -384,35 +384,49 @@ export default function AICallPanel() {
           </div>
         )}
 
-        {tab === "recent" && (
-          <div className="space-y-1.5 animate-in">
-            <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">latest first</span>}>Recent calls</SectionTitle>
-            {signals.slice(0, 8).map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => s.id && setTraceId(Number(s.id))}
-                className="w-full flex items-center justify-between rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22] px-2.5 py-2 text-[11px] text-left"
-              >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
-                      {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
-                    </span>
-                    <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}</span>
-                    {(s as any).strategy_switch_from && <span className="text-[9.5px] text-[var(--color-warn)]">SWITCH</span>}
-                  </div>
-                  <div className="text-[10px] text-[var(--color-dim)] truncate mt-0.5">{s.setup?.name || "No qualified setup"}</div>
-                </div>
-                <div className="flex items-center gap-3 text-[var(--color-dim)] num">
-                  <span>{s.confidence}</span>
-                  <span>{s.created_at ? fmt.time(s.created_at) : "—"}</span>
-                </div>
-              </button>
-            ))}
-            {!signals.length && <div className="text-[11px] text-[var(--color-dim)]">No calls recorded yet.</div>}
-          </div>
-        )}
+        {tab === "recent" && (() => {
+          const history = (signalHistory && signalHistory.length ? signalHistory : signals) || [];
+          return (
+            <div className="space-y-1.5 animate-in">
+              <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">auto + manual · latest first</span>}>Decision history</SectionTitle>
+              {history.slice(0, 14).map((s, idx) => {
+                const isBuy = String(s.action || "").startsWith("BUY");
+                const advisory = (s as any).confirmed === false || (s as any).call_tier === "advisory";
+                const wait = (s as any).no_trade_reasons?.[0] || "No qualified setup";
+                const sub = isBuy ? (s.setup?.name || "Low-confidence setup") : wait;
+                return (
+                  <button
+                    key={`${s.id ?? "live"}-${idx}`}
+                    type="button"
+                    onClick={() => s.id && setTraceId(Number(s.id))}
+                    className="w-full flex items-center justify-between gap-2 rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22] px-2.5 py-2 text-[11px] text-left"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
+                          {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
+                        </span>
+                        {isBuy && <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}</span>}
+                        {isBuy && (advisory
+                          ? <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-warn)]">Advisory · {(s as any).confidence_level || "LOW"}</span>
+                          : <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-up)]">Confirmed</span>)}
+                        {(s as any).strategy_switch_from && <span className="text-[9px] text-[var(--color-warn)]">SWITCH</span>}
+                      </div>
+                      <div className="text-[10px] text-[var(--color-dim)] truncate mt-0.5">{sub}</div>
+                    </div>
+                    <div className="flex items-center gap-2.5 text-[var(--color-dim)] num shrink-0">
+                      <span>{s.id ? `#${s.id}` : "live"}</span>
+                      <span>{s.confidence}</span>
+                      <span>{s.created_at ? fmt.time(s.created_at) : "—"}</span>
+                    </div>
+                  </button>
+                );
+              })}
+              {!history.length && <div className="text-[11px] text-[var(--color-dim)]">No decisions recorded yet. Automatic decisions appear here at the configured decision cadence.</div>}
+            </div>
+          );
+        })()}
+
       </div>
 
       <div className="shrink-0 border-t border-[var(--color-line)] p-3 space-y-2 bg-[#111114]">
