@@ -107,4 +107,7 @@ and are not presented as a reliable edge.
   ₹1–1.5k every session. Scaling lots scales both profit and drawdown and would
   violate the account's risk limits.
 - The live Upstox token must be refreshed before 09:15; no alert can bypass the
-  broker's daily token expiry.
+  broker's daily token expiry. If it is missing/invalid, the terminal now serves
+  the last saved session marked `STALE · NO LIVE DATA` and returns a safe
+  `NO_TRADE` (HTTP 200) instead of crashing; all entries stay blocked until the
+  token is refreshed.

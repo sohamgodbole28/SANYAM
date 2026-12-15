@@ -56,6 +56,43 @@ def weekly_ohlc(prior_week: list[dict], today: date) -> dict[str, float] | None:
     return aggregate_week(done or prior_week[-5:])
 
 
+def _stale_dataset_snapshot(live_exc: Exception) -> dict[str, Any]:
+    from backend.datasets.store import list_datasets
+    from backend.replay.dataset_session import DatasetSession
+    now = datetime.now(IST)
+    ds = [d for d in list_datasets() if d.get("source") == "upstox_1m"]
+    if not ds:
+        ds = list_datasets()
+    if not ds:
+        raise RuntimeError("No live feed and no saved dataset available")
+    latest = sorted(ds, key=lambda d: (d.get("date") or "", d.get("imported_at") or ""), reverse=True)[0]
+    sess = DatasetSession(latest["id"])
+    snap = sess.snapshot(max(0, len(sess.candles) - 1))
+    snap = dict(snap)
+    meta = dict(snap.get("meta") or {})
+    meta.update({
+        "source": "stale_dataset",
+        "source_label": f"STALE fallback · {latest.get('name') or latest.get('date')}",
+        "simulated": False,
+        "stale": True,
+        "live_error": str(live_exc)[:280],
+        "now_ist": now.isoformat(),
+        "real_ist": now.isoformat(),
+    })
+    meta["feed_health"] = {
+        "ok": False,
+        "severity": "fail",
+        "feed_label": "STALE · NO LIVE DATA",
+        "reason": "Live feed unavailable (refresh the Upstox token in Settings → Data). Showing the last saved session; new entries are suppressed.",
+        "spot_age_s": None,
+        "chain_age_s": None,
+    }
+    snap["meta"] = meta
+    snap["session"] = session_phase(now)
+    snap["spot"] = {**(snap.get("spot") or {})}
+    return snap
+
+
 def build_snapshot(
     pivot_ref: str = "spot",
     scenario: str | None = None,
@@ -63,7 +100,17 @@ def build_snapshot(
     force: bool = False,
     sim_time: str | None = None,
 ) -> dict[str, Any]:
-    raw = market_service.snapshot(scenario=scenario, force=force, sim_time=sim_time)
+    try:
+        raw = market_service.snapshot(scenario=scenario, force=force, sim_time=sim_time)
+    except Exception as live_exc:
+        # No live snapshot and no in-memory stale snapshot (e.g. fresh restart
+        # with an expired Upstox token). Serve the latest imported session as a
+        # clearly-marked STALE fallback so the terminal and autonomous loop keep
+        # responding and every new entry is blocked by the feed-health gate.
+        try:
+            return _stale_dataset_snapshot(live_exc)
+        except Exception:
+            raise live_exc
     now = datetime.now(IST)
     if raw.get("source") != "simulated":
         try:
