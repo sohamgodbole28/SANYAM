@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownRight, ArrowUpRight, Ban, ChevronRight, History, Pause, Play,
   RotateCcw, SkipForward, Sparkles, StepForward, X,
@@ -27,8 +27,10 @@ export default function AutonomousReplay() {
     fetchYahooDataset, fetchUpstoxDataset, fetchDatasets, fetchPractice, paperAccount, settings, snapshot, setView, scan, setReplayMode, saveRisk, setDecisionMode, setDecisionCadence,
   } = useStore();
   const [date, setDate] = useState("");
-  const [presetId, setPresetId] = useState(PRESETS[0].id);
-  const selectedPreset = PRESETS.find((p) => p.id === presetId) || PRESETS[0];
+  const LIVE_PROFILE = "live";
+  const [presetId, setPresetId] = useState(LIVE_PROFILE);
+  const selectedPreset = PRESETS.find((p) => p.id === presetId) || null;
+  const selectedPatch = presetId === LIVE_PROFILE ? {} : (selectedPreset?.patch || {});
   const [aiAudit, setAiAudit] = useState(false);
   const [aiPolicy, setAiPolicy] = useState("advisory");
   const [aiMaxCalls, setAiMaxCalls] = useState(4);
@@ -37,6 +39,7 @@ export default function AutonomousReplay() {
   const [capital, setCapital] = useState(100000);
   const [maxLoss, setMaxLoss] = useState(3000);
   const [dailyLoss, setDailyLoss] = useState(8000);
+  const riskInitRef = useRef(false);
   const [speed, setSpeed] = useState(1);
   const [timeline, setTimeline] = useState<Row[]>([]);
   const [cursor, setCursor] = useState(0);
@@ -58,6 +61,16 @@ export default function AutonomousReplay() {
   useEffect(() => {
     if (!date) setDate(snapshot?.meta.trading_date || latestDate);
   }, [date, snapshot, latestDate]);
+
+  useEffect(() => {
+    if (!riskInitRef.current && settings?.risk) {
+      riskInitRef.current = true;
+      const lr: any = settings.risk;
+      setCapital(Number(lr.capital || 100000));
+      setMaxLoss(Number(lr.max_loss_per_trade || 3000));
+      setDailyLoss(Number(lr.daily_max_loss || 8000));
+    }
+  }, [settings]);
 
   const dataset = chronological.find((d) => d.date === date && d.source === "upstox_1m")
     || chronological.find((d) => d.date === date);
@@ -116,7 +129,7 @@ export default function AutonomousReplay() {
     const ml = Math.max(100, Number(maxLoss) || 3000);
     const dl = Math.max(ml, Number(dailyLoss) || 8000);
     const constraints = {
-      ...selectedPreset.patch,
+      ...selectedPatch,
       capital: cap,
       budget: cap,
       max_loss_per_trade: ml,
@@ -265,7 +278,8 @@ export default function AutonomousReplay() {
                 {smallTargetOn ? `SMALL-TARGET ON · NET ₹${smallTargetNet} / MAX ₹${smallTargetLoss}` : "SMALL-TARGET OFF"}
               </Chip>
             </Tip>
-            <select className="select !w-auto !py-1.5 !text-[11px]" title="Tested profile for this replay." value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+            <select className="select !w-auto !py-1.5 !text-[11px]" title="Replay profile. Custom uses your saved live strategy/filter settings." value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+              <option value={LIVE_PROFILE}>Custom · live settings</option>
               {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
             <button className="btn btn-primary !py-1.5 !text-[11px]" title="Fetch the session if needed, run the causal backtest, then load the decisions for playback." onClick={start} disabled={loadingPractice || importingDataset}>
@@ -309,7 +323,7 @@ export default function AutonomousReplay() {
             className="btn !py-1 !text-[10.5px]"
             onClick={() => saveRisk({
               capital, budget: capital, max_loss_per_trade: maxLoss, daily_max_loss: dailyLoss,
-              ...selectedPreset.patch,
+              ...selectedPatch,
             })}
             title="Use the same capital, loss limits and strategy profile for live calls"
           >
