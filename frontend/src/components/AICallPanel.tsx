@@ -157,7 +157,7 @@ export default function AICallPanel() {
                   {label.text}
                 </div>
                 <div className="text-[11.5px] text-[var(--color-muted)] mt-1.5 truncate">
-                  {isBuy && c ? `${c.strike} ${c.option_type} · ${c.expiry || ""}` : sig?.setup?.name || (board.length ? `Monitoring ${board.length} strateg${board.length === 1 ? "y" : "ies"} · WAIT` : "No qualified setup")}
+                  {isBuy && c ? `${c.moneyness ? `${c.moneyness} · ` : ""}${c.strike} ${c.option_type} · ${c.expiry || ""}` : sig?.setup?.name || (board.length ? `Monitoring ${board.length} strateg${board.length === 1 ? "y" : "ies"} · WAIT` : "No qualified setup")}
                 </div>
                 {isBuy && sig?.setup?.name && (
                   <div className="text-[10.5px] text-[var(--color-dim)] mt-0.5 truncate">{sig.setup.name}</div>
@@ -211,6 +211,11 @@ export default function AICallPanel() {
 
         {isBuy && (
           <div className="flex flex-wrap gap-1.5">
+            {c?.moneyness && (
+              <Tip text={c.moneyness === "ITM" ? "In-the-money option: confidence ≥60 calls prefer 1-strike ITM for better delta and lower theta burn." : "At-the-money option."}>
+                <Chip tone={c.moneyness === "ITM" ? "up" : "info"}>{c.moneyness}</Chip>
+              </Tip>
+            )}
             <Tip text={confirmed ? "Confirmed calls pass every engine gate and may be auto-papered when Autonomous mode is ON." : "Advisory calls are shown for manual judgement only. They never alert or auto-trade."}>
               <Chip tone={confirmed ? "up" : "warn"}>{confirmed ? `CONFIRMED · ${confidenceLevel}` : `ADVISORY · ${confidenceLevel}`}</Chip>
             </Tip>
@@ -429,7 +434,7 @@ export default function AICallPanel() {
                           <span className={clsx("font-semibold", s.action === "BUY_CE" ? "text-[var(--color-up)]" : s.action === "BUY_PE" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
                             {s.action === "BUY_CE" ? "CALL" : s.action === "BUY_PE" ? "PUT" : "WAIT"}
                           </span>
-                          {isBuy && <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}</span>}
+                          {isBuy && <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}{s.contract?.moneyness ? ` · ${s.contract.moneyness}` : ""}</span>}
                           {isBuy && (advisory
                             ? <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-warn)]">Advisory · {(s as any).confidence_level || "LOW"}</span>
                             : <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-up)]">Confirmed</span>)}

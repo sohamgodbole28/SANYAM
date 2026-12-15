@@ -34,6 +34,7 @@ export interface CallAlert {
   pnl?: number;
   reason?: string;
   confidence?: number;
+  moneyness?: string | null;
   note?: string;
   at: number;
 }
@@ -46,6 +47,7 @@ export interface CallOffer {
   contract: string;
   strike: number;
   option_type: "CE" | "PE";
+  moneyness?: string | null;
   expiry?: string | null;
   entry?: number | null;
   sl?: number | null;
@@ -220,6 +222,7 @@ function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInpu
     contract: s.contract.contract_label || `NIFTY ${s.contract.expiry || ""} ${Math.round(strike)} ${opt}`.trim(),
     strike,
     option_type: opt,
+    moneyness: v.moneyness || s.contract.moneyness || null,
     expiry: s.contract.expiry || null,
     entry: Number(s.contract.premium || 0) || null,
     sl: Number(s.contract.stop_loss?.premium || 0) || null,
@@ -254,6 +257,7 @@ function offerFromPersonaEntry(entry: any): CallOfferInput | null {
     contract: `NIFTY ${c.expiry || entry.option_expiry || ""} ${Math.round(strike)} ${opt}`.replace(/\s+/g, " ").trim(),
     strike,
     option_type: opt,
+    moneyness: c.moneyness || v.moneyness || null,
     expiry: c.expiry || entry.option_expiry || null,
     entry: entryPx != null ? Number(entryPx) : null,
     sl: sl != null ? Number(sl) : null,
@@ -432,7 +436,8 @@ export const useStore = create<State>()((set, get) => ({
             ltp: Number(p.ltp || p.avg_price || 0),
             sl: Number(p.sl || 0),
             tp: Number(p.tp || 0),
-            note: `AUTO PAPER · ${p.lots ? `${p.lots} lot(s) · ` : ""}${p.qty || ""} qty`,
+            moneyness: p.meta?.contract?.moneyness || null,
+            note: `AUTO PAPER · ${p.meta?.contract?.moneyness ? `${p.meta.contract.moneyness} · ` : ""}${p.lots ? `${p.lots} lot(s) · ` : ""}${p.qty || ""} qty`,
           });
         }
       }
@@ -456,7 +461,8 @@ export const useStore = create<State>()((set, get) => ({
             ltp: Number(closed.exit_price || 0),
             pnl: Number(closed.realized_pnl || 0),
             reason: String(closed.exit_reason || "CLOSED"),
-            note: `SELL EXIT · ${isCallOpt ? "CALL" : "PUT"} · Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · Gross ₹${((Number(closed.exit_price || 0) - Number(closed.avg_price || 0)) * Number(closed.qty || 0)).toFixed(2)} · Charges ₹${(Number(closed.entry_charges || 0) + Number(closed.exit_charges || 0)).toFixed(2)}`,
+            moneyness: closed.meta?.contract?.moneyness || null,
+            note: `SELL EXIT · ${isCallOpt ? "CALL" : "PUT"}${closed.meta?.contract?.moneyness ? ` · ${closed.meta.contract.moneyness}` : ""} · Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · Gross ₹${((Number(closed.exit_price || 0) - Number(closed.avg_price || 0)) * Number(closed.qty || 0)).toFixed(2)} · Charges ₹${(Number(closed.entry_charges || 0) + Number(closed.exit_charges || 0)).toFixed(2)}`,
           });
           toast.info(`EXIT ${isCallOpt ? "CALL" : "PUT"} · ${closed.exit_reason || "CLOSED"}`, {
             description: `Net P&L ₹${Number(closed.realized_pnl || 0).toFixed(2)} · exit ₹${Number(closed.exit_price || 0).toFixed(2)}`,
@@ -482,7 +488,8 @@ export const useStore = create<State>()((set, get) => ({
             ltp: Number(closed.exit_price || 0),
             pnl: Number(closed.realized_pnl || 0),
             reason: String(closed.exit_reason || "CLOSED"),
-            note: `Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · Gross ₹${((Number(closed.exit_price || 0) - Number(closed.avg_price || 0)) * Number(closed.qty || 0)).toFixed(2)} · Charges ₹${(Number(closed.entry_charges || 0) + Number(closed.exit_charges || 0)).toFixed(2)}`,
+            moneyness: closed.meta?.contract?.moneyness || null,
+            note: `Exit ₹${Number(closed.exit_price || 0).toFixed(2)}${closed.meta?.contract?.moneyness ? ` · ${closed.meta.contract.moneyness}` : ""} · Gross ₹${((Number(closed.exit_price || 0) - Number(closed.avg_price || 0)) * Number(closed.qty || 0)).toFixed(2)} · Charges ₹${(Number(closed.entry_charges || 0) + Number(closed.exit_charges || 0)).toFixed(2)}`,
           });
         }
       }
@@ -544,13 +551,13 @@ export const useStore = create<State>()((set, get) => ({
         } else {
           const offer = offerFromEngineSignal(sig, get().settings);
           if (offer) get().pushCallOffer(offer);
-          toast.success(`${sig.action === "BUY_CE" ? "CALL" : "PUT"} signal · ${sig.confidence}/100`, {
-            description: `${sig.contract?.contract_label} · ${sig.contract?.lots} lot(s) · SL ₹${sig.contract?.stop_loss.premium}`,
+          toast.success(`${sig.action === "BUY_CE" ? "CALL" : "PUT"} signal · ${sig.confidence}/100${sig.contract?.moneyness ? ` · ${sig.contract.moneyness}` : ""}`, {
+            description: `${sig.contract?.contract_label} · ${sig.contract?.moneyness || "—"} · ${sig.contract?.lots} lot(s) · SL ₹${sig.contract?.stop_loss.premium}`,
           });
           try {
             if (typeof Notification !== "undefined" && Notification.permission === "granted" && (sig.confidence || 0) >= 70) {
-              new Notification(`Sanyam · ${sig.action === "BUY_CE" ? "CALL" : "PUT"} ${sig.confidence}/100`, {
-                body: `${sig.contract?.contract_label} · ${sig.contract?.lots} lot(s) · target ₹${sig.contract?.target.premium}`,
+              new Notification(`Sanyam · ${sig.action === "BUY_CE" ? "CALL" : "PUT"} ${sig.confidence}/100 ${sig.contract?.moneyness || "ATM"}`, {
+                body: `${sig.contract?.contract_label} · ${sig.contract?.moneyness || "ATM"} · ${sig.contract?.lots} lot(s) · target ₹${sig.contract?.target.premium}`,
                 tag: `niftysignal-${sig.contract?.contract_label}`,
               });
             }

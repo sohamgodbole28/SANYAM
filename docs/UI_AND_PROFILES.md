@@ -173,3 +173,19 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   `min_adx 14`, `ema_sep_min 1.0`, `RSI 55/45`, `min_atr 10`, `htf_filter off`.
   Defaults updated: store/engine loss-streak 5; presets/auto-switch max_open 2,
   loss-streak 5, 15 trades/day. Daily loss cap stays ₹4,000.
+
+## 15 Dec — ITM policy + moneyness labels
+
+- Engine contract selection: when setup score/confidence is **≥60**, only a
+  1-strike ITM option is accepted (ATM is rejected with
+  `confidence X ≥ 60 requires 1-strike ITM`). ITM delta cap is relaxed to
+  `scalp_itm_max_delta = 0.85` (while ATM stays 0.50–0.65); expiry-afternoon
+  already required 1-strike ITM, and the old 0.65 cap was blocking it when
+  1-ITM delta was ~0.76. Rationale includes a `CONTRACT: ITM/ATM ...` line.
+- Persona: prompt includes MONEYNESS POLICY; normalised call carries
+  `moneyness`; `_apply_itm_policy` switches a conviction ≥60 ATM/OTM pick to
+  the 1-strike ITM strike (re-deriving premium/SL/TP from the near-strike quote),
+  or WAIT if no ITM quote exists. Below 60 ATM/ITM remain allowed.
+- Moneyness is explicitly shown on: engine call card + history rows, persona
+  latest/history/trace, global bottom-right call popup, full-screen CallAlert,
+  toasts and browser notifications (`ITM` / `ATM`).

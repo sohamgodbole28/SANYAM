@@ -87,6 +87,7 @@ export default function PersonaCard() {
   const tone = toneOf(call);
   const callText = textOf(call);
   const usage = p?.usage || {};
+  const mnyOf = (cc: any) => cc?.moneyness || cc?.validity?.moneyness || "";
   const stamp = (iso?: string) => iso ? String(iso).replace("T", " ").slice(5, 19) : "—";
   const latestEntry: any = history[0] || (call ? { id: `p-latest-${String(p?.last_updated || "").slice(-6)}`, ts: p?.last_updated, call } : null);
   const validity: any = call?.validity || p?.call_validity || latestEntry?.validity || null;
@@ -156,7 +157,8 @@ export default function PersonaCard() {
                 <div className="mt-2 flex items-start gap-2">
                   <div className={clsx("rounded-md border px-2 py-1 shrink-0", tone === "up" ? "border-[#245233] bg-[#12251a]" : tone === "down" ? "border-[#5a2a2e] bg-[#2a1416]" : tone === "warn" ? "border-[#5a3a22] bg-[#1a1712]" : "border-[var(--color-line)] bg-[#111114]")}>
                     <div className={clsx("text-[15px] font-bold leading-none", tone === "up" ? "text-[var(--color-up)]" : tone === "down" ? "text-[var(--color-down)]" : tone === "warn" ? "text-[var(--color-warn)]" : "text-[var(--color-muted)]")}>{callText}</div>
-                    {call?.conviction != null && <div className="text-[9.5px] text-[var(--color-dim)] mt-1 num">conviction {call.conviction}/100</div>}
+                    {mnyOf(call) && <div className="text-[9px] font-bold tracking-wider text-[var(--color-muted)] mt-1">{mnyOf(call)}</div>}
+                    {call?.conviction != null && <div className="text-[9.5px] text-[var(--color-dim)] mt-1 num">conviction {call.conviction}/100 · {call.conviction >= 60 ? "ITM policy" : "ATM/ITM"}</div>}
                   </div>
                   <div className="min-w-0 text-[11px] leading-snug text-[var(--color-muted)]">
                     {call?.advice ? <span>{call.advice}</span> : (
@@ -172,7 +174,7 @@ export default function PersonaCard() {
                 {call && (
                   <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-1.5 text-[10px] num text-[var(--color-muted)]">
                     <div className="rounded bg-[#0b0b0e] border border-[var(--color-line)] px-1.5 py-1"><span className="text-[var(--color-dim)]">SETUP </span>{call.setup || "—"}</div>
-                    <div className="rounded bg-[#0b0b0e] border border-[var(--color-line)] px-1.5 py-1"><span className="text-[var(--color-dim)]">STRIKE </span>{call.strike ? `${call.strike} ${call.option_type || ""}` : "—"}</div>
+                    <div className="rounded bg-[#0b0b0e] border border-[var(--color-line)] px-1.5 py-1"><span className="text-[var(--color-dim)]">STRIKE </span>{call.strike ? `${mnyOf(call) ? `${mnyOf(call)} · ` : ""}${call.strike} ${call.option_type || ""}` : "—"}</div>
                     <div className="rounded bg-[#0b0b0e] border border-[var(--color-line)] px-1.5 py-1"><span className="text-[var(--color-dim)]">ENTRY/STOP </span>{call.entry ? `₹${fmt.num(call.entry, 2)} / ₹${fmt.num(call.stop, 2)}` : "—"}</div>
                     <div className="rounded bg-[#0b0b0e] border border-[var(--color-line)] px-1.5 py-1"><span className="text-[var(--color-dim)]">TARGET </span>{call.target ? `₹${fmt.num(call.target, 2)}` : "—"}</div>
                   </div>
@@ -262,7 +264,7 @@ export default function PersonaCard() {
                         >
                           <div className="flex items-center gap-1.5 flex-wrap">
                             <span className={clsx("text-[10.5px] font-bold", t === "up" ? "text-[var(--color-up)]" : t === "down" ? "text-[var(--color-down)]" : "text-[var(--color-warn)]")}>{textOf(c)}</span>
-                            {c.strike ? <span className="num text-[9.5px] text-[var(--color-muted)]">{c.strike} {c.option_type}</span> : null}
+                            {c.strike ? <span className="num text-[9.5px] text-[var(--color-muted)]">{c.strike} {c.option_type}{mnyOf(c) ? ` ${mnyOf(c)}` : ""}</span> : null}
                             {c.conviction != null && <span className="num text-[9.5px] text-[var(--color-dim)]">{c.conviction}/100</span>}
                             <span className="num text-[9px] text-[var(--color-dim)]">{stamp(h.ts)}</span>
                           </div>
@@ -354,7 +356,7 @@ export default function PersonaCard() {
               <div className="p-4 space-y-3 text-[11px]">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2 num">
                   <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2"><div className="text-[9px] uppercase text-[var(--color-dim)]">Setup</div><div className="mt-0.5 text-[var(--color-muted)]">{c.setup || "—"}</div></div>
-                  <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2"><div className="text-[9px] uppercase text-[var(--color-dim)]">Strike</div><div className="mt-0.5 text-[var(--color-muted)]">{c.strike ? `${c.strike} ${c.option_type || ""}` : "—"}</div></div>
+                  <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2"><div className="text-[9px] uppercase text-[var(--color-dim)]">Strike</div><div className="mt-0.5 text-[var(--color-muted)]">{c.strike ? `${mnyOf(c) ? `${mnyOf(c)} · ` : ""}${c.strike} ${c.option_type || ""}` : "—"}</div></div>
                   <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2"><div className="text-[9px] uppercase text-[var(--color-dim)]">Entry / Stop</div><div className="mt-0.5 text-[var(--color-muted)]">{c.entry ? `₹${fmt.num(c.entry, 2)} / ₹${fmt.num(c.stop, 2)}` : "—"}</div></div>
                   <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2"><div className="text-[9px] uppercase text-[var(--color-dim)]">Target</div><div className="mt-0.5 text-[var(--color-muted)]">{c.target ? `₹${fmt.num(c.target, 2)}` : "—"}</div></div>
                 </div>

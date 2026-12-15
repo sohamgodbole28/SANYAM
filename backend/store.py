@@ -73,6 +73,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "scalp_max_breakout_candle": 40.0,
         "scalp_min_delta": 0.50,
         "scalp_max_delta": 0.65,
+        "scalp_itm_min_confidence": 60.0,
+        "scalp_itm_max_delta": 0.85,
         "scalp_windows": [["09:25", "11:15"], ["13:30", "15:00"]],
         "scalp_breakout_windows": [["09:25", "10:30"]],
         "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:00"]],

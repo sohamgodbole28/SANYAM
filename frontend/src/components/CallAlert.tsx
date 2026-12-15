@@ -82,7 +82,7 @@ export default function CallAlert() {
                 {alert.title}
               </div>
               <div className="mt-2 truncate text-[15px] font-medium text-[var(--color-fg)]/85">
-                {alert.contract || "NIFTY option"}
+                {alert.contract || "NIFTY option"}{alert.moneyness ? ` · ${alert.moneyness}` : ""}
               </div>
             </div>
           </div>

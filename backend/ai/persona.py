@@ -73,12 +73,13 @@ QUALITY OVER FREQUENCY — TREND-FIRST DISCRETION
 - Evaluate CE and PE equally at every read — no long bias. If 5m/15m EMAs turn bearish, spot loses VWAP and recent candles are red, actively look for a BUY_PE on a confirmed breakdown; do not keep waiting for a CE pullback just because the previous call was CE. Mirror this for a bullish flip to BUY_CE.
 - Do not flip CE ↔ PE on every read. If previous_call is still valid and the trend is unchanged, keep the same side or WAIT; require a new completed 5m close or a clear break of the stated invalidation to reverse. previous_call is for consistency of direction, not a reason to stay WAIT or anchored to one side — a newly aligned trend or fresh trigger can move you from WAIT to BUY, or from CE to PE when the trend flips.
 - Conviction bands: 75–90 high conviction (multiple independent facts align); 60–74 tradeable aligned setup; 55–59 speculative but actionable when trend alignment is clear and risk is defined; below 55 WAIT unless there is an exceptional level+risk case. A counter-trend guess is never acceptable.
+- MONEYNESS POLICY: for conviction ≥ 60, choose a 1-strike ITM option from near_strikes (for BUY_CE pick the strike one step below ATM; for BUY_PE one step above ATM) — never ATM/OTM at 60+. For conviction < 60 prefer ATM or 1-strike ITM; avoid OTM. Always state ITM or ATM in setup or advice and in the JSON moneyness field.
 - Reserve WAIT for stale/unavailable feed, closed/pre-open, RED event risk, genuinely mixed/conflicting trend, or no definable stop/target.
 - Manage risk first: 1 lot default, hard stop, no averaging down, no revenge trades, no late chase. On expiry day after 13:30, tighten targets and avoid holding through theta decay.
 - When you do issue BUY_CE/BUY_PE, use only payload values for strike/entry/stop/target (near_strikes, spot, levels, ATR, walls). If a premium/level is missing, set that field null rather than inventing it; put spot triggers/levels in advice and watch_levels.
 
 OUTPUT JSON (compact, no markdown):
-{{"call":"BUY_CE|BUY_PE|WAIT","option_type":"CE|PE|null","strike":number_or_null,"bias":"bullish|bearish|neutral","conviction":0-100,"setup":"short setup name","entry":option_premium_number_or_null,"stop":option_premium_number_or_null,"target":option_premium_number_or_null,"advice":"max 2 short sentences with spot levels from payload","risks":["max 2 concise risks"],"invalidation":"one specific spot level/condition","watch_levels":{{"support":number_or_null,"resistance":number_or_null}}}}
+{{"call":"BUY_CE|BUY_PE|WAIT","option_type":"CE|PE|null","strike":number_or_null,"moneyness":"ITM|ATM|OTM|null","bias":"bullish|bearish|neutral","conviction":0-100,"setup":"short setup name, mention ITM or ATM","entry":option_premium_number_or_null,"stop":option_premium_number_or_null,"target":option_premium_number_or_null,"advice":"max 2 short sentences with spot levels from payload and ITM/ATM label","risks":["max 2 concise risks"],"invalidation":"one specific spot level/condition","watch_levels":{{"support":number_or_null,"resistance":number_or_null}}}}
 ENTRY/STOP/TARGET ARE OPTION PREMIUM LEVELS (₹), NOT spot levels. Use the chosen near_strikes CE/PE ltp as entry reference and derive sensible premium stop/target around it; put spot triggers/levels in advice, invalidation and watch_levels.
 
 TOKEN DISCIPLINE: no preamble, no markdown, no tables, keep advice and risks brief. If the best action is WAIT, set option_type/strike/entry/stop/target null while still giving useful levels and advice."""
@@ -319,6 +320,35 @@ def build_persona_payload(snap: dict[str, Any], latest_signal: dict[str, Any] | 
     }
 
 
+def _moneyness_for(strike: Any, option_type: Any, payload: dict[str, Any]) -> str | None:
+    try:
+        k = float(strike)
+    except Exception:
+        return None
+    opt = str(option_type or "").upper()
+    if opt not in {"CE", "PE"} or k <= 0:
+        return None
+    chain = payload.get("option_chain") or {}
+    spot = _round((payload.get("spot") or {}).get("ltp") or (payload.get("spot") or {}).get("price"))
+    atm = _round(chain.get("atm") or (round(float(spot) / 50.0) * 50.0 if spot else None), 2)
+    if not spot or not atm:
+        return None
+    if abs(k - atm) < 1.0:
+        return "ATM"
+    if opt == "CE":
+        return "ITM" if k < spot else "OTM"
+    return "ITM" if k > spot else "OTM"
+
+
+def _moneyness_for_snap(strike: Any, option_type: Any, snap: dict[str, Any] | None) -> str | None:
+    snap = snap or {}
+    chain = snap.get("option_chain") or {}
+    return _moneyness_for(strike, option_type, {
+        "spot": {"ltp": (snap.get("spot") or {}).get("price")},
+        "option_chain": {"atm": chain.get("atm")},
+    })
+
+
 def _normalise_result(data: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
     def txt(v: Any, n: int = 240) -> str:
         return str(v or "").strip()[:n]
@@ -348,10 +378,13 @@ def _normalise_result(data: dict[str, Any], payload: dict[str, Any]) -> dict[str
     risks = data.get("risks") if isinstance(data.get("risks"), list) else []
     if call == "WAIT":
         opt = None
+    strike_val = None if call == "WAIT" else num("strike")
+    moneyness = _moneyness_for(strike_val, opt, payload) if call != "WAIT" else None
     return {
         "call": call,
         "option_type": opt,
-        "strike": None if call == "WAIT" else num("strike"),
+        "strike": strike_val,
+        "moneyness": moneyness,
         "bias": bias,
         "conviction": conv,
         "setup": txt(data.get("setup"), 80),
@@ -421,6 +454,114 @@ def _apply_trend_guard(call: dict[str, Any], payload: dict[str, Any]) -> dict[st
         "risks": ["Persona trend guard blocked a counter-trend call.", *(call.get("risks") or [])][:2],
         "invalidation": "Reassess only after a completed 5m close back through VWAP and the 9/21 EMA in the call direction.",
         "trend_guard": reason,
+    }
+
+
+def _apply_itm_policy(call: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    if call.get("call") not in {"BUY_CE", "BUY_PE"}:
+        return call
+    try:
+        conv = int(call.get("conviction") or 0)
+    except Exception:
+        conv = 0
+    if conv < 60:
+        return call
+    opt = str(call.get("option_type") or "").upper()
+    if opt not in {"CE", "PE"}:
+        return call
+    strike = call.get("strike")
+    m = _moneyness_for(strike, opt, payload)
+    if m == "ITM":
+        return {**call, "moneyness": "ITM"}
+    chain = payload.get("option_chain") or {}
+    spot = _round((payload.get("spot") or {}).get("ltp") or (payload.get("spot") or {}).get("price"))
+    atm = _round(chain.get("atm") or (round(float(spot) / 50.0) * 50.0 if spot else None), 2)
+    target_strike = None
+    if atm:
+        target_strike = atm - 50.0 if opt == "CE" else atm + 50.0
+    rows = chain.get("near_strikes") or []
+    found = None
+    if target_strike is not None:
+        for row in rows:
+            try:
+                k = float(row.get("strike") or 0)
+            except Exception:
+                continue
+            if abs(k - target_strike) < 1.0:
+                leg = row.get(opt.lower()) or {}
+                ltp = _round(leg.get("ltp"))
+                if ltp and ltp > 0:
+                    found = (k, ltp)
+                    break
+    if not found:
+        # Fallback: nearest ITM strike quoted in near_strikes.
+        best = None
+        for row in rows:
+            try:
+                k = float(row.get("strike") or 0)
+            except Exception:
+                continue
+            if not spot:
+                continue
+            is_itm = (opt == "CE" and k < spot and (not atm or k < atm - 1)) or (opt == "PE" and k > spot and (not atm or k > atm + 1))
+            if not is_itm:
+                continue
+            leg = row.get(opt.lower()) or {}
+            ltp = _round(leg.get("ltp"))
+            if not ltp or ltp <= 0:
+                continue
+            dist = abs(k - (atm or spot))
+            if best is None or dist < best[0]:
+                best = (dist, k, ltp)
+        if best:
+            found = (best[1], best[2])
+    if not found:
+        return {
+            **call,
+            "call": "WAIT", "option_type": None, "strike": None, "moneyness": None,
+            "conviction": min(45, conv),
+            "setup": "ITM required for conviction ≥60 — no qualifying ITM strike",
+            "entry": None, "stop": None, "target": None,
+            "advice": "Trend may be aligned, but no 1-strike ITM option quote is available. Stand aside or pick ITM manually after checking the chain.",
+            "risks": ["Confidence ≥60 requires an ITM option; none qualified in the live chain.", *(call.get("risks") or [])][:2],
+            "invalidation": "Reassess when an ITM strike has a fresh two-sided quote.",
+        }
+    new_strike, new_entry = found
+    old_entry = call.get("entry")
+    old_stop = call.get("stop")
+    old_target = call.get("target")
+    try:
+        risk_pts = float(old_entry) - float(old_stop)
+        if risk_pts <= 0.5:
+            risk_pts = 8.0
+    except Exception:
+        risk_pts = 8.0
+    try:
+        reward_pts = float(old_target) - float(old_entry)
+        if reward_pts <= 0.5:
+            reward_pts = 10.0
+    except Exception:
+        reward_pts = 10.0
+    stop = round(max(0.05, new_entry - risk_pts), 2)
+    target = round(new_entry + reward_pts, 2)
+    advice = str(call.get("advice") or "")
+    try:
+        if strike:
+            advice = advice.replace(str(int(float(strike))), str(int(new_strike)))
+    except Exception:
+        pass
+    setup = str(call.get("setup") or "ITM setup")
+    if "ITM" not in setup.upper():
+        setup = f"{setup} · ITM"[:80]
+    return {
+        **call,
+        "strike": new_strike,
+        "moneyness": "ITM",
+        "setup": setup,
+        "entry": round(new_entry, 2),
+        "stop": stop,
+        "target": target,
+        "advice": advice,
     }
 
 
@@ -618,7 +759,7 @@ async def run_persona(force: bool = False, origin: str = "loop") -> dict[str, An
             meta = result
         if not data:
             raise ValueError("Persona model returned non-JSON output")
-        call = _apply_trend_guard(_normalise_result(data, payload), payload)
+        call = _apply_itm_policy(_apply_trend_guard(_normalise_result(data, payload), payload), payload)
         usage = meta.get("usage") or {}
         try:
             tokens = int(usage.get("total_tokens") or (int(usage.get("prompt_tokens") or 0) + int(usage.get("completion_tokens") or 0)))
@@ -751,7 +892,8 @@ def assess_call_validity(
     def base(status: str, label: str, tone: str, allow: bool, reason: str, **extra: Any) -> dict[str, Any]:
         out = {
             "status": status, "label": label, "tone": tone, "allow_trade": allow,
-            "reason": reason, "entry": _round(call.get("entry")),
+            "reason": reason, "moneyness": _moneyness_for_snap(call.get("strike"), call.get("option_type"), snap),
+            "entry": _round(call.get("entry")),
             "stop": _round(call.get("stop")), "target": _round(call.get("target")),
             "spot": _round((snap.get("spot") or {}).get("price")),
             "spot_at_read": _round(call.get("spot_at_read")),
@@ -869,7 +1011,8 @@ def enrich_persona_validity(
         )
         item["validity"] = v
         if isinstance(item.get("call"), dict):
-            item["call"] = {**item["call"], "validity": v}
+            mny = item["call"].get("moneyness") or v.get("moneyness")
+            item["call"] = {**item["call"], "validity": v, "moneyness": mny}
         enriched_hist.append(item)
         last_v = v
     out["history"] = enriched_hist

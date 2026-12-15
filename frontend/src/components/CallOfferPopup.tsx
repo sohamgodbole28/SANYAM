@@ -79,12 +79,17 @@ export default function CallOfferPopup() {
               <span className={clsx("text-[13px] font-black", tone === "up" ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
                 {offer.title}
               </span>
+              {offer.moneyness && (
+                <Chip tone={offer.moneyness === "ITM" ? "up" : offer.moneyness === "ATM" ? "info" : "muted"}>{offer.moneyness}</Chip>
+              )}
               {offer.tier && <span className="text-[9px] uppercase tracking-wider text-[var(--color-dim)]">{offer.tier}</span>}
               {offers.length > 1 && (
                 <span className="text-[9px] text-[var(--color-dim)]">+{offers.length - 1} more</span>
               )}
             </div>
-            <div className="mt-0.5 truncate text-[11.5px] font-semibold text-[var(--color-fg)]">{offer.contract}</div>
+            <div className="mt-0.5 truncate text-[11.5px] font-semibold text-[var(--color-fg)]">
+              {offer.contract}{offer.moneyness ? ` · ${offer.moneyness}` : ""}
+            </div>
             <div className="mt-0.5 text-[10px] text-[var(--color-dim)] truncate">
               {offer.setup || (isPersona ? "Aarav discretionary call" : "Rule-based engine call")}
             </div>

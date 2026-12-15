@@ -54,6 +54,8 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_max_breakout_candle": 40.0,
     "scalp_min_delta": 0.50,
     "scalp_max_delta": 0.65,
+    "scalp_itm_min_confidence": 60.0,
+    "scalp_itm_max_delta": 0.85,
     "scalp_windows": [["09:25", "11:15"], ["13:30", "15:00"]],
     "scalp_breakout_windows": [["09:25", "10:30"]],
     "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:00"]],
@@ -1600,6 +1602,10 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
     extra = setup.get("extra") or {}
     min_delta = _f(constraints.get("scalp_min_delta"), 0.50)
     max_delta = _f(constraints.get("scalp_max_delta"), 0.65)
+    itm_max_delta = max(max_delta, _f(constraints.get("scalp_itm_max_delta"), 0.85))
+    itm_min_conf = _f(constraints.get("scalp_itm_min_confidence"), 60.0)
+    setup_score = int(min(96, round(_f(setup.get("score"), 0.0))))
+    require_itm = setup_score >= itm_min_conf
     target_points = _f(extra.get("target_points"), _f(constraints.get("scalp_target_points"), 17.0))
     sl_cap = _f(extra.get("sl_points"), _f(constraints.get("scalp_sl_points"), 9.0))
     max_lots = int(constraints.get("scalp_max_lots") or 1)
@@ -1629,12 +1635,18 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
         one_itm = offset_in == 1.0
         c = {**c, "moneyness": "ATM" if is_atm else ("ITM" if true_itin else "OTM")}
         reject = None
+        one_strike_itm = bool(one_itm and true_itin)
+        must_itm = require_itm or expiry_afternoon
         if not (is_atm or one_itm):
             reject = "not ATM or 1-strike ITM"
-        elif not (min_delta <= delta <= max_delta):
-            reject = f"delta {delta:.2f} outside {min_delta:.2f}–{max_delta:.2f}"
-        elif expiry_afternoon and not true_itin:
-            reject = "expiry-day afternoon: use 1-strike ITM"
+        elif must_itm and not one_strike_itm:
+            if require_itm:
+                reject = f"confidence {setup_score} ≥ {itm_min_conf:.0f} requires 1-strike ITM"
+            else:
+                reject = "expiry-day afternoon: use 1-strike ITM"
+        elif not (min_delta <= delta <= (itm_max_delta if one_strike_itm else max_delta)):
+            cap = itm_max_delta if one_strike_itm else max_delta
+            reject = f"delta {delta:.2f} outside {min_delta:.2f}–{cap:.2f}"
         elif entry < _f(constraints.get("min_premium"), 55.0):
             reject = "premium below minimum filter"
         if reject:
@@ -1661,6 +1673,10 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
         net_sl = _f(sizing.get("sl_loss_net"))
         rr = net_target / max(net_sl, 1.0)
         score = 100 - abs(delta - 0.55) * 150 - (15 if expiry_afternoon and not true_itin else 0)
+        if one_strike_itm and require_itm:
+            score += 12
+        elif one_strike_itm:
+            score += 3
         evaluated.append({
             **c, "entry": round(entry, 2), "premium": entry, "ask": entry,
             "sl_info": {"sl_points": round(sl_points, 2), "sl_premium": sizing["sl_premium"],
@@ -1729,7 +1745,14 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
         },
         "friction": best["friction"],
         "expiry_check": best["expiry_check"],
-        "scalp": {"target_points": target_points, "sl_cap_points": sl_cap, "expiry_itm_afternoon": expiry_afternoon},
+        "scalp": {
+            "target_points": target_points, "sl_cap_points": sl_cap,
+            "expiry_itm_afternoon": expiry_afternoon,
+            "confidence_at_selection": setup_score,
+            "itm_min_confidence": itm_min_conf,
+            "itm_required": bool(require_itm),
+            "itm_max_delta": itm_max_delta,
+        },
         "evaluated_strikes": [
             {k: e.get(k) for k in ("strike", "premium", "delta", "moneyness", "spread_pct", "reject")}
             for e in evaluated
@@ -2045,6 +2068,12 @@ def generate_scalp_signal(
     confidence = int(min(96, best["score"]))
     if _f(contract.get("spread_pct")) > 1.2:
         confidence = max(0, confidence - 2)
+    moneyness = str(contract.get("moneyness") or "").upper() or None
+    if moneyness:
+        rationale.append(
+            f"CONTRACT: {moneyness} {int(float(contract.get('strike') or 0))} {contract.get('option_type')} "
+            f"· delta {_f(contract.get('delta')):.2f} · confidence {confidence}/100."
+        )
     if is_confirmed:
         confidence_level = "HIGH" if confidence >= 80 else "MEDIUM"
         call_tier = "confirmed"

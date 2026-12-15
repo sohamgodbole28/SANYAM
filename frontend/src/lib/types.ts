@@ -600,6 +600,7 @@ export interface PersonaSettings {
 
 export interface PersonaValidity {
   status: string;
+  moneyness?: string | null;
   label: string;
   tone: string;
   allow_trade: boolean;
@@ -624,6 +625,7 @@ export interface PersonaCall {
   call: "BUY_CE" | "BUY_PE" | "WAIT" | string;
   option_type?: "CE" | "PE" | null;
   strike?: number | null;
+  moneyness?: "ITM" | "ATM" | "OTM" | string | null;
   bias?: string;
   conviction?: number;
   setup?: string;
