@@ -97,3 +97,14 @@ Settings.
   **not evidence of a durable edge**.
 - **No system can guarantee positive profit.** The engine is built to avoid bad
   trades, cap losses, and keep every decision auditable — not to promise returns.
+
+
+## SANYAM dip/drive research — actual option validation (15 Dec 2026)
+
+A 498-session event study found morning 30m down-moves mean-revert and
+13:00-hour up-moves continue. Added as `scalp_dip_enabled` and
+`scalp_drive_enabled` (off by default). The actual option-engine validation on
+189 sessions in 2026 did not confirm a robust edge: every variant was negative
+in the second half, and the wide-stop version needed to preserve the reversion
+thesis produced ₹28k–₹56k drawdowns. See `docs/SANYAM_EDGE.md` for the full
+table. They remain research toggles, not the lead profile.

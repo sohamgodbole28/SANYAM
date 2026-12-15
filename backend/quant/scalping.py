@@ -83,6 +83,23 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_h2_target_points": 20.0,
     "scalp_h2_lookback": 10,
     "scalp_h2_use_htf": True,
+    # SANYAM reversion/drive research (off by default). These are separate
+    # from the 9/21 trend checklist and use a time-based exit.
+    "scalp_dip_enabled": False,
+    "scalp_dip_lookback": 6,
+    "scalp_dip_min_drop_pct": 0.3,
+    "scalp_dip_min_vwap_atr": 0.0,
+    "scalp_dip_entry_start": "09:45",
+    "scalp_dip_entry_end": "12:00",
+    "scalp_dip_target_points": 80.0,
+    "scalp_dip_sl_points": 40.0,
+    "scalp_drive_enabled": False,
+    "scalp_drive_lookback": 6,
+    "scalp_drive_min_rise_pct": 0.4,
+    "scalp_drive_entry_start": "13:00",
+    "scalp_drive_entry_end": "14:30",
+    "scalp_drive_target_points": 80.0,
+    "scalp_drive_sl_points": 40.0,
 }
 
 _SIDE_OPTION = {"bullish": "CE", "bearish": "PE"}
@@ -258,9 +275,9 @@ def _view(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
     tf_min = {"1m": 1, "3m": 3, "5m": 5}.get(tf, 5)
     bar_complete = True
     meta = snap.get("meta") or {}
-    if not meta.get("simulated") and work:
+    if work:
         try:
-            now_iso = meta.get("real_ist") or meta.get("now_ist")
+            now_iso = meta.get("now_ist") or meta.get("real_ist")
             now_ts = datetime.fromisoformat(str(now_iso)).timestamp() if now_iso else None
             last_t = float(work[-1]["t"])
             if now_ts is not None:
@@ -1104,12 +1121,159 @@ def _h2_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
     return cand
 
 
+def _in_clock_range(now_hm: int | None, start: str, end: str) -> bool:
+    if now_hm is None:
+        return False
+    a, b = _hm(start), _hm(end)
+    return a is not None and b is not None and a <= now_hm <= b
+
+
+def _dip_reversal_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                            base_blocked: list[str], ctx: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any] | None:
+    """Buy a sharp 30-minute Nifty dip in the morning, exit after ~2 hours.
+
+    This is our own event-study result (498 real Upstox sessions, Oct 2024–Dec
+    2026): 30-minute down moves of >=0.3–0.4% mean-revert over the next 1.5–2
+    hours, but only in the morning; afternoon dips continue lower. It is
+    deliberately long-only and does not use the 9/21 trend checklist, because
+    the entry happens below VWAP/EMA with weak RSI.
+    """
+    if side != "bullish" or not constraints.get("scalp_dip_enabled"):
+        return None
+    bars = view["bars"]
+    if not view.get("bar_complete", True):
+        bars = bars[:-1]
+    look = max(3, int(constraints.get("scalp_dip_lookback") or 6))
+    if len(bars) < look + 2:
+        return None
+    now_hm = _hm((snap.get("session") or {}).get("ist_time"))
+    if not _in_clock_range(now_hm, constraints.get("scalp_dip_entry_start") or "09:45",
+                           constraints.get("scalp_dip_entry_end") or "12:00"):
+        return None
+    last = bars[-1]
+    ref = bars[-1 - look]
+    ret = float(last["c"]) / float(ref["c"]) - 1
+    drop_pct = -ret * 100
+    min_drop = _f(constraints.get("scalp_dip_min_drop_pct"), 0.3)
+    if drop_pct < min_drop:
+        return None
+    price = float(last["c"])
+    spot_now = _f(view.get("spot")) or price
+    vwap = _f(view.get("vwap"))
+    atr = _f(view.get("atr"))
+    stretch = ((vwap - price) / atr) if vwap and atr else 0.0
+    min_stretch = _f(constraints.get("scalp_dip_min_vwap_atr"), 0.0)
+    blocked = list(base_blocked)
+    if min_stretch > 0 and stretch < min_stretch:
+        return None
+    if atr is None or atr <= 0:
+        blocked.append("ATR not available for the dip stop.")
+    # A dip in a still-strong tape (RSI not collapsed) had the best hit rate.
+    rsi = view.get("rsi")
+    score = 68 + min(18, (drop_pct - min_drop) * 35) + min(8, max(0.0, stretch) * 4)
+    if rsi is not None and rsi >= 55:
+        score += 5
+    score = int(max(0, min(96, round(score))))
+    sl_pts = _f(constraints.get("scalp_dip_sl_points"), 40.0)
+    tgt_pts = _f(constraints.get("scalp_dip_target_points"), 80.0)
+    spot_sl = spot_now - (sl_pts / 0.55)
+    cand = _make_candidate(
+        view, side, "scalp_dip",
+        "SANYAM Dip Reversal (Long)",
+        "DIP REV", "30-minute displacement down; buy the mean-reversion back toward VWAP; time exit after ~2 hours.",
+        "30m DIP LOW", price, spot_sl, constraints, ctx, blocked, None,
+        {"setup_style": "dip_reversal", "lookback_bars": look,
+         "drop_pct": round(drop_pct, 3), "vwap_stretch_atr": round(stretch, 3),
+         "target_points": tgt_pts, "sl_points": sl_pts},
+    )
+    cand["score"] = score
+    cand["confluence"] = {**(cand.get("confluence") or {}), "score": score}
+    cand["parts"] = {**(cand.get("parts") or {}),
+        "displacement": {"points": min(10, int(drop_pct * 10)), "max": 10,
+                          "note": f"30m drop {drop_pct:.2f}% (needs {min_drop:.2f}%)."},
+        "vwap_stretch": {"points": min(6, int(max(0, stretch) * 3)), "max": 6,
+                          "note": f"{stretch:.2f} ATR below VWAP."},
+        "rsi": {"points": 5 if (rsi is not None and rsi >= 55) else 2, "max": 5,
+                 "note": f"RSI {rsi:.1f} at the dip." if rsi is not None else "RSI warm-up."},
+        "time": {"points": 6, "max": 6, "note": "Morning reversion window (09:45–12:00)."},
+        "exit": {"points": 3, "max": 3, "note": "Time exit ~2 hours; wide structural stop."},
+    }
+    return cand
+
+
+def _afternoon_drive_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                               base_blocked: list[str], ctx: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any] | None:
+    """Buy a strong 13:00–14:30 up-move and hold into the close.
+
+    The second event-study result: in the 13:00 hour, a >=0.4% 30-minute
+    up-move continued for the next ~1.5 hours, the opposite of the morning
+    dip-reversal behaviour.
+    """
+    if side != "bullish" or not constraints.get("scalp_drive_enabled"):
+        return None
+    bars = view["bars"]
+    if not view.get("bar_complete", True):
+        bars = bars[:-1]
+    look = max(3, int(constraints.get("scalp_drive_lookback") or 6))
+    if len(bars) < look + 2:
+        return None
+    now_hm = _hm((snap.get("session") or {}).get("ist_time"))
+    if not _in_clock_range(now_hm, constraints.get("scalp_drive_entry_start") or "13:00",
+                           constraints.get("scalp_drive_entry_end") or "14:30"):
+        return None
+    last = bars[-1]
+    ref = bars[-1 - look]
+    rise_pct = (float(last["c"]) / float(ref["c"]) - 1) * 100
+    min_rise = _f(constraints.get("scalp_drive_min_rise_pct"), 0.4)
+    if rise_pct < min_rise:
+        return None
+    price = float(last["c"])
+    spot_now = _f(view.get("spot")) or price
+    vwap = _f(view.get("vwap"))
+    atr = _f(view.get("atr"))
+    blocked = list(base_blocked)
+    if atr is None or atr <= 0:
+        blocked.append("ATR not available for the drive stop.")
+    if vwap and price < vwap:
+        blocked.append(f"Drive needs price above VWAP ({price:.1f} < {vwap:.1f}).")
+    score = 68 + min(18, (rise_pct - min_rise) * 35)
+    rsi = view.get("rsi")
+    if rsi is not None and rsi >= 55:
+        score += 5
+    score = int(max(0, min(96, round(score))))
+    sl_pts = _f(constraints.get("scalp_drive_sl_points"), 40.0)
+    tgt_pts = _f(constraints.get("scalp_drive_target_points"), 80.0)
+    spot_sl = spot_now - (sl_pts / 0.55)
+    cand = _make_candidate(
+        view, side, "scalp_drive",
+        "SANYAM Afternoon Drive (Long)",
+        "DRIVE", "Afternoon 30-minute upside expansion; buy continuation and hold into the close.",
+        "30m DRIVE HIGH", price, spot_sl, constraints, ctx, blocked, None,
+        {"setup_style": "afternoon_drive", "lookback_bars": look,
+         "rise_pct": round(rise_pct, 3), "target_points": tgt_pts, "sl_points": sl_pts},
+    )
+    cand["score"] = score
+    cand["confluence"] = {**(cand.get("confluence") or {}), "score": score}
+    cand["parts"] = {**(cand.get("parts") or {}),
+        "displacement": {"points": min(10, int(rise_pct * 10)), "max": 10,
+                          "note": f"30m rise {rise_pct:.2f}% (needs {min_rise:.2f}%)."},
+        "vwap": {"points": 6 if (vwap and price >= vwap) else 2, "max": 6,
+                  "note": f"Price {price:.1f} vs VWAP {vwap:.1f}." if vwap else "VWAP warm-up."},
+        "rsi": {"points": 5 if (rsi is not None and rsi >= 55) else 2, "max": 5,
+                 "note": f"RSI {rsi:.1f}." if rsi is not None else "RSI warm-up."},
+        "time": {"points": 6, "max": 6, "note": "Afternoon continuation window (13:00–14:30)."},
+    }
+    return cand
+
+
 def _strategy_registry(constraints: dict[str, Any]):
     return [
         ("scalp_pullback", "9/21 EMA Pullback", _pullback_candidate, True, constraints.get("scalp_pullback_enabled", True)),
         ("scalp_breakout", "9/21 Breakout", _breakout_candidate, False, constraints.get("scalp_breakout_enabled", True)),
         ("scalp_orb30", "ORB 30m", _orb30_candidate, False, constraints.get("scalp_orb30_enabled", False)),
         ("scalp_h2", "20 EMA Second Pullback (H2/L2)", _h2_candidate, False, constraints.get("scalp_h2_enabled", False)),
+        ("scalp_dip", "SANYAM Dip Reversal (Long)", _dip_reversal_candidate, True, constraints.get("scalp_dip_enabled", False)),
+        ("scalp_drive", "SANYAM Afternoon Drive (Long)", _afternoon_drive_candidate, True, constraints.get("scalp_drive_enabled", False)),
         ("scalp_orb", "ORB 15m", _orb_candidate, False, constraints.get("scalp_orb_enabled", False)),
         ("scalp_vwap", "VWAP Reclaim", _vwap_candidate, False, constraints.get("scalp_vwap_enabled", False)),
         ("scalp_midday_box", "Midday Range Breakout", _midday_box_candidate, False, constraints.get("scalp_midday_box_enabled", False)),
@@ -1128,10 +1292,10 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
     view = _view(snap, constraints)
     registry = _strategy_registry(constraints)
     floor = _f(constraints.get("min_confidence"), 62.0)
-    if len(view["bars"]) < 30:
+    if len(view["work"]) < 30:
         board = [
             {"strategy_id": sid, "name": name, "state": "IDLE", "score": 0,
-             "reason": "warming up (needs 30 bars)", "sides": []}
+             "reason": "warming up (needs 30 warmed bars)", "sides": []}
             for sid, name, fn, ns, enabled in registry if enabled
         ]
         return [], board

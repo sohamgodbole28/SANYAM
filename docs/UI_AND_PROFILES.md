@@ -59,7 +59,9 @@ settings diverge from all profiles.
 Three tabs:
 - **Strategy & Risk** — tested profile cards; scalp engine (timeframe, window,
   target/stop points, ADX/ATR, RSI, delta band, lots, HTF/long/short/pullback/
-  breakout switches, research setups); risk & sizing; fast scan.
+  breakout switches, research setups including SANYAM dip reversal and
+  afternoon drive with editable threshold/stop/target/max-hold fields); risk &
+  sizing; fast scan.
 - **Data & Feed** — Upstox token connect/test, feed status, chain archive.
 - **Paper & Alerts** — full-screen sound alert, chart defaults, daily lock reset.
 

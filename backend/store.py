@@ -100,6 +100,21 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "scalp_h2_target_points": 20.0,
         "scalp_h2_lookback": 10,
         "scalp_h2_use_htf": True,
+        "scalp_dip_enabled": False,
+        "scalp_dip_lookback": 6,
+        "scalp_dip_min_drop_pct": 0.3,
+        "scalp_dip_min_vwap_atr": 0.0,
+        "scalp_dip_entry_start": "09:45",
+        "scalp_dip_entry_end": "12:00",
+        "scalp_dip_target_points": 80.0,
+        "scalp_dip_sl_points": 40.0,
+        "scalp_drive_enabled": False,
+        "scalp_drive_lookback": 6,
+        "scalp_drive_min_rise_pct": 0.4,
+        "scalp_drive_entry_start": "13:00",
+        "scalp_drive_entry_end": "14:30",
+        "scalp_drive_target_points": 80.0,
+        "scalp_drive_sl_points": 40.0,
         "mode": "paper",
     },
     "ai": {
@@ -336,10 +351,26 @@ def get_settings(redact: bool = True) -> dict[str, Any]:
                     exp_dt = exp_dt.replace(tzinfo=_IST)
             except Exception:
                 exp_dt = None
+        expiry_unknown = False
         if token_present and exp_dt is None:
-            from backend.market import upstox as _up
-            exp_dt = _dt.fromisoformat(_up.token_expiry())
-            b["token_expires_at"] = exp_dt.isoformat()
+            updated_raw = str(b.get("token_updated_at") or "")
+            updated_dt = None
+            if updated_raw:
+                try:
+                    updated_dt = _dt.fromisoformat(updated_raw.replace("Z", "+00:00"))
+                    if updated_dt.tzinfo is None:
+                        updated_dt = updated_dt.replace(tzinfo=_IST)
+                except Exception:
+                    updated_dt = None
+            if updated_dt is not None:
+                exp_dt = updated_dt.replace(hour=3, minute=30, second=0, microsecond=0)
+                if exp_dt <= updated_dt:
+                    exp_dt += _td(days=1)
+                b["token_expires_at"] = exp_dt.isoformat()
+            else:
+                # Never invent an expiry for a token whose issue time is unknown.
+                # The safe assumption is that it may already be expired.
+                expiry_unknown = True
         expired = bool(exp_dt and exp_dt <= now)
         if token_present and exp_dt is not None:
             in_live = _is_td(now.date()) and _time(9, 15) <= now.time() <= _time(15, 30)
@@ -358,8 +389,10 @@ def get_settings(redact: bool = True) -> dict[str, Any]:
             b["token_hours_left"] = round((exp_dt - now).total_seconds() / 3600, 1)
         else:
             b["token_present"] = token_present
-            b["token_expired"] = expired
-            b["token_refresh_needed"] = False
+            b["token_expired"] = False
+            b["token_expiry_unknown"] = bool(token_present and expiry_unknown)
+            b["token_refresh_needed"] = bool(token_present and expiry_unknown)
+            b["token_hours_left"] = None
     except Exception:
         pass
     return out
@@ -374,10 +407,24 @@ def save_settings(patch: dict[str, Any]) -> dict[str, Any]:
         incoming = key.get("api_key")
         if incoming in ("", "••••", None) or (isinstance(incoming, str) and "..." in incoming and len(incoming) < 24):
             merged["ai"][role]["api_key"] = current["ai"][role].get("api_key", "")
+    incoming_token = patch.get("broker", {}).get("access_token")
     for f in ("api_key", "api_secret", "access_token"):
         val = patch.get("broker", {}).get(f)
         if val in ("", "••••", None) or (isinstance(val, str) and "..." in val and len(val) < 24):
             merged["broker"][f] = current["broker"].get(f, "")
+    if isinstance(incoming_token, str) and incoming_token and incoming_token not in ("••••",) and "..." not in incoming_token:
+        try:
+            from datetime import timedelta as _td
+            from backend.market.calendar import IST as _IST
+            stamp = datetime.now(_IST)
+            exp = stamp.replace(hour=3, minute=30, second=0, microsecond=0)
+            if exp <= stamp:
+                exp += _td(days=1)
+            merged["broker"]["token_updated_at"] = stamp.isoformat()
+            merged["broker"]["token_expires_at"] = exp.isoformat()
+            merged["broker"]["status"] = "connected"
+        except Exception:
+            pass
     now = datetime.now().isoformat()
     with _lock, get_db() as conn:
         for key, value in merged.items():

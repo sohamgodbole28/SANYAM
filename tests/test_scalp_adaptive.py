@@ -119,6 +119,78 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertEqual(row["strategy_switch_from"]["setup_id"], "scalp_breakout")
         self.assertFalse(row["bar_complete"])
 
+
+    def test_sanyam_dip_reversal_uses_warmed_morning_bar(self):
+        from backend.datasets.store import list_datasets
+        from backend.replay.dataset_session import DatasetSession
+
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-10-05" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-10-05 dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "10:25"), None)
+        self.assertIsNotNone(idx)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp", "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_pullback_enabled": False, "scalp_breakout_enabled": False,
+            "scalp_dip_enabled": True, "scalp_dip_min_drop_pct": 0.3,
+            "scalp_dip_sl_points": 40, "scalp_dip_target_points": 80,
+            "max_hold_minutes": 120, "max_loss_per_trade": 3000, "min_confidence": 62,
+        }
+        sig = generate_signal(sess.snapshot(idx), constraints, daily_locked=False)
+        self.assertEqual(sig["action"], "BUY_CE")
+        self.assertEqual(sig["setup"]["setup_id"], "scalp_dip")
+        self.assertGreaterEqual(sig["confidence"], 62)
+        self.assertAlmostEqual(sig["contract"]["stop_loss"]["points"], 40, delta=3)
+        self.assertEqual(sig["contract"]["target"]["points"], 80)
+        board = {b["strategy_id"]: b for b in sig["strategy_board"]}
+        self.assertEqual(board["scalp_dip"]["state"], "ACTIVE")
+        self.assertTrue(board["scalp_dip"].get("chosen"))
+
+    def test_sanyam_afternoon_drive_fires_after_1340(self):
+        from backend.datasets.store import list_datasets
+        from backend.replay.dataset_session import DatasetSession
+
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-10-23" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-10-23 dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "13:40"), None)
+        self.assertIsNotNone(idx)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp", "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_pullback_enabled": False, "scalp_breakout_enabled": False,
+            "scalp_drive_enabled": True, "scalp_drive_min_rise_pct": 0.4,
+            "scalp_drive_sl_points": 40, "scalp_drive_target_points": 80,
+            "max_hold_minutes": 120, "max_loss_per_trade": 3000, "min_confidence": 62,
+        }
+        sig = generate_signal(sess.snapshot(idx), constraints, daily_locked=False)
+        self.assertEqual(sig["action"], "BUY_CE")
+        self.assertEqual(sig["setup"]["setup_id"], "scalp_drive")
+        self.assertGreaterEqual(sig["confidence"], 62)
+
+    def test_readiness_is_not_blocked_by_session_bar_count_after_warmup(self):
+        from backend.datasets.store import list_datasets
+        from backend.replay.dataset_session import DatasetSession
+
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-10-05" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-10-05 dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "10:20"), None)
+        constraints = {**DEFAULT_CONSTRAINTS, "scalp_dip_enabled": True,
+                       "scalp_pullback_enabled": False, "scalp_breakout_enabled": False}
+        sig = generate_signal(sess.snapshot(idx), constraints, daily_locked=False)
+        board = {b["strategy_id"]: b for b in sig["strategy_board"]}
+        self.assertNotIn("warming up", str(board["scalp_dip"].get("reason", "")).lower())
+
     def test_today_replay_takes_the_midday_pullback(self):
         """Regression: 14 Dec 2026 must arm the 12:05 PE pullback when the
         full Upstox session is present (the old pullback window + strict HTF

@@ -244,8 +244,20 @@ export default function SettingsModal() {
                   <ToggleRow label="ORB 15m" checked={!!risk.scalp_orb_enabled} onChange={(v) => setRisk({ scalp_orb_enabled: v })} />
                   <ToggleRow label="ORB 30m" checked={!!risk.scalp_orb30_enabled} onChange={(v) => setRisk({ scalp_orb30_enabled: v })} />
                   <ToggleRow label="H2/L2 20 EMA" checked={!!risk.scalp_h2_enabled} onChange={(v) => setRisk({ scalp_h2_enabled: v })} />
+                  <ToggleRow label="SANYAM dip reversal" checked={!!risk.scalp_dip_enabled} onChange={(v) => setRisk({ scalp_dip_enabled: v })} />
+                  <ToggleRow label="SANYAM afternoon drive" checked={!!risk.scalp_drive_enabled} onChange={(v) => setRisk({ scalp_drive_enabled: v })} />
                   <ToggleRow label="VWAP reclaim" checked={!!risk.scalp_vwap_enabled} onChange={(v) => setRisk({ scalp_vwap_enabled: v })} />
                   <ToggleRow label="Midday box" checked={!!risk.scalp_midday_box_enabled} onChange={(v) => setRisk({ scalp_midday_box_enabled: v })} />
+                </div>
+                <div className="mt-2 grid grid-cols-2 md:grid-cols-4 gap-2 rounded-md border border-[#3a2a20] bg-[#14110e] p-2">
+                  <NumField label="Dip drop" suffix="%" value={risk.scalp_dip_min_drop_pct} step={0.05} onChange={(n) => setRisk({ scalp_dip_min_drop_pct: n })} />
+                  <NumField label="Dip stop" suffix="pts" value={risk.scalp_dip_sl_points} step={5} onChange={(n) => setRisk({ scalp_dip_sl_points: n })} />
+                  <NumField label="Dip target" suffix="pts" value={risk.scalp_dip_target_points} step={5} onChange={(n) => setRisk({ scalp_dip_target_points: n })} />
+                  <NumField label="Drive rise" suffix="%" value={risk.scalp_drive_min_rise_pct} step={0.05} onChange={(n) => setRisk({ scalp_drive_min_rise_pct: n })} />
+                  <NumField label="Drive stop" suffix="pts" value={risk.scalp_drive_sl_points} step={5} onChange={(n) => setRisk({ scalp_drive_sl_points: n })} />
+                  <NumField label="Drive target" suffix="pts" value={risk.scalp_drive_target_points} step={5} onChange={(n) => setRisk({ scalp_drive_target_points: n })} />
+                  <NumField label="Max hold" suffix="min" value={risk.max_hold_minutes} step={15} onChange={(n) => setRisk({ max_hold_minutes: n })} />
+                  <div className="text-[9.5px] leading-snug text-[var(--color-dim)] col-span-2 md:col-span-4">SANYAM research: morning dip reversal holds ~2h; afternoon drive holds into the close. Wide stop, one lot, paper only.</div>
                 </div>
               </div>
 

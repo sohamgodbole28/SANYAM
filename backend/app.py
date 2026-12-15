@@ -917,7 +917,12 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
                         "scalp_orb30_gap_max_pct", "scalp_h2_enabled", "scalp_h2_min_adx",
                         "scalp_h2_rsi_bull", "scalp_h2_rsi_bear", "scalp_h2_sl_points",
                         "scalp_h2_target_points", "scalp_h2_lookback", "scalp_h2_use_htf",
-                        "scalp_htf_neutral_min_score"):
+                        "scalp_htf_neutral_min_score", "scalp_dip_enabled", "scalp_dip_lookback",
+                        "scalp_dip_min_drop_pct", "scalp_dip_min_vwap_atr", "scalp_dip_entry_start",
+                        "scalp_dip_entry_end", "scalp_dip_target_points", "scalp_dip_sl_points",
+                        "scalp_drive_enabled", "scalp_drive_lookback", "scalp_drive_min_rise_pct",
+                        "scalp_drive_entry_start", "scalp_drive_entry_end", "scalp_drive_target_points",
+                        "scalp_drive_sl_points"):
                 if key in patch and patch[key] is not None:
                     run_constraints[key] = patch[key]
             if isinstance(patch.get("setup_min"), dict):
