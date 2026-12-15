@@ -119,7 +119,8 @@ async def _monitor_loop() -> None:
         delay = 10.0
         try:
             risk = get_settings(redact=False).get("risk") or {}
-            delay = max(5.0, min(60.0, float(risk.get("exit_monitor_seconds") or 10)))
+            min_delay = 1.0 if risk.get("small_target_enabled") else 5.0
+            delay = max(min_delay, min(60.0, float(risk.get("exit_monitor_seconds") or 10)))
         except Exception:
             pass
         try:
@@ -1038,7 +1039,10 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
                         "scalp_ignition_min_body_pct", "scalp_ignition_min_range_atr",
                         "scalp_ignition_target_points", "scalp_ignition_sl_points",
                         "scalp_itm_min_confidence", "scalp_itm_max_delta",
-                        "advisory_high_quality_min", "advisory_auto_min_quality"):
+                        "advisory_high_quality_min", "advisory_auto_min_quality",
+                        "small_target_enabled", "small_target_net_profit", "small_target_max_loss",
+                        "small_target_max_spread_ratio", "small_target_min_stop_points",
+                        "small_target_cooldown_minutes"):
                 if key in patch and patch[key] is not None:
                     run_constraints[key] = patch[key]
             if isinstance(patch.get("setup_min"), dict):

@@ -230,7 +230,9 @@ async def execute_scan(
                     "scalp_min_atr", "scalp_rsi_bull", "scalp_rsi_bear",
                     "scalp_htf_neutral_min_score", "advisory_min_confidence",
                     "show_advisory_calls", "advisory_auto_min_quality",
-                    "advisory_high_quality_min",
+                    "advisory_high_quality_min", "small_target_enabled",
+                    "small_target_net_profit", "small_target_max_loss",
+                    "small_target_max_spread_ratio",
                 ]
                 same_profile = all(
                     (bool(prev_constraints.get(k)) if k == "context_mode" else prev_constraints.get(k))

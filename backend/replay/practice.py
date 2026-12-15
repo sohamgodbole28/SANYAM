@@ -53,6 +53,13 @@ def _pct(a: float, b: float) -> float:
     return round((a - b) / b * 100, 2) if b else 0.0
 
 
+def _f(value: Any, default: float = 0.0) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _daily_guard(
     day_trades: list[dict[str, Any]],
     daily_realized: float,
@@ -559,6 +566,7 @@ def run_practice(
                 "quality_passed": sig.get("quality_passed"),
                 "quality_total": sig.get("quality_total"),
                 "high_quality_advisory": bool(sig.get("high_quality_advisory")),
+                "small_target": sig.get("small_target") if isinstance(sig.get("small_target"), dict) else None,
                 "auto_eligible": False,
                 "advisory_auto_eligible": False,
                 "auto_eligibility_reason": None,
@@ -592,6 +600,10 @@ def run_practice(
                 )
                 cooldown_key = f"{decision['setup_id']}:{contract.get('strike')}"
                 last_entry = last_entry_by_key.get(cooldown_key)
+                cooldown_seconds = (
+                    max(30.0, _f(cons.get("small_target_cooldown_minutes"), 3.0) * 60.0)
+                    if cons.get("small_target_enabled") else 1200.0
+                )
                 if daily_locked:
                     decision["skip_reason"] = guard_reason or "daily_loss_lock"
                 elif not auto_ok:
@@ -600,7 +612,7 @@ def run_practice(
                     decision["skip_reason"] = "max_open_positions"
                 elif same_contract_open:
                     decision["skip_reason"] = "same_contract_open"
-                elif last_entry and (bar_dt - last_entry).total_seconds() < 1200:
+                elif last_entry and (bar_dt - last_entry).total_seconds() < cooldown_seconds:
                     decision["skip_reason"] = "same_setup_cooldown"
                 else:
                     confirm = str(cons.get("entry_confirmation") or "none")

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, History, Lock, RefreshCw, Settings, Sparkles, Wallet } from "lucide-react";
+import { ChevronDown, History, Lock, RefreshCw, Settings, Sparkles, Target, Wallet } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
@@ -12,7 +12,7 @@ import PaperModeToggle from "./PaperModeToggle";
 export default function MinimalHeader() {
   const {
     snapshot, view, setView, setSettingsOpen, scan, scanning,
-    daily, settings, lockDay, resetDaily, setFastScan, applyPreset, applyTradePlan,
+    daily, settings, lockDay, resetDaily, setFastScan, applyPreset, applyTradePlan, setSmallTarget,
   } = useStore();
   const [presetOpen, setPresetOpen] = useState(false);
   const spot = snapshot?.spot;
@@ -30,6 +30,14 @@ export default function MinimalHeader() {
   const scanSeconds = Number(settings?.risk?.decision_scan_seconds || 5);
   const active = activePreset(settings?.risk);
   const tradePlan = activeTradePlan(settings?.risk);
+  const smallTargetOn = !!settings?.risk?.small_target_enabled;
+  const planOptionLabel = (plan: typeof TRADE_PLANS[number]) =>
+    plan.mode === "small_target" || plan.id === "small_target"
+      ? `Small-target · net +₹${plan.net_target ?? 350} / max −₹${plan.net_loss ?? 100}`
+      : `${plan.name} +${plan.target} / −${plan.stop}`;
+  const planShortLabel = tradePlan
+    ? (tradePlan.mode === "small_target" ? `net +₹${tradePlan.net_target ?? 350} / max −₹${tradePlan.net_loss ?? 100}` : `+${tradePlan.target} / ${tradePlan.stop}`)
+    : null;
   const brokerInfo: any = (settings as any)?.broker || {};
   const tokenExpired = !!brokerInfo.token_expired;
   const tokenRefresh = !!brokerInfo.token_refresh_needed && !!brokerInfo.token_present;
@@ -148,7 +156,11 @@ export default function MinimalHeader() {
                 })}
                 {tradePlan && (
                   <div className="mx-1.5 mt-1 rounded-md border border-[#3a2a20] bg-[#14110e] px-2 py-1.5 text-[9.5px] leading-snug text-[var(--color-warn)]">
-                    Active TARGET plan <b>{tradePlan.name} +{tradePlan.target} / −{tradePlan.stop}</b> overrides the profile's default target/stop on every new call. Existing positions keep their original exits.
+                    {tradePlan.mode === "small_target" ? (
+                      <>Small-target mode <b>net +₹{tradePlan.net_target ?? 350} / max −₹{tradePlan.net_loss ?? 100}</b> after charges and two-tick slippage. Tight spread gate and faster paper exits; existing positions keep original exits.</>
+                    ) : (
+                      <>Active TARGET plan <b>{tradePlan.name} +{tradePlan.target} / −{tradePlan.stop}</b> overrides the profile's default target/stop on every new call. Existing positions keep their original exits.</>
+                    )}
                   </div>
                 )}
                 <div className="border-t border-[var(--color-line)] mt-1 pt-1 px-2.5 pb-1 text-[9.5px] text-[var(--color-dim)] leading-snug">
@@ -166,6 +178,23 @@ export default function MinimalHeader() {
           )}
         </div>
 
+        <Tip side="bottom" text={smallTargetOn
+          ? `Small-target mode is ON: net target ₹${tradePlan?.net_target ?? 350} and max net loss ₹${tradePlan?.net_loss ?? 100} after charges + two-tick slippage. Click to switch it off and return to the points plan.`
+          : "Enable Small-target mode: charge-aware net ₹350 target / max ₹100 loss, tight spread gate and faster paper exit monitoring."}>
+          <button
+            type="button"
+            onClick={() => setSmallTarget(!smallTargetOn)}
+            aria-pressed={smallTargetOn}
+            className={clsx(
+              "btn !px-2 !py-1.5 md:!px-2.5 md:!py-2 !text-[10.5px] md:!text-[11px] gap-1",
+              smallTargetOn && "border-[#ff6b2c]/70 bg-[#1a1712] text-[#ff8a3d]",
+            )}
+          >
+            <Target size={12} />
+            <span className="font-semibold">{smallTargetOn ? "SMALL-TARGET ON" : "SMALL-TARGET"}</span>
+          </button>
+        </Tip>
+
         <div className="flex items-center gap-1 md:gap-1.5 rounded-lg border border-[var(--color-line)] bg-[#111114] px-1.5 md:px-2 py-1">
           <span className="hidden sm:inline text-[9px] tracking-[0.12em] text-[var(--color-dim)]">TARGET</span>
           <select
@@ -181,12 +210,12 @@ export default function MinimalHeader() {
             {!tradePlan && <option value="" className="bg-[#111114] text-[var(--color-muted)]">Custom</option>}
             {TRADE_PLANS.map((plan) => (
               <option key={plan.id} value={plan.id} className="bg-[#111114] text-[var(--color-fg)]">
-                {plan.name} +{plan.target} / −{plan.stop}
+                {planOptionLabel(plan)}
               </option>
             ))}
           </select>
-          <Tip side="bottom" text={tradePlan ? `${tradePlan.name}: target +₹${tradePlan.target}, stop −₹${tradePlan.stop}. ${tradePlan.tagline}` : "Choose a tested target/stop plan. Existing positions are not modified."}>
-            <span className="hidden lg:inline num text-[10px] text-[var(--color-muted)]">+{tradePlan?.target ?? (settings?.risk as any)?.scalp_target_points ?? "—"} / −{tradePlan?.stop ?? (settings?.risk as any)?.scalp_sl_points ?? "—"}</span>
+          <Tip side="bottom" text={tradePlan ? (tradePlan.mode === "small_target" ? `Small-target: net target +₹${tradePlan.net_target ?? 350}, max net loss −₹${tradePlan.net_loss ?? 100} after charges. ${tradePlan.tagline}` : `${tradePlan.name}: target +₹${tradePlan.target}, stop −₹${tradePlan.stop}. ${tradePlan.tagline}`) : "Choose a tested target/stop plan. Existing positions are not modified."}>
+            <span className="hidden lg:inline num text-[10px] text-[var(--color-muted)]">{planShortLabel ?? `+${(settings?.risk as any)?.scalp_target_points ?? "—"} / −${(settings?.risk as any)?.scalp_sl_points ?? "—"}`}</span>
           </Tip>
         </div>
 

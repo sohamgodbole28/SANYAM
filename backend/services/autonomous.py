@@ -66,6 +66,8 @@ _PROFILE_KEYS = (
     "scalp_drive_enabled", "scalp_pm_enabled", "scalp_vwap_enabled",
     "scalp_midday_box_enabled", "min_confidence", "show_advisory_calls",
     "advisory_min_confidence", "advisory_auto_min_quality",
+    "small_target_enabled", "small_target_net_profit", "small_target_max_loss",
+    "small_target_max_spread_ratio", "small_target_min_stop_points",
 )
 
 

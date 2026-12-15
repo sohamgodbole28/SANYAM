@@ -237,6 +237,7 @@ export interface Contract {
     runner?: { level: string; spot: number; note: string } | null;
   };
   friction: { ok: boolean; severity: string; pct: number; charges: number; reason: string };
+  small_target?: any;
   evaluated_strikes: any[];
 }
 
@@ -264,6 +265,8 @@ export interface Signal {
   auto_eligible?: boolean;
   advisory_auto_eligible?: boolean;
   auto_eligibility_reason?: string;
+  small_target_enabled?: boolean;
+  small_target?: any;
   advisory_reasons?: string[];
   duplicate_of?: number;
   cooldown_note?: string;
@@ -550,6 +553,12 @@ export interface RiskSettings {
   advisory_min_confidence?: number;
   advisory_high_quality_min?: number;
   advisory_auto_min_quality?: number;
+  small_target_enabled?: boolean;
+  small_target_net_profit?: number;
+  small_target_max_loss?: number;
+  small_target_max_spread_ratio?: number;
+  small_target_min_stop_points?: number;
+  small_target_cooldown_minutes?: number;
   proximity_points: number;
   max_spread_pct: number;
   min_premium: number;

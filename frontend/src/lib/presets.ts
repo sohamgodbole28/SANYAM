@@ -170,9 +170,24 @@ export type TradePlan = {
   target: number;
   stop: number;
   tagline: string;
+  mode?: "points" | "small_target";
+  net_target?: number;
+  net_loss?: number;
+};
+
+export const SMALL_TARGET_PLAN: TradePlan = {
+  id: "small_target",
+  name: "Small-target",
+  target: 0,
+  stop: 0,
+  mode: "small_target",
+  net_target: 350,
+  net_loss: 100,
+  tagline: "Charge-aware net ₹350 target · max ₹100 net loss",
 };
 
 export const TRADE_PLANS: TradePlan[] = [
+  SMALL_TARGET_PLAN,
   { id: "quick", name: "Quick", target: 10, stop: 8, tagline: "Low target · low loss" },
   { id: "tight", name: "Tight", target: 15, stop: 10, tagline: "Small target · tight stop" },
   { id: "balanced", name: "Balanced", target: 20, stop: 12, tagline: "Balanced 20 / 12" },
@@ -192,6 +207,13 @@ const TARGET_STOP_FIELDS = [
 
 export function applyTradePlanToRisk(risk: any, plan: TradePlan): Record<string, any> {
   const out = { ...(risk || {}) };
+  if (plan.mode === "small_target" || plan.id === "small_target") {
+    out.small_target_enabled = true;
+    out.small_target_net_profit = Number(plan.net_target ?? out.small_target_net_profit ?? 350);
+    out.small_target_max_loss = Number(plan.net_loss ?? out.small_target_max_loss ?? 100);
+    return out;
+  }
+  out.small_target_enabled = false;
   for (const [t, s] of TARGET_STOP_FIELDS) {
     out[t] = plan.target;
     out[s] = plan.stop;
@@ -204,6 +226,13 @@ const PLAN_FIELD_SET = new Set<string>(TARGET_STOP_FIELDS.flatMap(([t, s]) => [t
 
 export function activeTradePlan(risk: any): TradePlan | null {
   if (!risk) return null;
+  if (risk.small_target_enabled) {
+    return {
+      ...SMALL_TARGET_PLAN,
+      net_target: Number(risk.small_target_net_profit ?? SMALL_TARGET_PLAN.net_target ?? 350),
+      net_loss: Number(risk.small_target_max_loss ?? SMALL_TARGET_PLAN.net_loss ?? 100),
+    };
+  }
   const matches = (plan: TradePlan) =>
     TARGET_STOP_FIELDS.every(([t, s]) => Number(risk[t]) === plan.target && Number(risk[s]) === plan.stop);
   if (risk.trade_plan_id) {

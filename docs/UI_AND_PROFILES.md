@@ -260,3 +260,34 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   On the 9 decisions: auto-eligible = 09:55 confirmed Q87, 10:30 Q70/B,
   11:25 Q69/B, 12:20 Q66/B, 12:50 confirmed Q83, 13:15 Q89/A/HQ, 14:40 Q60/C,
   15:05 Q67/B; manual-only = 14:45 Q54/C.
+
+## 16 Dec — Small-target mode (charge-aware net rupee scalping)
+
+- Added **Small-target mode** as a first-class target plan and dashboard button
+  (`SMALL-TARGET` in the global header; also selectable in the TARGET dropdown
+  and editable in Settings). It is stored in `risk.small_target_enabled` with
+  defaults `small_target_net_profit=350`, `small_target_max_loss=100`,
+  `small_target_max_spread_ratio=0.6`, `small_target_min_stop_points=0.10`,
+  `small_target_cooldown_minutes=3`.
+- `size_small_target_position()` solves target and stop using full round-trip
+  charges **and the paper broker's two-tick round-trip slippage**:
+  target exit level gives at least the requested net rupee profit; stop level
+  caps net loss at the requested net loss. If charges alone exceed the loss
+  budget, or spread > 60% of stop room, the strike is rejected instead of
+  widening risk. Signals/contracts carry `small_target` metadata with net
+  target/max loss, charges, fill estimates, spread points and stop room.
+- Engine hypothesis/rationale/contract notes show net target and net loss;
+  call card shows a `SMALL-TARGET · NET +₹… / −₹…` chip. Exit monitor minimum
+  cadence drops to 1s while active (if `exit_monitor_seconds` is set lower),
+  and practice replay uses a 3-minute re-entry cooldown.
+- Validation (real recent Upstox datasets, current live settings, 50 sessions
+  from 2026-10-01 to 2026-12-15, 1 lot, full charges/slippage):
+  - 106 trades, 20W/86L (**18.9% win rate**), net **−₹3,368.40**,
+    PF 0.67, charges ₹6,163.40, avg winner ₹342.48, avg loser −₹118.81.
+  - **48/106 (45.3%) losing trades lost more than ₹100 net** due to
+    gap-through/next-minute stop fills; worst −₹371.67. This confirms the
+    tight net-stop assumption is fragile in practice.
+  - Today 15 Dec 2026 replay: 8 trades, 2W/6L, net **+₹1,583.94** (one
+    gap-fill outlier winner +₹2,384.37; 6 small stop-outs). The mode is
+    implemented and honest, but the 350/100 net configuration is not yet a
+    validated profitable edge on the 50-session sample.

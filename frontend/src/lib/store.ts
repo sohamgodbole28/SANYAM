@@ -3,7 +3,7 @@
 import { create } from "zustand";
 import { toast } from "sonner";
 import { api, WS_BASE } from "./api";
-import { applyTradePlanToRisk, activePreset, activeTradePlan, TRADE_PLANS, type TradePlan } from "./presets";
+import { applyTradePlanToRisk, activePreset, activeTradePlan, SMALL_TARGET_PLAN, TRADE_PLANS, type TradePlan } from "./presets";
 import { isAutoEligibleEngineSignal, isConfirmedEngineSignal } from "./autoEligibility";
 import type {
   AnalyticsData, DailyState, Dataset, PaperAccount, PaperOrder, PaperPosition, PaperSession, PaperTrade, PracticeResult,
@@ -176,6 +176,7 @@ interface State {
   saveRisk: (patch: Partial<Settings["risk"]>) => Promise<void>;
   applyPreset: (preset: { name: string; patch: Record<string, any> }) => Promise<void>;
   applyTradePlan: (plan: TradePlan) => Promise<void>;
+  setSmallTarget: (on: boolean) => Promise<void>;
   runPersona: () => Promise<void>;
   setFastScan: (enabled: boolean) => Promise<void>;
   saveSettings: (patch: any) => Promise<boolean>;
@@ -224,6 +225,10 @@ function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInpu
   const autoManaged = (settings?.paper?.mode || "manual") === "autonomous" && autoEligible;
   const strike = Number(s.contract.strike || 0);
   if (!strike) return null;
+  const st = s.contract.small_target;
+  const smallNote = st?.enabled
+    ? ` · Small-target net +₹${Number(st.net_profit ?? 0).toFixed(0)} / −₹${Number(st.max_loss_net ?? 0).toFixed(0)}`
+    : "";
   return {
     id: `engine-${s.id}`,
     source: "engine",
@@ -249,9 +254,9 @@ function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInpu
     advisory_auto_eligible: !confirmed && autoEligible,
     auto_eligibility_reason: s.auto_eligibility_reason || null,
     setup: s.setup?.name || "",
-    note: confirmed
+    note: (confirmed
       ? `Confirmed · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`
-      : `${autoEligible ? "Auto-eligible advisory" : s.high_quality_advisory ? "High-quality advisory" : "Advisory"}${s.quality_score != null ? ` · quality ${s.quality_score}/100${s.quality_tier ? ` ${s.quality_tier}` : ""}` : ""} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`,
+      : `${autoEligible ? "Auto-eligible advisory" : s.high_quality_advisory ? "High-quality advisory" : "Advisory"}${s.quality_score != null ? ` · quality ${s.quality_score}/100${s.quality_tier ? ` ${s.quality_tier}` : ""}` : ""} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`) + smallNote,
     validity: v,
     signal_id: Number(s.id),
     can_trade: !autoManaged && v.allow_trade !== false,
@@ -1021,19 +1026,51 @@ export const useStore = create<State>()((set, get) => ({
     try {
       const saved = await api.saveSettings({ risk });
       set({ settings: saved });
-      toast.success(`Target plan: ${plan.name}`, {
-        description: `+₹${plan.target} target / −₹${plan.stop} stop applied to all enabled strategies. Existing positions keep their original exits.`,
-      });
+      if (plan.mode === "small_target" || plan.id === "small_target") {
+        toast.success(`Small-target mode ON · net +₹${plan.net_target ?? 350} / max −₹${plan.net_loss ?? 100}`, {
+          description: "Charge-aware target/stop after charges and two-tick slippage. Existing positions keep their original exits.",
+        });
+      } else {
+        toast.success(`Target plan: ${plan.name}`, {
+          description: `+₹${plan.target} target / −₹${plan.stop} stop applied to all enabled strategies. Existing positions keep their original exits.`,
+        });
+      }
       await get().fetchState({ silent: true });
     } catch (e: any) {
       toast.error("Could not apply target plan", { description: String(e?.message || e) });
     }
   },
 
+  setSmallTarget: async (on) => {
+    const current = get().settings;
+    if (!current) return;
+    const base: any = { ...current.risk };
+    const risk = (on
+      ? applyTradePlanToRisk(base, SMALL_TARGET_PLAN)
+      : { ...base, small_target_enabled: false }) as Settings["risk"];
+    set({ settings: { ...current, risk } });
+    try {
+      const saved = await api.saveSettings({ risk });
+      set({ settings: saved });
+      if (on) {
+        toast.success(`Small-target mode ON · net +₹${risk.small_target_net_profit ?? 350} / max −₹${risk.small_target_max_loss ?? 100}`, {
+          description: "Charge-aware net target/stop, two-tick slippage, tighter spread gate and faster paper exit monitor. Existing positions keep their original exits.",
+        });
+      } else {
+        toast.info("Small-target mode OFF", {
+          description: "Returned to the active points target/stop plan. Existing positions keep their original exits.",
+        });
+      }
+      await get().fetchState({ silent: true });
+    } catch (e: any) {
+      toast.error("Could not change small-target mode", { description: String(e?.message || e) });
+    }
+  },
+
   applyPreset: async (preset) => {
     const current = get().settings;
     if (!current) return;
-    const baseRisk: any = { ...current.risk, ...preset.patch, profile_id: (preset as any).id };
+    const baseRisk: any = { ...current.risk, ...preset.patch, profile_id: (preset as any).id, small_target_enabled: false };
     const target = Number((preset as any).patch?.scalp_target_points ?? baseRisk.scalp_target_points ?? 20);
     const stop = Number((preset as any).patch?.scalp_sl_points ?? baseRisk.scalp_sl_points ?? 12);
     const matched = TRADE_PLANS.find((p) => p.target === target && p.stop === stop);

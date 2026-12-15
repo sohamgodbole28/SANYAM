@@ -34,7 +34,7 @@ from backend.quant.indicators import rsi as rsi_fn
 from backend.quant.microstructure import charge_gate, expiry_gate
 from backend.quant.optionchain import premium_candidates
 from backend.quant.quality_policy import advisory_auto_eligibility, DEFAULT_ADVISORY_AUTO_MIN_QUALITY
-from backend.quant.sizing import round_trip_charges, size_scalp_position
+from backend.quant.sizing import round_trip_charges, size_scalp_position, size_small_target_position
 
 # ---------------------------------------------------------------------------
 # Defaults (merged into engine.DEFAULT_CONSTRAINTS)
@@ -59,6 +59,13 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_itm_max_delta": 0.85,
     "advisory_high_quality_min": 80.0,
     "advisory_auto_min_quality": 55.0,
+    # Small-target mode: charge-aware fixed net rupee target and max net loss.
+    "small_target_enabled": False,
+    "small_target_net_profit": 350.0,
+    "small_target_max_loss": 100.0,
+    "small_target_max_spread_ratio": 0.6,
+    "small_target_min_stop_points": 0.10,
+    "small_target_cooldown_minutes": 3,
     "scalp_windows": [["09:25", "11:15"], ["13:30", "15:20"]],
     "scalp_breakout_windows": [["09:25", "10:30"]],
     "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:20"]],
@@ -1654,6 +1661,11 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
     max_lots = int(constraints.get("scalp_max_lots") or 1)
     budget = _f(constraints.get("budget"), 20000.0)
     max_loss = _f(constraints.get("max_loss_per_trade"), 1500.0)
+    small_mode = bool(constraints.get("small_target_enabled"))
+    st_net_profit = _f(constraints.get("small_target_net_profit"), 350.0)
+    st_max_loss = _f(constraints.get("small_target_max_loss"), 100.0)
+    st_spread_ratio = _f(constraints.get("small_target_max_spread_ratio"), 0.6)
+    st_min_stop = _f(constraints.get("small_target_min_stop_points"), 0.10)
     spot_sl = _f((setup.get("extra") or {}).get("spot_sl"), 0.0)
     session = snap.get("session") or {}
     now_hm = _hm(session.get("ist_time"))
@@ -1698,7 +1710,25 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
             continue
         structural_pts = abs(spot - spot_sl) * delta if spot_sl else sl_cap
         sl_points = min(sl_cap, max(5.0, structural_pts), max(entry - 0.5, 1.0))
-        sizing = size_scalp_position(entry, target_points, sl_points, budget, max_loss, max_lots, NIFTY_LOT_SIZE)
+        spread_pts = max(_f(c.get("ask")) - _f(c.get("bid")), 0.0) if small_mode else None
+        if small_mode:
+            sizing = size_small_target_position(
+                entry, st_net_profit, min(max_loss, st_max_loss), budget, max_lots, NIFTY_LOT_SIZE,
+                max_spread_ratio=st_spread_ratio, spread_points=spread_pts,
+            )
+            if sizing.get("ok"):
+                sl_points = _f(sizing.get("sl_points"), 0.0)
+                stop_room = max(entry - _f(sizing.get("sl_premium")), 0.0)
+                if stop_room < st_min_stop:
+                    sizing = {
+                        **sizing, "ok": False, "lots": 0, "quantity": 0,
+                        "reason": (
+                            f"Small-target stop room {stop_room:.2f} pts below minimum {st_min_stop:.2f} pts; "
+                            "not enough room after charges/slippage."
+                        ),
+                    }
+        else:
+            sizing = size_scalp_position(entry, target_points, sl_points, budget, max_loss, max_lots, NIFTY_LOT_SIZE)
         if not sizing.get("ok"):
             evaluated.append({**c, "premium": entry, "ask": entry, "reject": sizing.get("reason")})
             continue
@@ -1725,8 +1755,10 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
             score -= min(6.0, 2.5 * (offset_in - 1.0))  # prefer nearest qualifying ITM
         evaluated.append({
             **c, "entry": round(entry, 2), "premium": entry, "ask": entry,
-            "sl_info": {"sl_points": round(sl_points, 2), "sl_premium": sizing["sl_premium"],
-                        "source": "structure" if structural_pts <= sl_cap else "scalp_cap"},
+            "sl_info": {
+                "sl_points": round(sl_points, 2), "sl_premium": sizing["sl_premium"],
+                "source": "small_target_net_loss" if small_mode else ("structure" if structural_pts <= sl_cap else "scalp_cap"),
+            },
             "sizing": sizing, "friction": friction, "expiry_check": exp_chk,
             "fair_rr": round(rr, 2), "net_target": net_target, "net_sl": net_sl,
             "score": round(score, 2), "reject": None,
@@ -1742,7 +1774,15 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
     sizing = best["sizing"]
     target = sizing["target"]
     sl = sizing["sl_premium"]
-    charges = round_trip_charges(entry, target["exit_premium"], sizing["quantity"])
+    if small_mode:
+        st_meta = sizing.get("small_target") or {}
+        charges = round_trip_charges(
+            _f(st_meta.get("entry_fill_est"), entry),
+            _f(st_meta.get("target_fill_est"), target["exit_premium"]),
+            sizing["quantity"],
+        )
+    else:
+        charges = round_trip_charges(entry, target["exit_premium"], sizing["quantity"])
     deployed = entry * sizing["quantity"]
     net = target["net_profit"]
     contract_label = f"NIFTY {chain.get('expiry') or (snap.get('expiry') or {}).get('date') or ''} {int(best['strike'])} {option_type}".strip()
@@ -1770,9 +1810,14 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
             "pct": round((entry - sl) / entry * 100, 2) if entry else 0.0,
             "source": best["sl_info"]["source"],
             "note": (
-                f"Scalp stop capped at ₹{sizing['sl_points']:.0f} premium points (document: ₹8–10, strictly capped)."
-                if best["sl_info"]["source"] == "scalp_cap" else
-                f"Structural stop beyond the 21 EMA / swing (₹{sizing['sl_points']:.1f} points, inside the ₹8–10 cap)."
+                (
+                    f"Small-target stop: net loss capped at ₹{sizing.get('sl_loss_net', 0):.0f} after charges "
+                    f"and two-tick slippage ({sizing.get('sl_points', 0):.2f} premium points from signal entry)."
+                ) if small_mode else (
+                    f"Scalp stop capped at ₹{sizing['sl_points']:.0f} premium points (document: ₹8–10, strictly capped)."
+                    if best["sl_info"]["source"] == "scalp_cap" else
+                    f"Structural stop beyond the 21 EMA / swing (₹{sizing['sl_points']:.1f} points, inside the ₹8–10 cap)."
+                )
             ),
         },
         "fair_rr": best.get("fair_rr"),
@@ -1785,12 +1830,20 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
             "net_profit": target["net_profit"],
             "charges": charges,
             "requested_target_points": target_points,
+            "requested_net_profit": target.get("requested_net"),
             "target_rr": None,
-            "note": f"Scalp target +₹{target_points:.0f} premium points; full exit (one lot => no partial).",
+            "note": (
+                target.get("note") if small_mode else
+                f"Scalp target +₹{target_points:.0f} premium points; full exit (one lot => no partial)."
+            ),
             "runner": None,
         },
         "friction": best["friction"],
         "expiry_check": best["expiry_check"],
+        "small_target": (
+            {**sizing.get("small_target", {}), "enabled": True}
+            if small_mode else {"enabled": False}
+        ),
         "scalp": {
             "target_points": target_points, "sl_cap_points": sl_cap,
             "expiry_itm_afternoon": expiry_afternoon,
@@ -1798,6 +1851,7 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
             "itm_min_confidence": itm_min_conf,
             "itm_required": bool(require_itm),
             "itm_max_delta": itm_max_delta,
+            "small_target_enabled": small_mode,
         },
         "evaluated_strikes": [
             {k: e.get(k) for k in ("strike", "premium", "delta", "moneyness", "spread_pct", "reject")}
@@ -1817,6 +1871,12 @@ def _scalp_hypothesis(snap: dict[str, Any], view: dict[str, Any], ctx: dict[str,
     tf = view["tf"]
     target_points = _f(constraints.get("scalp_target_points"), 17.0)
     sl_points = _f(constraints.get("scalp_sl_points"), 9.0)
+    st_contract = (contract or {}).get("small_target") if isinstance(contract, dict) else None
+    small_contract = bool(st_contract and st_contract.get("enabled"))
+    if small_contract:
+        target_points = _f((contract.get("target") or {}).get("points"), target_points)
+        sl_points = _f((contract.get("stop_loss") or {}).get("points"), sl_points)
+    small_mode = bool(constraints.get("small_target_enabled"))
     e9 = view["e9"]; e21 = view["e21"]; vwap = view["vwap"]
     adx_now = view["adx"]; rsi_now = view["rsi"]; atr_now = view["atr"]
     sign = 1 if side == "bullish" else -1
@@ -1879,7 +1939,13 @@ def _scalp_hypothesis(snap: dict[str, Any], view: dict[str, Any], ctx: dict[str,
         f"ATR ≥ {_f(constraints.get('scalp_min_atr'), 12):.0f} (now {atr_now:.1f})." if atr_now is not None else "ATR warming up.",
         f"Window: enter only {', '.join(f'{w[0]}–{w[1]}' for w in (view['window'].get('windows') or []) if isinstance(w, (list, tuple)) and len(w) >= 2)} IST (now {view['window']['now']}).",
         "Trigger: pullback to the 9 EMA (or 9–21 zone) + rejection candle, then enter on the break of that candle's high/low; or a tight 3–6 candle consolidation break with volume.",
-        f"Contract: ATM or 1-strike ITM {option}, delta 0.50–0.65; target +₹{target_points:.0f}, stop −₹{sl_points:.0f} premium points.",
+        (
+            f"Small-target contract: net target ₹{_f(constraints.get('small_target_net_profit'), 350):.0f} "
+            f"and max net loss ₹{_f(constraints.get('small_target_max_loss'), 100):.0f} after charges and slippage; "
+            "spread must stay tight enough for the stop room."
+            if small_mode else
+            f"Contract: ATM or 1-strike ITM {option}, delta 0.50–0.65; target +₹{target_points:.0f}, stop −₹{sl_points:.0f} premium points."
+        ),
     ]
     success = [
         f"Entry: ATM/1-ITM {option} near {ref_price:.1f} spot; stop ₹{sl_points:.0f} premium points beyond the 21 EMA / swing.",
@@ -1933,11 +1999,18 @@ def _scalp_hypothesis(snap: dict[str, Any], view: dict[str, Any], ctx: dict[str,
         "invalidation": invalidation,
     }
     if contract:
-        out["success_path"] = [
-            f"Entry: ₹{_f(contract.get('premium')):.2f} ({contract.get('strike')} {contract.get('option_type')}, delta {_f(contract.get('delta')):.2f}).",
-            f"Stop: ₹{_f((contract.get('stop_loss') or {}).get('premium')):.2f} (−₹{sl_points:.0f} points); target ₹{_f((contract.get('target') or {}).get('premium')):.2f} (+₹{target_points:.0f} points).",
-            f"Exit full quantity at target (1 lot = 65 qty). Trail only a multi-lot remainder with the 9 EMA on spot.",
-        ]
+        if small_contract:
+            out["success_path"] = [
+                f"Entry: ₹{_f(contract.get('premium')):.2f} ({contract.get('strike')} {contract.get('option_type')}, delta {_f(contract.get('delta')):.2f}).",
+                f"Stop: ₹{_f((contract.get('stop_loss') or {}).get('premium')):.2f} — net max loss ₹{_f(st_contract.get('max_loss_net')):.0f} after charges and slippage; target ₹{_f((contract.get('target') or {}).get('premium')):.2f} — net +₹{_f(st_contract.get('net_profit')):.0f}.",
+                "Small-target mode exits the full quantity at target or net-loss stop; no partial exits.",
+            ]
+        else:
+            out["success_path"] = [
+                f"Entry: ₹{_f(contract.get('premium')):.2f} ({contract.get('strike')} {contract.get('option_type')}, delta {_f(contract.get('delta')):.2f}).",
+                f"Stop: ₹{_f((contract.get('stop_loss') or {}).get('premium')):.2f} (−₹{sl_points:.0f} points); target ₹{_f((contract.get('target') or {}).get('premium')):.2f} (+₹{target_points:.0f} points).",
+                f"Exit full quantity at target (1 lot = 65 qty). Trail only a multi-lot remainder with the 9 EMA on spot.",
+            ]
     return out
 
 
@@ -2155,6 +2228,14 @@ def generate_scalp_signal(
             f"CONTRACT: {moneyness} {int(float(contract.get('strike') or 0))} {contract.get('option_type')} "
             f"· delta {_f(contract.get('delta')):.2f} · confidence {confidence}/100."
         )
+    st_meta_out = contract.get("small_target") if isinstance(contract, dict) else None
+    small_enabled_out = bool(st_meta_out and st_meta_out.get("enabled"))
+    if small_enabled_out:
+        rationale.append(
+            f"SMALL-TARGET: net target ₹{_f(st_meta_out.get('net_profit')):.0f} and max net loss "
+            f"₹{_f(st_meta_out.get('max_loss_net')):.0f} after charges + two-tick slippage; "
+            f"spread {_f(st_meta_out.get('spread_points')):.2f} pts vs stop room {_f(st_meta_out.get('stop_room_points')):.2f} pts."
+        )
     if is_confirmed:
         confidence_level = "HIGH" if confidence >= 80 else "MEDIUM"
         call_tier = "confirmed"
@@ -2222,6 +2303,8 @@ def generate_scalp_signal(
         "auto_eligible": auto_eligible,
         "advisory_auto_eligible": bool(not is_confirmed and auto_ok),
         "auto_eligibility_reason": auto_reason,
+        "small_target_enabled": small_enabled_out,
+        "small_target": st_meta_out if small_enabled_out else {"enabled": False},
         "advisory_reasons": advisory_reasons,
         "hypothesis": _scalp_hypothesis(snap, view, best.get("context") or {}, best, constraints, contract),
         "confidence_breakdown": best["parts"],

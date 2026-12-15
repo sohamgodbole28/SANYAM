@@ -91,6 +91,8 @@ export default function AICallPanel() {
   const qualityPassed = (sig as any)?.quality_passed;
   const qualityTotal = (sig as any)?.quality_total;
   const highQualityAdvisory = !confirmed && !!(sig as any)?.high_quality_advisory;
+  const smallTarget = (c as any)?.small_target || (sig as any)?.small_target;
+  const smallTargetOn = !!(smallTarget && smallTarget.enabled) || !!(sig as any)?.small_target_enabled;
 
   async function trade() {
     if (!sig?.id) return;
@@ -229,6 +231,11 @@ export default function AICallPanel() {
             {c?.moneyness && (
               <Tip text={c.moneyness === "ITM" ? "In-the-money option: confidence ≥60 calls prefer 1-strike ITM for better delta and lower theta burn." : "At-the-money option."}>
                 <Chip tone={c.moneyness === "ITM" ? "up" : "info"}>{c.moneyness}</Chip>
+              </Tip>
+            )}
+            {smallTargetOn && (
+              <Tip text={`Small-target mode: net target +₹${fmt.num(smallTarget?.net_profit ?? c?.target?.net_profit, 0)} / max net loss −₹${fmt.num(smallTarget?.max_loss_net ?? c?.max_loss, 0)} after charges and two-tick slippage. Spread ${fmt.num(smallTarget?.spread_points, 2)} pts vs stop room ${fmt.num(smallTarget?.stop_room_points, 2)} pts.`}>
+                <Chip tone="warn">SMALL-TARGET · NET +₹{fmt.num(smallTarget?.net_profit ?? c?.target?.net_profit, 0)} / −₹{fmt.num(smallTarget?.max_loss_net ?? c?.max_loss, 0)}</Chip>
               </Tip>
             )}
             {!confirmed && qualityScore > 0 && (
