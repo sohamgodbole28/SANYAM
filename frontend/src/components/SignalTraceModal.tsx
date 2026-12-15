@@ -116,7 +116,8 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
               <Chip tone={label.tone}>{label.text}</Chip>
               <span className="text-[17px] font-black">{setup.name || "No qualified setup"}</span>
               {sig?.confidence != null && <span className="num text-[13px] text-[var(--color-gold)]">{sig.confidence}/100</span>}
-              {sig?.call_tier === "advisory" && <Chip tone="warn">ADVISORY · {sig?.confidence_level || "LOW"}</Chip>}
+              {sig?.call_tier === "advisory" && <Chip tone="warn">{sig?.auto_eligible ? "AUTO-ADVISORY" : "ADVISORY"} · {sig?.confidence_level || "LOW"}</Chip>}
+              {sig?.call_tier === "advisory" && sig?.auto_eligible && <Chip tone="warn">QUALITY AUTO-ELIGIBLE</Chip>}
               {sig?.call_tier === "confirmed" && <Chip tone="up">CONFIRMED</Chip>}
               {sig?.status && <Chip tone="muted">{sig.status}</Chip>}
             </div>

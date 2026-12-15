@@ -222,6 +222,9 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertIn("quality_score", sig)
         self.assertIn("quality_tier", sig)
         self.assertIn("high_quality_advisory", sig)
+        self.assertIn("auto_eligible", sig)
+        self.assertIn("advisory_auto_eligible", sig)
+        self.assertIn("auto_eligibility_reason", sig)
         self.assertGreaterEqual(sig["quality_score"], sig["confidence"])
 
     def test_blocked_candidate_keeps_raw_quality_and_hq_flag(self):
@@ -285,14 +288,70 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertEqual(sig["call_tier"], "confirmed")
 
 
-    def test_advisory_call_is_never_auto_traded(self):
+    def test_advisory_auto_policy_requires_quality_above_55_and_tier_c_or_better(self):
+        from backend.quant.quality_policy import signal_auto_eligibility
+        base = {
+            "action": "BUY_CE", "confirmed": False, "call_tier": "advisory",
+            "quality_score": 56, "quality_tier": "C",
+            "setup": {"setup_id": "scalp_pullback"},
+        }
+        self.assertTrue(signal_auto_eligibility(base)[0])
+        # Strictly greater than 55, not >=.
+        self.assertFalse(signal_auto_eligibility({**base, "quality_score": 55})[0])
+        self.assertFalse(signal_auto_eligibility({**base, "quality_score": 54})[0])
+        # Tier C or better only: D is manual, A/B/C qualify.
+        self.assertFalse(signal_auto_eligibility({**base, "quality_score": 80, "quality_tier": "D"})[0])
+        for tier in ("A", "B", "C"):
+            self.assertTrue(signal_auto_eligibility({**base, "quality_tier": tier})[0])
+        # Early ignition stays manual-only even above the quality floor.
+        ignition = {**base, "quality_score": 90, "quality_tier": "A",
+                    "setup": {"setup_id": "scalp_ignition"}}
+        self.assertFalse(signal_auto_eligibility(ignition)[0])
+        # Threshold is configurable via risk/constraints.
+        self.assertFalse(signal_auto_eligibility(
+            {**base, "quality_score": 60, "constraints": {"advisory_auto_min_quality": 60}}
+        )[0])
+        self.assertTrue(signal_auto_eligibility(
+            {**base, "quality_score": 61, "constraints": {"advisory_auto_min_quality": 60}}
+        )[0])
+        # Confirmed calls remain eligible regardless of checklist tier.
+        confirmed = {"action": "BUY_CE", "confirmed": True, "call_tier": "confirmed",
+                     "quality_score": 87, "quality_tier": "D",
+                     "setup": {"setup_id": "scalp_dip"}}
+        self.assertTrue(signal_auto_eligibility(confirmed)[0])
+
+    def test_non_qualifying_advisory_is_rejected_by_auto_entry(self):
         import asyncio
         from backend.services.autonomous import _try_entry
         res = asyncio.run(_try_entry(
-            {"action": "BUY_CE", "confirmed": False, "call_tier": "advisory"}, "autonomous"
+            {"action": "BUY_CE", "confirmed": False, "call_tier": "advisory",
+             "quality_score": 54, "quality_tier": "C",
+             "setup": {"setup_id": "scalp_pullback"}}, "autonomous"
         ))
         self.assertFalse(res.get("ok"))
         self.assertIn("advisory", str(res.get("error") or "").lower())
+
+    def test_qualifying_advisory_reaches_autonomous_paper_entry_path(self):
+        import asyncio
+        from unittest.mock import patch
+        from backend.services.autonomous import _try_entry
+        sig = {
+            "action": "BUY_CE", "confirmed": False, "call_tier": "advisory",
+            "quality_score": 56, "quality_tier": "C",
+            "setup": {"setup_id": "scalp_pullback"},
+            "constraints": {"advisory_auto_min_quality": 55},
+        }
+        latest = {"paper": {"mode": "autonomous"},
+                  "risk": {"advisory_auto_min_quality": 55, "daily_max_loss": 4000}}
+        with patch("backend.services.autonomous.get_settings", return_value=latest), \
+             patch("backend.services.autonomous.daily_lock_state", return_value={"locked": False}), \
+             patch("backend.services.autonomous.current_snapshot",
+                   return_value={"session": {"market_open": True}}), \
+             patch("backend.services.autonomous.open_signal",
+                   return_value={"ok": True, "position_id": 9}) as opened:
+            res = asyncio.run(_try_entry(sig, "autonomous"))
+        self.assertTrue(res.get("ok"), res)
+        self.assertTrue(opened.called)
 
     def test_live_decision_publishes_advisory_probe_but_not_unconfirmed_confirmed_probe(self):
         from backend.services import live_decision

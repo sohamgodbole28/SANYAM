@@ -31,6 +31,7 @@ from backend.market.calendar import IST, is_trading_day, previous_trading_day, s
 from backend.paper.broker import PaperBroker
 from backend.quant.engine import generate_signal
 from backend.quant.microstructure import micro_momentum
+from backend.quant.quality_policy import signal_auto_eligibility
 from backend.replay.session import ReplaySession
 
 log = logging.getLogger(__name__)
@@ -553,6 +554,14 @@ def run_practice(
                 "option_type": (sig.get("contract") or {}).get("option_type"),
                 "reference_price": (sig.get("contract") or {}).get("premium"),
                 "confidence_raw": sig.get("confidence_raw") or sig.get("confidence"),
+                "quality_score": sig.get("quality_score", sig.get("raw_score")),
+                "quality_tier": sig.get("quality_tier"),
+                "quality_passed": sig.get("quality_passed"),
+                "quality_total": sig.get("quality_total"),
+                "high_quality_advisory": bool(sig.get("high_quality_advisory")),
+                "auto_eligible": False,
+                "advisory_auto_eligible": False,
+                "auto_eligibility_reason": None,
                 "ai": ai_info,
                 "rationale": (sig.get("rationale") or [])[:3],
                 "confluence": sig.get("confluence"),
@@ -564,6 +573,13 @@ def run_practice(
                 "source": session.source,
                 "scenario": session.data.get("scenario"),
             }
+            auto_ok, auto_reason = signal_auto_eligibility(sig, cons)
+            advisory_sig = sig.get("confirmed", True) is False or sig.get("call_tier") == "advisory"
+            decision["auto_eligible"] = bool(str(sig.get("action") or "").startswith("BUY") and auto_ok)
+            decision["advisory_auto_eligible"] = bool(
+                str(sig.get("action") or "").startswith("BUY") and advisory_sig and auto_ok
+            )
+            decision["auto_eligibility_reason"] = auto_reason
             if sig.get("action", "").startswith("BUY") and sig.get("contract"):
                 contract = sig["contract"]
                 open_positions = broker.positions(open_only=True)
@@ -578,6 +594,8 @@ def run_practice(
                 last_entry = last_entry_by_key.get(cooldown_key)
                 if daily_locked:
                     decision["skip_reason"] = guard_reason or "daily_loss_lock"
+                elif not auto_ok:
+                    decision["skip_reason"] = "advisory_not_auto_eligible"
                 elif len(open_positions) >= max_open:
                     decision["skip_reason"] = "max_open_positions"
                 elif same_contract_open:

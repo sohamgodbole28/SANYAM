@@ -11,6 +11,7 @@ from backend.ai.pipeline import run_pipeline
 from backend.market.calendar import IST
 from backend.quant.engine import generate_signal, scan_summary
 from backend.quant.optionchain import leg_for
+from backend.quant.quality_policy import signal_auto_eligibility
 from backend.quant.sizing import round_trip_charges
 from backend.services.snapshot import build_snapshot
 from backend.store import (
@@ -167,6 +168,11 @@ async def execute_scan(
         "confirmed": signal.get("confirmed"),
         "call_tier": signal.get("call_tier"),
         "confidence_level": signal.get("confidence_level"),
+        "quality_score": signal.get("quality_score", signal.get("raw_score")),
+        "quality_tier": signal.get("quality_tier"),
+        "high_quality_advisory": bool(signal.get("high_quality_advisory")),
+        "auto_eligible": signal.get("auto_eligible"),
+        "advisory_auto_eligible": signal.get("advisory_auto_eligible"),
     }
     if fast:
         signal.setdefault("warnings", []).insert(
@@ -222,12 +228,24 @@ async def execute_scan(
                     "scalp_h2_enabled", "scalp_vwap_enabled", "scalp_midday_box_enabled",
                     "scalp_allow_long", "scalp_allow_short", "scalp_min_adx",
                     "scalp_min_atr", "scalp_rsi_bull", "scalp_rsi_bear",
-                    "scalp_htf_neutral_min_score",
+                    "scalp_htf_neutral_min_score", "advisory_min_confidence",
+                    "show_advisory_calls", "advisory_auto_min_quality",
+                    "advisory_high_quality_min",
                 ]
                 same_profile = all(
                     (bool(prev_constraints.get(k)) if k == "context_mode" else prev_constraints.get(k))
                     == (bool(new_constraints.get(k)) if k == "context_mode" else new_constraints.get(k))
                     for k in profile_keys
+                )
+                prev_auto = (
+                    bool(prev.get("auto_eligible"))
+                    if prev.get("auto_eligible") is not None
+                    else signal_auto_eligibility(prev, prev_constraints)[0]
+                )
+                cur_auto = (
+                    bool(signal.get("auto_eligible"))
+                    if signal.get("auto_eligible") is not None
+                    else signal_auto_eligibility(signal, new_constraints)[0]
                 )
                 same = (
                     prev.get("status") == "ACTIVE"
@@ -236,6 +254,7 @@ async def execute_scan(
                     and (prev.get("contract") or {}).get("strike") == (signal.get("contract") or {}).get("strike")
                     and (prev.get("contract") or {}).get("option_type") == (signal.get("contract") or {}).get("option_type")
                     and same_profile
+                    and prev_auto == cur_auto
                 )
                 if same and (now_dt - created).total_seconds() < 900:
                     signal["duplicate_of"] = prev.get("id")

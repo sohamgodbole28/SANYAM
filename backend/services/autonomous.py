@@ -20,6 +20,7 @@ import time
 from datetime import datetime
 
 from backend.market.calendar import IST, is_trading_day
+from backend.quant.quality_policy import signal_auto_eligibility
 from backend.services.market_context import current_snapshot
 from backend.services.paper_service import open_signal
 from backend.services.paper_sessions import (
@@ -64,7 +65,7 @@ _PROFILE_KEYS = (
     "scalp_orb30_enabled", "scalp_h2_enabled", "scalp_dip_enabled",
     "scalp_drive_enabled", "scalp_pm_enabled", "scalp_vwap_enabled",
     "scalp_midday_box_enabled", "min_confidence", "show_advisory_calls",
-    "advisory_min_confidence",
+    "advisory_min_confidence", "advisory_auto_min_quality",
 )
 
 
@@ -116,9 +117,14 @@ async def _persist_signal(signal: dict, origin: str) -> dict:
 
 
 async def _try_entry(signal: dict, mode: str) -> dict:
-    if signal.get("confirmed", True) is False or signal.get("call_tier") == "advisory":
-        return {"ok": False, "error": "advisory calls are never auto-traded; place manually if you accept the risk"}
+    ok, reason = signal_auto_eligibility(signal)
+    if not ok:
+        return {"ok": False, "error": reason}
     latest = get_settings(redact=False)
+    risk = latest.get("risk") or {}
+    ok, reason = signal_auto_eligibility(signal, risk)
+    if not ok:
+        return {"ok": False, "error": reason}
     if _profile_changed(signal):
         return {"ok": False, "error": "strategy profile changed during the scan"}
     if str((latest.get("paper") or {}).get("mode") or "manual") != mode:
@@ -238,10 +244,11 @@ async def autonomous_loop() -> None:
                 continue
 
             if fast:
-                confirmed = signal.get("confirmed", True) is not False and signal.get("call_tier") != "advisory"
-                if not confirmed:
-                    # Advisory calls are shown and persisted for the user, but
-                    # never auto-entered and never require the two-probe gate.
+                auto_ok, _ = signal_auto_eligibility(signal, risk)
+                if not auto_ok:
+                    # Non-qualifying advisory calls are shown and persisted for
+                    # the user, but never auto-entered and never require the
+                    # two-probe gate.
                     _pending_key = None
                     signal = await _persist_signal(signal, "instant_advisory")
                     await asyncio.sleep(1)
@@ -277,13 +284,15 @@ async def autonomous_loop() -> None:
 
             # candle_close, autonomous mode: execute_scan has already persisted it.
             advisory = signal.get("confirmed", True) is False or signal.get("call_tier") == "advisory"
+            auto_ok, _ = signal_auto_eligibility(signal, risk)
             if advisory:
                 log_event(
                     "advisory_call",
-                    f"#{signal.get('id')} {signal.get('action')} {signal.get('confidence')}/100",
+                    f"#{signal.get('id')} {signal.get('action')} {signal.get('confidence')}/100"
+                    + (" [auto-eligible]" if auto_ok else ""),
                     mode=mode, signal_id=signal.get("id"),
                 )
-            if mode == "autonomous" and not advisory:
+            if mode == "autonomous" and auto_ok:
                 res = await _try_entry(signal, mode)
                 if res.get("ok"):
                     log_event("auto_entry", str(signal.get("contract", {}).get("contract_label") or "paper entry"),

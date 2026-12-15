@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { toast } from "sonner";
 import { api, WS_BASE } from "./api";
 import { applyTradePlanToRisk, activePreset, activeTradePlan, TRADE_PLANS, type TradePlan } from "./presets";
+import { isAutoEligibleEngineSignal, isConfirmedEngineSignal } from "./autoEligibility";
 import type {
   AnalyticsData, DailyState, Dataset, PaperAccount, PaperOrder, PaperPosition, PaperSession, PaperTrade, PracticeResult,
   PersonaState, ProviderInfo, ReplayData, Settings, Signal, Snapshot,
@@ -61,6 +62,9 @@ export interface CallOffer {
   quality_passed?: number | null;
   quality_total?: number | null;
   high_quality_advisory?: boolean;
+  auto_eligible?: boolean;
+  advisory_auto_eligible?: boolean;
+  auto_eligibility_reason?: string | null;
   setup?: string;
   advice?: string;
   note?: string;
@@ -215,8 +219,9 @@ function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInpu
   if (!s?.id || !String(s.action || "").startsWith("BUY") || !s.contract) return null;
   const opt: "CE" | "PE" = String(s.contract.option_type || "").toUpperCase() === "CE" ? "CE" : "PE";
   const v = s.validity || {};
-  const confirmed = s.confirmed !== false && s.call_tier !== "advisory";
-  const autoManaged = (settings?.paper?.mode || "manual") === "autonomous" && confirmed;
+  const confirmed = isConfirmedEngineSignal(s);
+  const autoEligible = isAutoEligibleEngineSignal(s);
+  const autoManaged = (settings?.paper?.mode || "manual") === "autonomous" && autoEligible;
   const strike = Number(s.contract.strike || 0);
   if (!strike) return null;
   return {
@@ -234,16 +239,19 @@ function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInpu
     tp: Number(s.contract.target?.premium || 0) || null,
     ltp: v.ltp != null ? Number(v.ltp) : null,
     confidence: s.confidence != null ? Number(s.confidence) : null,
-    tier: confirmed ? "confirmed" : "advisory",
+    tier: confirmed ? "confirmed" : autoEligible ? "auto-advisory" : "advisory",
     quality_score: s.quality_score ?? s.raw_score ?? (s.confidence != null ? Number(s.confidence) : null),
     quality_tier: s.quality_tier || (s.confluence?.tier ?? null),
     quality_passed: s.quality_passed ?? s.confluence?.passed ?? null,
     quality_total: s.quality_total ?? s.confluence?.total ?? null,
     high_quality_advisory: !!s.high_quality_advisory,
+    auto_eligible: autoEligible,
+    advisory_auto_eligible: !confirmed && autoEligible,
+    auto_eligibility_reason: s.auto_eligibility_reason || null,
     setup: s.setup?.name || "",
     note: confirmed
       ? `Confirmed · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`
-      : `${s.high_quality_advisory ? "High-quality advisory" : "Advisory"}${s.quality_score != null ? ` · quality ${s.quality_score}/100${s.quality_tier ? ` ${s.quality_tier}` : ""}` : ""} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`,
+      : `${autoEligible ? "Auto-eligible advisory" : s.high_quality_advisory ? "High-quality advisory" : "Advisory"}${s.quality_score != null ? ` · quality ${s.quality_score}/100${s.quality_tier ? ` ${s.quality_tier}` : ""}` : ""} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`,
     validity: v,
     signal_id: Number(s.id),
     can_trade: !autoManaged && v.allow_trade !== false,
@@ -550,7 +558,8 @@ export const useStore = create<State>()((set, get) => ({
         scanning: false,
       });
       if (sig.action?.startsWith("BUY")) {
-        const confirmed = sig.confirmed !== false && sig.call_tier !== "advisory";
+        const confirmed = isConfirmedEngineSignal(sig);
+        const autoEligible = isAutoEligibleEngineSignal(sig);
         if (sig.id != null) seenFastScanSignals.add(Number(sig.id));
         if (sig.duplicate_of) {
           if (!silent) toast.info("Existing setup still active", { description: sig.cooldown_note || "Same contract — card reused." });
@@ -558,9 +567,15 @@ export const useStore = create<State>()((set, get) => ({
           const offer = offerFromEngineSignal(sig, get().settings);
           if (offer) get().pushCallOffer(offer);
           const qs = (sig as any).quality_score ?? (sig as any).raw_score;
-          const qlabel = (sig as any).high_quality_advisory ? "HIGH-QUALITY ADVISORY" : "ADVISORY";
-          toast.info(`${qlabel} ${sig.action === "BUY_CE" ? "CALL" : "PUT"} · conf ${sig.confidence}/100${qs != null ? ` · quality ${qs}/100 ${(sig as any).quality_tier || ""}` : ""}`, {
-            description: `${sig.setup?.name || "Low-confidence setup"}${qs != null ? ` · ${(sig as any).quality_passed ?? "—"}/${(sig as any).quality_total ?? "—"} checks` : ""} — blocked from confirmed auto-entry; review filters and place manually if you accept the risk.`,
+          const qtier = (sig as any).quality_tier || "";
+          const qlabel = autoEligible
+            ? ((sig as any).high_quality_advisory ? "HIGH-QUALITY AUTO-ELIGIBLE ADVISORY" : "AUTO-ELIGIBLE ADVISORY")
+            : ((sig as any).high_quality_advisory ? "HIGH-QUALITY ADVISORY" : "ADVISORY");
+          const autoNote = autoEligible
+            ? " — quality rule met (Q > 55 and tier C or better); autonomous paper mode may take this call automatically. Failed filters remain visible."
+            : " — advisory auto-entry rule not met; review filters and place manually if you accept the risk.";
+          toast.info(`${qlabel} ${sig.action === "BUY_CE" ? "CALL" : "PUT"} · conf ${sig.confidence}/100${qs != null ? ` · quality ${qs}/100 ${qtier}` : ""}`, {
+            description: `${sig.setup?.name || "Low-confidence setup"}${qs != null ? ` · ${(sig as any).quality_passed ?? "—"}/${(sig as any).quality_total ?? "—"} checks` : ""}${autoNote}`,
           });
         } else {
           const offer = offerFromEngineSignal(sig, get().settings);

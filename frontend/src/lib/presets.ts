@@ -40,6 +40,7 @@ const BASE: Record<string, any> = {
   scalp_itm_min_confidence: 60,
   scalp_itm_max_delta: 0.85,
   advisory_high_quality_min: 80,
+  advisory_auto_min_quality: 55,
   scalp_orb_enabled: false,
   scalp_orb30_enabled: false,
   scalp_h2_enabled: false,

@@ -97,6 +97,14 @@ def log_decision(
         "confidence_level": signal.get("confidence_level"),
         "confirmed": signal.get("confirmed"),
         "call_tier": signal.get("call_tier"),
+        "quality_score": signal.get("quality_score", signal.get("raw_score")),
+        "quality_tier": signal.get("quality_tier"),
+        "quality_passed": signal.get("quality_passed"),
+        "quality_total": signal.get("quality_total"),
+        "high_quality_advisory": bool(signal.get("high_quality_advisory")),
+        "auto_eligible": signal.get("auto_eligible"),
+        "advisory_auto_eligible": signal.get("advisory_auto_eligible"),
+        "auto_eligibility_reason": signal.get("auto_eligibility_reason"),
         "advisory_reasons": (signal.get("advisory_reasons") or [])[:8],
         "setup": setup.get("name"),
         "setup_id": setup.get("setup_id"),
@@ -141,7 +149,9 @@ def log_decision(
             k: (signal.get("scan_meta") or {}).get(k)
             for k in ("scan_id", "source", "source_label", "simulated", "feed_health",
                       "generated_at", "bar_complete", "active_strategy", "trigger",
-                      "confirmed", "call_tier", "confidence_level")
+                      "confirmed", "call_tier", "confidence_level", "quality_score",
+                      "quality_tier", "high_quality_advisory", "auto_eligible",
+                      "advisory_auto_eligible")
             if (signal.get("scan_meta") or {}).get(k) is not None
         },
         "market": {

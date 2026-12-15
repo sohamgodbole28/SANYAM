@@ -261,6 +261,9 @@ export interface Signal {
   quality_passed?: number | null;
   quality_total?: number | null;
   high_quality_advisory?: boolean;
+  auto_eligible?: boolean;
+  advisory_auto_eligible?: boolean;
+  auto_eligibility_reason?: string;
   advisory_reasons?: string[];
   duplicate_of?: number;
   cooldown_note?: string;
@@ -544,6 +547,9 @@ export interface RiskSettings {
   target_pct: number;
   sl_pct: number;
   min_confidence: number;
+  advisory_min_confidence?: number;
+  advisory_high_quality_min?: number;
+  advisory_auto_min_quality?: number;
   proximity_points: number;
   max_spread_pct: number;
   min_premium: number;

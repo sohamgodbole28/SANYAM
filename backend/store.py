@@ -76,6 +76,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "scalp_itm_min_confidence": 60.0,
         "scalp_itm_max_delta": 0.85,
         "advisory_high_quality_min": 80.0,
+        "advisory_auto_min_quality": 55.0,
         "scalp_windows": [["09:25", "11:15"], ["13:30", "15:20"]],
         "scalp_breakout_windows": [["09:25", "10:30"]],
         "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:20"]],

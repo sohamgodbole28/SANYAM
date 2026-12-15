@@ -95,8 +95,9 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   candidates are returned as **advisory BUY calls** with `confirmed: false`,
   `call_tier: "advisory"`, real score, `confidence_level`
   (`HIGH/MEDIUM/LOW/SPECULATIVE`) and the failed-filter list. Advisory calls
-  never alert and are never auto-traded, but the call card still enables
-  **Paper Trade (Manual)** even while Autonomous paper is ON. The backend
+  never alert and were initially never auto-traded (superseded for qualified
+  quality advisories by the later auto-entry rule), but the call card still
+  enables **Paper Trade (Manual)** even while Autonomous paper is ON. The backend
   endpoint still accepts the manual paper entry, gated by the same risk,
   freshness, spread and max-position checks.
 - **Second-half setup finder** (`scalp_pm_enabled`, Settings toggle): evaluates
@@ -231,3 +232,31 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   **HQ ADVISORY · Q89 · A · 8/8** vs ordinary advisory quality. Verified on
   today's 13:15 replay snapshot: 45 confidence but quality 89 A 8/8 → HQ;
   11:25 quality 69 B 6/8; 14:40 quality 60 C 5/8.
+
+
+## 15 Dec — quality-gated auto-entry for advisory setups
+
+- Advisory calls remain confidence-capped at 45 and keep `call_tier: "advisory"`,
+  but now carry `auto_eligible`, `advisory_auto_eligible` and
+  `auto_eligibility_reason`.
+- New policy: an advisory setup becomes auto-tradable only when **both**
+  `quality_score > advisory_auto_min_quality` (default **55**, strict) **and**
+  `quality_tier` is **C or better (A/B/C)**. Confirmed calls stay auto-tradable
+  as before. Early Momentum Ignition stays manual-only even above the floor.
+- Autonomous fast-scan path now applies the same two-probe gate to qualified
+  advisories; non-qualified advisories still persist immediately as manual-only.
+  Cooldown/dedup distinguishes auto-eligible vs manual-only cards so a newly
+  qualifying setup is not swallowed by an older advisory card. Config threshold
+  `advisory_auto_min_quality` is editable in Settings and included in profile
+  change detection and practice overrides.
+- UI labels qualified advisories **AUTO-ELIGIBLE / AUTO-ADVISORY** on call card,
+  chips, history, popup, toast, trace, and updates autonomous banners. In
+  Autonomous mode the manual button becomes **Auto-managed**.
+- Practice replay now mirrors autonomous execution: decisions include the
+  quality/auto fields and non-qualified advisories are skipped with
+  `advisory_not_auto_eligible`. Replaying 15 Dec 2026 live-settings dataset now
+  takes **8 of 9** prior trades (all except 14:45 Q54/C) and nets **+₹8,200.39**
+  instead of +₹8,788.26 (the excluded trade was +₹587.87 in the old run).
+  On the 9 decisions: auto-eligible = 09:55 confirmed Q87, 10:30 Q70/B,
+  11:25 Q69/B, 12:20 Q66/B, 12:50 confirmed Q83, 13:15 Q89/A/HQ, 14:40 Q60/C,
+  15:05 Q67/B; manual-only = 14:45 Q54/C.

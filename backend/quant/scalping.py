@@ -33,6 +33,7 @@ from backend.quant.indicators import ema_series
 from backend.quant.indicators import rsi as rsi_fn
 from backend.quant.microstructure import charge_gate, expiry_gate
 from backend.quant.optionchain import premium_candidates
+from backend.quant.quality_policy import advisory_auto_eligibility, DEFAULT_ADVISORY_AUTO_MIN_QUALITY
 from backend.quant.sizing import round_trip_charges, size_scalp_position
 
 # ---------------------------------------------------------------------------
@@ -57,6 +58,7 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_itm_min_confidence": 60.0,
     "scalp_itm_max_delta": 0.85,
     "advisory_high_quality_min": 80.0,
+    "advisory_auto_min_quality": 55.0,
     "scalp_windows": [["09:25", "11:15"], ["13:30", "15:20"]],
     "scalp_breakout_windows": [["09:25", "10:30"]],
     "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:20"]],
@@ -1462,7 +1464,7 @@ def _ignition_candidate(view: dict[str, Any], side: str, constraints: dict[str, 
         trigger = float(prev["l"])
     pat = _pattern_at(bars, len(bars) - 1, side)
     blocked = list(base_blocked)
-    blocked.append("Advisory-only early ignition — trend/ADX checklist not confirmed; never auto-traded.")
+    blocked.append("Advisory-only early ignition — trend/ADX checklist not confirmed; never auto-traded even if quality rises.")
     spot_now = _f(view.get("spot")) or c
     sl_pts = _f(constraints.get("scalp_ignition_sl_points"), 20.0)
     tgt_pts = _f(constraints.get("scalp_ignition_target_points"), 30.0)
@@ -1572,15 +1574,27 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
             state, reason = "BLOCKED", blocked[0]
         else:
             state, reason = "BLOCKED", f"score {best['score']} below {floor:.0f}"
+        board_quality = best.get("quality_score", best.get("raw_score", best["score"]))
+        board_tier = best.get("quality_tier") or (best.get("confluence") or {}).get("tier")
+        board_auto_ok = False
+        if state == "ADVISORY":
+            board_auto_ok, _ = advisory_auto_eligibility(
+                board_quality, board_tier,
+                setup_id=best.get("setup_id"),
+                setup_extra=best.get("extra") if isinstance(best.get("extra"), dict) else None,
+                min_quality=_f(constraints.get("advisory_auto_min_quality"), DEFAULT_ADVISORY_AUTO_MIN_QUALITY),
+            )
         board.append({
             "strategy_id": sid, "name": name, "state": state,
             "side": best["side"], "score": best["score"], "reason": reason,
             "raw_score": best.get("raw_score", best["score"]),
-            "quality_score": best.get("quality_score", best.get("raw_score", best["score"])),
-            "quality_tier": best.get("quality_tier") or (best.get("confluence") or {}).get("tier"),
+            "quality_score": board_quality,
+            "quality_tier": board_tier,
             "quality_passed": best.get("quality_passed"),
             "quality_total": best.get("quality_total"),
             "high_quality_advisory": bool(state == "ADVISORY" and best.get("high_quality")),
+            "advisory_auto_eligible": bool(state == "ADVISORY" and board_auto_ok),
+            "auto_eligible": bool(state == "ACTIVE" or (state == "ADVISORY" and board_auto_ok)),
             "setup_name": best["name"], "setup_id": best["setup_id"],
             "trigger": best.get("trigger_level"), "sides": sorted({c["side"] for c in cands}),
         })
@@ -2124,6 +2138,17 @@ def generate_scalp_signal(
     high_quality_advisory = bool(
         not is_confirmed and (quality_score >= hq_min or (quality_tier == "A" and quality_passed >= 7))
     )
+    auto_min = _f(constraints.get("advisory_auto_min_quality"), DEFAULT_ADVISORY_AUTO_MIN_QUALITY)
+    if is_confirmed:
+        auto_ok, auto_reason = True, "Confirmed setup — autonomous entry eligible."
+    else:
+        auto_ok, auto_reason = advisory_auto_eligibility(
+            quality_score, quality_tier,
+            setup_id=best.get("setup_id"),
+            setup_extra=best.get("extra") if isinstance(best.get("extra"), dict) else None,
+            min_quality=auto_min,
+        )
+    auto_eligible = bool(is_confirmed or auto_ok)
     moneyness = str(contract.get("moneyness") or "").upper() or None
     if moneyness:
         rationale.append(
@@ -2143,12 +2168,27 @@ def generate_scalp_signal(
                 f"Score {confidence}/100 is below the {floor:.0f} confirmed-entry threshold."
             )
         warnings = list(best.get("warnings") or [])
-        hq_label = "HIGH-QUALITY ADVISORY" if high_quality_advisory else "ADVISORY ONLY"
-        warnings.insert(0, (
-            f"{hq_label}: confidence capped at {confidence} because a filter blocked confirmation. "
-            f"Underlying setup quality {quality_score}/100 · tier {quality_tier or '—'} · "
-            f"{quality_passed}/{quality_total} checks passed. Review failed filters before manual paper trade."
-        ))
+        if auto_ok and high_quality_advisory:
+            adv_label = "HIGH-QUALITY AUTO-ELIGIBLE ADVISORY"
+        elif auto_ok:
+            adv_label = "AUTO-ELIGIBLE ADVISORY"
+        elif high_quality_advisory:
+            adv_label = "HIGH-QUALITY ADVISORY"
+        else:
+            adv_label = "ADVISORY ONLY"
+        if auto_ok:
+            warnings.insert(0, (
+                f"{adv_label}: confidence capped at {confidence} because a filter blocked confirmation. "
+                f"Underlying setup quality {quality_score}/100 · tier {quality_tier or '—'} · "
+                f"{quality_passed}/{quality_total} checks passed. Auto-entry rule met (quality > {auto_min:g} and tier C or better) — "
+                "autonomous paper mode may take this call; failed filters remain visible and manual review is still advised."
+            ))
+        else:
+            warnings.insert(0, (
+                f"{adv_label}: confidence capped at {confidence} because a filter blocked confirmation. "
+                f"Underlying setup quality {quality_score}/100 · tier {quality_tier or '—'} · "
+                f"{quality_passed}/{quality_total} checks passed. {auto_reason} Review failed filters before manual paper trade."
+            ))
     for b in board:
         if b.get("strategy_id") == best.get("setup_id"):
             b["chosen"] = True
@@ -2157,6 +2197,8 @@ def generate_scalp_signal(
         "strategy_id": best.get("setup_id"), "name": best.get("name"),
         "side": best.get("side"), "score": best.get("score"),
         "trigger": best.get("trigger_level"), "call_tier": call_tier,
+        "auto_eligible": auto_eligible,
+        "advisory_auto_eligible": bool(not is_confirmed and auto_ok),
     }
     return {
         "action": f"BUY_{best['option_type']}",
@@ -2177,6 +2219,9 @@ def generate_scalp_signal(
         "quality_passed": quality_passed,
         "quality_total": quality_total,
         "high_quality_advisory": high_quality_advisory,
+        "auto_eligible": auto_eligible,
+        "advisory_auto_eligible": bool(not is_confirmed and auto_ok),
+        "auto_eligibility_reason": auto_reason,
         "advisory_reasons": advisory_reasons,
         "hypothesis": _scalp_hypothesis(snap, view, best.get("context") or {}, best, constraints, contract),
         "confidence_breakdown": best["parts"],

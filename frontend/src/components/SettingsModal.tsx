@@ -303,9 +303,10 @@ export default function SettingsModal() {
                   <NumField label="PM stop" suffix="pts" value={risk.scalp_pm_sl_points} step={5} onChange={(n) => setRisk({ scalp_pm_sl_points: n })} />
                   <NumField label="PM target" suffix="pts" value={risk.scalp_pm_target_points} step={5} onChange={(n) => setRisk({ scalp_pm_target_points: n })} />
                   <NumField label="Advisory floor" suffix="/100" value={risk.advisory_min_confidence} step={1} onChange={(n) => setRisk({ advisory_min_confidence: Math.max(0, Math.min(61, n)) })} />
+                  <NumField label="Advisory auto Q >" suffix="/100" value={risk.advisory_auto_min_quality ?? 55} step={1} onChange={(n) => setRisk({ advisory_auto_min_quality: Math.max(0, Math.min(100, n)) })} />
                   <div className="col-span-2 md:col-span-4 flex flex-wrap items-center gap-3">
                     <ToggleRow label="Show low-confidence advisory calls" checked={risk.show_advisory_calls !== false} onChange={(v) => setRisk({ show_advisory_calls: v })} />
-                    <span className="text-[9.5px] text-[var(--color-dim)]">Advisory calls are never auto-traded or alerted; Paper Trade remains manual for them.</span>
+                    <span className="text-[9.5px] text-[var(--color-dim)]">Advisory calls auto-trade only when quality &gt; this threshold AND tier is C or better (A/B/C). Early ignition stays manual-only; all other advisories remain manual.</span>
                   </div>
                   <div className="text-[9.5px] leading-snug text-[var(--color-dim)] col-span-2 md:col-span-4">SANYAM research: morning dip reversal holds ~2h; afternoon drive/second-half finder uses 12:30–14:30 VWAP reclaim or momentum expansion. Wide stop, one lot, paper only.</div>
                 </div>

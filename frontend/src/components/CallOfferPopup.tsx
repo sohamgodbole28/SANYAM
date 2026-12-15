@@ -83,6 +83,7 @@ export default function CallOfferPopup() {
                 <Chip tone={offer.moneyness === "ITM" ? "up" : offer.moneyness === "ATM" ? "info" : "muted"}>{offer.moneyness}</Chip>
               )}
               {!isPersona && offer.high_quality_advisory && <Chip tone="warn">HQ ADVISORY</Chip>}
+              {!isPersona && offer.advisory_auto_eligible && !offer.auto_managed && <Chip tone="warn">AUTO-ELIGIBLE</Chip>}
               {!isPersona && offer.quality_score != null && (
                 <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", offer.high_quality_advisory ? "text-[var(--color-gold)]" : "text-[var(--color-dim)]")}>
                   Q{offer.quality_score}{offer.quality_tier ? ` · ${offer.quality_tier}` : ""}{offer.quality_passed != null && offer.quality_total ? ` · ${offer.quality_passed}/${offer.quality_total}` : ""}
@@ -144,7 +145,7 @@ export default function CallOfferPopup() {
               {offer.conviction != null && <span className="num">conv {offer.conviction}</span>}
             </div>
             {!isPersona && v.reason && <div className="mt-0.5 line-clamp-1">{v.reason}</div>}
-            {offer.auto_managed && <div className="mt-0.5 text-[var(--color-warn)]">Auto paper is ON — this confirmed call is managed automatically.</div>}
+            {offer.auto_managed && <div className="mt-0.5 text-[var(--color-warn)]">Auto paper is ON — this {offer.tier === "confirmed" ? "confirmed call" : "auto-eligible advisory"} is managed automatically.</div>}
           </div>
           {offer.auto_managed ? (
             <span className="btn btn-ghost !px-2.5 !py-1.5 !text-[10.5px] shrink-0 cursor-default">Auto-managed</span>

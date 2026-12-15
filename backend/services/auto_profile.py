@@ -64,6 +64,7 @@ _COMMON: dict[str, Any] = {
     "min_confidence": 62,
     "show_advisory_calls": True,
     "advisory_min_confidence": 35,
+    "advisory_auto_min_quality": 55,
     "max_open_positions": 2,
     "max_trades_per_day": 15,
     "max_consecutive_losses": 5,
