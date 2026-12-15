@@ -8,6 +8,7 @@ import PaperWorkspace from "@/components/PaperWorkspace";
 import AutonomousReplay from "@/components/AutonomousReplay";
 import SettingsModal from "@/components/SettingsModal";
 import CallAlert from "@/components/CallAlert";
+import CallOfferPopup from "@/components/CallOfferPopup";
 import PersonaCard from "@/components/PersonaCard";
 import { useStore } from "@/lib/store";
 import { unlockAudio } from "@/lib/audio";
@@ -111,14 +112,16 @@ export default function Home() {
     <div className="flex h-screen flex-col overflow-hidden">
       <MinimalHeader />
       {view === "signals" ? (
-        <main className="flex-1 min-h-0 p-3 grid grid-cols-1 min-[980px]:grid-cols-[minmax(0,1fr)_380px] min-[980px]:grid-rows-[minmax(0,1fr)] gap-3 overflow-y-auto min-[980px]:overflow-hidden">
-          <div className="min-h-0 h-[72vh] min-[980px]:h-auto flex flex-col gap-3">
-            <div className="flex-1 min-h-0">
+        <main className="flex-1 min-h-0 p-2.5 sm:p-3 grid grid-cols-1 min-[1024px]:grid-cols-[minmax(0,1fr)_380px] min-[1024px]:grid-rows-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain min-[1024px]:overflow-hidden">
+          <div className="min-w-0 flex flex-col gap-3 min-[1024px]:min-h-0">
+            <div className="h-[56vh] min-h-[420px] max-h-[720px] min-[1024px]:h-auto min-[1024px]:flex-1 min-[1024px]:min-h-[340px]">
               <ChartPanel minimal />
             </div>
-            <PersonaCard />
+            <div className="shrink-0 min-[1024px]:max-h-[38%] min-[1024px]:overflow-y-auto overscroll-contain">
+              <PersonaCard />
+            </div>
           </div>
-          <div className="min-h-0 h-[68vh] min-[980px]:h-auto overflow-hidden">
+          <div className="min-h-0 h-[70vh] min-h-[440px] min-[1024px]:h-auto overflow-hidden">
             <AICallPanel />
           </div>
         </main>
@@ -133,6 +136,7 @@ export default function Home() {
       )}
       <SettingsModal />
       <CallAlert />
+      <CallOfferPopup />
     </div>
   );
 }

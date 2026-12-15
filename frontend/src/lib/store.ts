@@ -38,6 +38,36 @@ export interface CallAlert {
   at: number;
 }
 
+export interface CallOffer {
+  id: string;
+  source: "engine" | "persona";
+  action: "BUY_CE" | "BUY_PE";
+  title: string;
+  contract: string;
+  strike: number;
+  option_type: "CE" | "PE";
+  expiry?: string | null;
+  entry?: number | null;
+  sl?: number | null;
+  tp?: number | null;
+  ltp?: number | null;
+  confidence?: number | null;
+  conviction?: number | null;
+  tier?: string | null;
+  setup?: string;
+  advice?: string;
+  note?: string;
+  validity?: any;
+  signal_id?: number | null;
+  persona_id?: string | null;
+  persona_ts?: string | null;
+  can_trade?: boolean;
+  auto_managed?: boolean;
+  at: number;
+}
+
+export type CallOfferInput = Omit<CallOffer, "id" | "at"> & { id?: string };
+
 interface State {
   snapshot: Snapshot | null;
   signals: Signal[];
@@ -73,9 +103,13 @@ interface State {
   error: string | null;
   booted: boolean;
   callAlert: CallAlert | null;
+  callOffers: CallOffer[];
   applyLiveTick: (tick: any) => void;
   pushCallAlert: (alert: Omit<CallAlert, "id" | "at">) => void;
   clearCallAlert: () => void;
+  pushCallOffer: (offer: CallOfferInput) => void;
+  dismissCallOffer: (id: string) => void;
+  executeCallOffer: (offer: CallOffer) => Promise<boolean>;
 
   chartTf: string;
   showPivots: boolean;
@@ -97,7 +131,7 @@ interface State {
   hydrate: () => Promise<void>;
   fetchState: (opts?: { silent?: boolean }) => Promise<void>;
   scan: (ai?: boolean, silent?: boolean) => Promise<void>;
-  takePaper: (id: number) => Promise<void>;
+  takePaper: (id: number) => Promise<boolean>;
   placePaperOrder: (body: any) => Promise<any>;
   dismiss: (id: number) => Promise<void>;
   closeTrade: (id: number, reason?: string) => Promise<void>;
@@ -168,6 +202,73 @@ let lastStateAt = 0;
 const seenClosedPositions = new Set<number>();
 const seenOpenPositions = new Set<number>();
 const seenFastScanSignals = new Set<number>();
+const seenPersonaCallIds = new Set<string>();
+
+function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInput | null {
+  if (!s?.id || !String(s.action || "").startsWith("BUY") || !s.contract) return null;
+  const opt: "CE" | "PE" = String(s.contract.option_type || "").toUpperCase() === "CE" ? "CE" : "PE";
+  const v = s.validity || {};
+  const confirmed = s.confirmed !== false && s.call_tier !== "advisory";
+  const autoManaged = (settings?.paper?.mode || "manual") === "autonomous" && confirmed;
+  const strike = Number(s.contract.strike || 0);
+  if (!strike) return null;
+  return {
+    id: `engine-${s.id}`,
+    source: "engine",
+    action: s.action === "BUY_CE" ? "BUY_CE" : "BUY_PE",
+    title: s.action === "BUY_CE" ? "BUY CALL" : "BUY PUT",
+    contract: s.contract.contract_label || `NIFTY ${s.contract.expiry || ""} ${Math.round(strike)} ${opt}`.trim(),
+    strike,
+    option_type: opt,
+    expiry: s.contract.expiry || null,
+    entry: Number(s.contract.premium || 0) || null,
+    sl: Number(s.contract.stop_loss?.premium || 0) || null,
+    tp: Number(s.contract.target?.premium || 0) || null,
+    ltp: v.ltp != null ? Number(v.ltp) : null,
+    confidence: s.confidence != null ? Number(s.confidence) : null,
+    tier: confirmed ? "confirmed" : "advisory",
+    setup: s.setup?.name || "",
+    note: `${confirmed ? "Confirmed" : "Advisory"} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`,
+    validity: v,
+    signal_id: Number(s.id),
+    can_trade: !autoManaged && v.allow_trade !== false,
+    auto_managed: autoManaged,
+  };
+}
+
+function offerFromPersonaEntry(entry: any): CallOfferInput | null {
+  const c = entry?.call || {};
+  if (!entry?.id || !["BUY_CE", "BUY_PE"].includes(String(c.call))) return null;
+  const strike = Number(c.strike || 0);
+  if (!strike) return null;
+  const v = c.validity || entry.validity || {};
+  const opt: "CE" | "PE" = String(c.option_type || (c.call === "BUY_CE" ? "CE" : "PE")).toUpperCase() === "CE" ? "CE" : "PE";
+  const sl = v.suggested_sl ?? c.stop;
+  const tp = v.suggested_tp ?? c.target;
+  const entryPx = c.entry ?? v.entry;
+  return {
+    id: `persona-${entry.id}`,
+    source: "persona",
+    action: c.call,
+    title: c.call === "BUY_CE" ? "BUY CALL" : "BUY PUT",
+    contract: `NIFTY ${c.expiry || entry.option_expiry || ""} ${Math.round(strike)} ${opt}`.replace(/\s+/g, " ").trim(),
+    strike,
+    option_type: opt,
+    expiry: c.expiry || entry.option_expiry || null,
+    entry: entryPx != null ? Number(entryPx) : null,
+    sl: sl != null ? Number(sl) : null,
+    tp: tp != null ? Number(tp) : null,
+    ltp: v.ltp != null ? Number(v.ltp) : null,
+    conviction: c.conviction != null ? Number(c.conviction) : null,
+    setup: c.setup || "",
+    advice: c.advice || "",
+    note: `Aarav · conviction ${c.conviction ?? "—"}/100 · 1 lot (65 qty)`,
+    validity: v,
+    persona_id: String(entry.id),
+    persona_ts: entry.ts || null,
+    can_trade: v.allow_trade !== false,
+  };
+}
 
 export const useStore = create<State>()((set, get) => ({
   snapshot: null,
@@ -204,6 +305,7 @@ export const useStore = create<State>()((set, get) => ({
   error: null,
   booted: false,
   callAlert: null,
+  callOffers: [],
   chainArchive: null,
   validationLock: null,
   validation: null,
@@ -268,9 +370,9 @@ export const useStore = create<State>()((set, get) => ({
         booted: true,
         error: null,
       });
-      // Fast-scan calls are saved by the backend decision loop. Surface
-      // the first one we have not alerted on yet, even if the browser did not
-      // initiate the scan.
+      // Engine calls and Aarav calls now surface as a global bottom-right
+      // actionable offer on every view (Signals, Replay, Paper). On the first
+      // boot we seed the seen sets so old calls do not spam the popup.
       const nowSignals: any[] = data.signals || [];
       const tradingDate = String((data.snapshot?.meta || {}).trading_date || "");
       if (!wasBooted) {
@@ -280,30 +382,27 @@ export const useStore = create<State>()((set, get) => ({
           s?.id
           && !seenFastScanSignals.has(Number(s.id))
           && String(s.action || "").startsWith("BUY")
-          && s.scan_meta?.trigger === "instant"
           && (!tradingDate || String(s.created_at || "").slice(0, 10) === tradingDate)
         );
-        // Advisory calls are visible on the card but never fire the full-screen alert.
-        const fresh = freshSignals.find((s: any) => s.confirmed !== false && s.call_tier !== "advisory");
-        freshSignals.forEach((s: any) => seenFastScanSignals.add(Number(s.id)));
-        // In autonomous mode the actual position-open alert is the trade
-        // notification; do not double-alert on the signal that caused it.
-        const manualPaper = (get().settings?.paper?.mode || "manual") !== "autonomous";
-        if (fresh) {
-          if (manualPaper) get().pushCallAlert({
-            kind: "BUY",
-            side: fresh.action === "BUY_CE" ? "CALL" : "PUT",
-            title: fresh.action === "BUY_CE" ? "BUY CALL" : "BUY PUT",
-            contract: fresh.contract?.contract_label,
-            entry: fresh.contract?.premium,
-            sl: fresh.contract?.stop_loss?.premium,
-            tp: fresh.contract?.target?.premium,
-            confidence: fresh.confidence,
-            note: `FAST SCAN · ${fresh.contract?.lots || 0} lot(s) · ${fresh.contract?.quantity || 0} qty`,
-          });
-          if (manualPaper) toast.success(`FAST SCAN ${fresh.action === "BUY_CE" ? "CALL" : "PUT"} · ${fresh.confidence}/100`, {
-            description: fresh.contract?.contract_label || "Nifty option",
-          });
+        freshSignals.forEach((sigItem: any) => {
+          seenFastScanSignals.add(Number(sigItem.id));
+          const offer = offerFromEngineSignal(sigItem, get().settings);
+          if (offer) get().pushCallOffer(offer);
+        });
+      }
+      const personaState: any = data.persona || get().persona;
+      const personaHistory: any[] = Array.isArray(personaState?.history) ? personaState.history : [];
+      if (!wasBooted) {
+        personaHistory.forEach((h: any) => {
+          if (h?.id) seenPersonaCallIds.add(String(h.id));
+        });
+      } else {
+        for (const h of personaHistory) {
+          const hid = String(h?.id || "");
+          if (!hid || seenPersonaCallIds.has(hid)) continue;
+          seenPersonaCallIds.add(hid);
+          const offer = offerFromPersonaEntry(h);
+          if (offer) get().pushCallOffer(offer);
         }
       }
 
@@ -433,29 +532,21 @@ export const useStore = create<State>()((set, get) => ({
       });
       if (sig.action?.startsWith("BUY")) {
         const confirmed = sig.confirmed !== false && sig.call_tier !== "advisory";
+        if (sig.id != null) seenFastScanSignals.add(Number(sig.id));
         if (sig.duplicate_of) {
           if (!silent) toast.info("Existing setup still active", { description: sig.cooldown_note || "Same contract — card reused." });
         } else if (!confirmed) {
+          const offer = offerFromEngineSignal(sig, get().settings);
+          if (offer) get().pushCallOffer(offer);
           toast.info(`ADVISORY ${sig.action === "BUY_CE" ? "CALL" : "PUT"} · ${sig.confidence}/100 (${sig.confidence_level || "LOW"})`, {
             description: `${sig.setup?.name || "Low-confidence setup"} — not alerted or auto-traded. Review filters, then place manually if you accept the risk.`,
           });
         } else {
-          get().pushCallAlert({
-            kind: "BUY",
-            side: sig.action === "BUY_CE" ? "CALL" : "PUT",
-            title: sig.action === "BUY_CE" ? "BUY CALL" : "BUY PUT",
-            contract: sig.contract?.contract_label,
-            entry: sig.contract?.premium,
-            sl: sig.contract?.stop_loss?.premium,
-            tp: sig.contract?.target?.premium,
-            confidence: sig.confidence,
-            note: `${sig.contract?.lots || 0} lot(s) · ${sig.contract?.quantity || 0} qty · risk ₹${Number(sig.contract?.max_loss || 0).toFixed(0)}`,
-          });
+          const offer = offerFromEngineSignal(sig, get().settings);
+          if (offer) get().pushCallOffer(offer);
           toast.success(`${sig.action === "BUY_CE" ? "CALL" : "PUT"} signal · ${sig.confidence}/100`, {
             description: `${sig.contract?.contract_label} · ${sig.contract?.lots} lot(s) · SL ₹${sig.contract?.stop_loss.premium}`,
           });
-          // The full-screen CallAlert owns the BUY/SELL sound, so do not also
-          // fire the short toast beep (that would double-play).
           try {
             if (typeof Notification !== "undefined" && Notification.permission === "granted" && (sig.confidence || 0) >= 70) {
               new Notification(`Sanyam · ${sig.action === "BUY_CE" ? "CALL" : "PUT"} ${sig.confidence}/100`, {
@@ -487,9 +578,33 @@ export const useStore = create<State>()((set, get) => ({
         description: `${pos.contract || "NIFTY option"} · ${pos.lots || ""} lot(s) @ ₹${res.fill_price ?? pos.avg_price} · SL ₹${pos.sl} · TP ₹${pos.tp}`,
       });
       await get().fetchState({ silent: true });
+      return true;
     } catch (e: any) {
       toast.error("Could not open paper trade", { description: String(e?.message || e) });
+      return false;
     }
+  },
+
+  executeCallOffer: async (offer) => {
+    if (offer.source === "engine") {
+      if (!offer.signal_id) return false;
+      const ok = await get().takePaper(Number(offer.signal_id));
+      if (ok) get().dismissCallOffer(offer.id);
+      return ok;
+    }
+    const res = await get().placePaperOrder({
+      side: "BUY", qty: 65,
+      strike: Number(offer.strike), option_type: offer.option_type,
+      order_type: "MARKET",
+      sl: offer.sl != null && offer.sl > 0 ? Number(offer.sl) : undefined,
+      tp: offer.tp != null && offer.tp > 0 ? Number(offer.tp) : undefined,
+      source: "persona",
+      persona_call_id: offer.persona_id || offer.id,
+      persona_ts: offer.persona_ts || "",
+      persona_setup: offer.setup || "",
+    });
+    if (res) get().dismissCallOffer(offer.id);
+    return !!res;
   },
 
   placePaperOrder: async (body) => {
@@ -931,8 +1046,22 @@ export const useStore = create<State>()((set, get) => ({
     if (get().personaLoading) return;
     set({ personaLoading: true });
     try {
+      const prevPersona: any = get().persona;
       const st = await api.personaRun();
       set({ persona: st });
+      const prevIds = new Set<string>((prevPersona?.history || []).map((h: any) => String(h?.id || "")));
+      const hist: any[] = Array.isArray((st as any)?.history) ? (st as any).history : [];
+      if (prevIds.size === 0) {
+        hist.forEach((h: any) => { if (h?.id) seenPersonaCallIds.add(String(h.id)); });
+      } else {
+        for (const h of hist) {
+          const hid = String(h?.id || "");
+          if (!hid || prevIds.has(hid) || seenPersonaCallIds.has(hid)) continue;
+          seenPersonaCallIds.add(hid);
+          const offer = offerFromPersonaEntry(h);
+          if (offer) get().pushCallOffer(offer);
+        }
+      }
       if (st?.state === "error") toast.error("Persona call failed", { description: st.last_error || "Provider error" });
       else toast.success("Persona refreshed", { description: st?.usage?.last_tokens ? `${st.usage.last_tokens} tokens` : undefined });
     } catch (e: any) {
@@ -1111,6 +1240,16 @@ export const useStore = create<State>()((set, get) => ({
   },
 
   clearCallAlert: () => set({ callAlert: null }),
+
+  pushCallOffer: (offer) => {
+    const id = offer.id || `${offer.source}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    set((s) => {
+      if (s.callOffers.some((o) => o.id === id)) return s;
+      return { callOffers: [...s.callOffers, { ...offer, id, at: Date.now() }].slice(-4) };
+    });
+  },
+
+  dismissCallOffer: (id) => set((s) => ({ callOffers: s.callOffers.filter((o) => o.id !== id) })),
 
   beep: (kind = "up") => {
     try {

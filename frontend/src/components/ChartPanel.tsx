@@ -516,15 +516,15 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
 
   return (
     <section className="panel flex flex-col h-full min-h-0 overflow-hidden">
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-line)] flex-wrap">
+      <div className="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1.5 sm:py-2 border-b border-[var(--color-line)] flex-wrap">
         <div className="flex items-center gap-1.5">
           <BarChart3 size={13} className="text-[var(--color-up)]" />
-          <span className="text-[12px] font-bold tracking-wide">NIFTY 50</span>
-          <span className="text-[10.5px] text-[var(--color-dim)]">· {pivotRef === "spot" ? "SPOT" : "FUTURES"}</span>
+          <span className="text-[11px] sm:text-[12px] font-bold tracking-wide">NIFTY 50</span>
+          <span className="text-[10px] sm:text-[10.5px] text-[var(--color-dim)]">· {pivotRef === "spot" ? "SPOT" : "FUTURES"}</span>
           {replayMode && <Chip tone="violet" className="!text-[10.5px]">REPLAY {replay?.date || ""}</Chip>}
         </div>
-        <div className="num text-[16px] font-bold">{fmt.num(last?.c, 2)}</div>
-        <span className={clsx("num text-[11px]", up ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+        <div className="num text-[14px] sm:text-[16px] font-bold">{fmt.num(last?.c, 2)}</div>
+        <span className={clsx("num text-[10px] sm:text-[11px]", up ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
           {fmt.num((last?.c || 0) - (prev?.c || 0), 2)}
         </span>
 
@@ -545,10 +545,10 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         )}
       </div>
 
-      <div className="flex items-center gap-1 px-3 py-1.5 border-b border-[var(--color-line)] text-[11px] flex-wrap">
+      <div className="flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-[var(--color-line)] text-[10px] sm:text-[11px] flex-wrap">
         <Toggle on={showCalls} onClick={() => setShowCalls((v) => !v)} label="CALLS / DECISIONS" color="#22c55e" tip="Show or hide call arrows, WAIT dots, paper entries, exits and the current call plan." />
         {minimal ? (
-          <span className="text-[var(--color-dim)] flex items-center gap-2">
+          <span className="hidden sm:flex text-[var(--color-dim)] items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-[#d4d4d8]" /> EMA 9/21
             <span className="w-1.5 h-1.5 rounded-full bg-[#a1a1aa]" /> VWAP
           </span>
@@ -576,11 +576,11 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         )}
       </div>
 
-      <div className="relative flex-1 min-h-[180px]" ref={box}>
+      <div className="relative flex-1 min-h-[280px]" ref={box}>
         {!chartData.candles.length && (
           <div className="absolute inset-0 flex items-center justify-center text-[12px] text-[var(--color-dim)]">Waiting for the first snapshot…</div>
         )}
-        <div className="absolute left-2.5 top-2 z-10 pointer-events-none rounded-md border border-[var(--color-line)] bg-[#08080a]/85 px-2 py-1.5 text-[11px] leading-relaxed backdrop-blur">
+        <div className="absolute left-2 top-1.5 z-10 pointer-events-none rounded-md border border-[var(--color-line)] bg-[#08080a]/85 px-2 py-1 text-[10px] sm:text-[11px] leading-relaxed backdrop-blur">
           <div className="flex gap-2 num">
             <span className="text-[var(--color-dim)]">O</span><span>{fmt.num(last?.o, 1)}</span>
             <span className="text-[var(--color-dim)]">H</span><span className="text-[var(--color-up)]">{fmt.num(last?.h, 1)}</span>

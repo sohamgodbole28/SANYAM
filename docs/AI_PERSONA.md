@@ -105,3 +105,18 @@ The verified-data rules and advisory-only isolation are unchanged.
   monitor. All paper-only; no real broker orders.
 - Verified live: latest call validity + history badges + trace modal Paper Trade
   button present in browser; 130 backend tests pass.
+
+## Quality tune + trend guard (15 Dec)
+
+After live feedback that Aarav was issuing almost only BUY calls while the 5m
+chart was red/down:
+- Prompt now uses **QUALITY OVER FREQUENCY — TREND-FIRST DISCRETION**: WAIT is
+  normal; BUY_CE/BUY_PE must align with 5m/15m EMA, spot vs VWAP and recent
+  candle direction; no CE call in a bearish red tape, no PE in a bullish green
+  tape; do not flip sides every read; conviction 60+ for tradeable calls.
+- Payload now includes `previous_call` for consistency across reads.
+- Deterministic post-check `_apply_trend_guard` downgrades a counter-trend
+  persona call to WAIT with the exact conflict reason (5m EMA, red/green
+  candles, VWAP) before saving. WAIT clears strike/entry/stop/target.
+- Live persona temperature set to 0.20. Verified live: persona now returns WAIT
+  on pinned expiry chop instead of forcing a fresh BUY.

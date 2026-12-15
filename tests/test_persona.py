@@ -124,6 +124,33 @@ class PersonaTest(unittest.TestCase):
         self.assertNotIn("validity", state["call"])
         self.assertNotIn("validity", state["history"][0])
 
+    def test_persona_trend_guard_blocks_counter_trend_call(self):
+        payload = {
+            "spot": {"ltp": 25880.0},
+            "indicators": {
+                "5m": {"ema_alignment": "bearish", "vwap": 25920.0},
+                "15m": {"ema_alignment": "bearish"},
+            },
+            "candle_context": {"recent": [
+                {"dir": "bear"}, {"dir": "bear"}, {"dir": "bear"},
+            ]},
+        }
+        call = {
+            "call": "BUY_CE", "option_type": "CE", "strike": 25900.0,
+            "conviction": 68, "setup": "hopeful long", "entry": 40.0, "stop": 30.0, "target": 55.0,
+            "advice": "Buy.", "risks": [], "invalidation": "below 25850",
+            "watch_levels": {"support": 25850, "resistance": 25950},
+        }
+        out = persona_mod._apply_trend_guard(call, payload)
+        self.assertEqual(out["call"], "WAIT")
+        self.assertIsNone(out["option_type"])
+        self.assertIsNone(out["strike"])
+        self.assertIsNone(out["entry"])
+        self.assertIn("trend guard", out["advice"].lower())
+        prompt = persona_mod.system_prompt("Aarav")
+        self.assertIn("QUALITY OVER FREQUENCY", prompt)
+        self.assertIn("Do NOT issue BUY_CE when", prompt)
+
     def test_persona_mock_run_caches_state_and_usage(self):
         tmp = Path(tempfile.mkdtemp()) / "persona_state.json"
         cfg = {"enabled": True, "name": "Aarav", "provider": "mock", "model": "mock-persona",

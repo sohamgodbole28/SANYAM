@@ -47,9 +47,9 @@ export default function MinimalHeader() {
 
   return (
     <header className="relative z-50 shrink-0 border-b border-[var(--color-line)] bg-[#08080a]/95 backdrop-blur">
-      <div className="flex items-center gap-3 px-3 py-2.5 flex-wrap">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="w-9 h-9 rounded-lg border border-[#5a3a22] bg-[#17171b] flex items-center justify-center">
+      <div className="flex items-center gap-2 md:gap-3 px-2.5 md:px-3 py-2 md:py-2.5 flex-wrap">
+        <div className="flex items-center gap-2 md:gap-3 min-w-0">
+          <div className="w-8 h-8 md:w-9 md:h-9 rounded-lg border border-[#5a3a22] bg-[#17171b] flex items-center justify-center shrink-0">
             <svg viewBox="0 0 32 32" className="w-5 h-5" aria-hidden>
               <circle cx="16" cy="16" r="10" fill="none" stroke="#ff6b2c" strokeWidth="1.2" opacity="0.95" />
               <path d="M16 3v26M3 16h26" stroke="#ff6b2c" strokeWidth="0.7" opacity="0.3" />
@@ -58,8 +58,8 @@ export default function MinimalHeader() {
           </div>
           <div className="leading-none">
             <div className="flex items-baseline gap-2">
-              <span className="brand-word text-[19px] text-[var(--color-fg)]">SANYAM</span>
-              <span className="text-[9px] font-semibold tracking-[0.14em] px-1.5 py-0.5 rounded border border-[#ff6b2c]/50 text-[#ff6b2c] bg-[#ff6b2c]/10">EXPERIMENTAL</span>
+              <span className="brand-word text-[16px] md:text-[19px] text-[var(--color-fg)]">SANYAM</span>
+              <span className="hidden sm:inline-block text-[9px] font-semibold tracking-[0.14em] px-1.5 py-0.5 rounded border border-[#ff6b2c]/50 text-[#ff6b2c] bg-[#ff6b2c]/10">EXPERIMENTAL</span>
             </div>
             <div className="hidden sm:block text-[10.5px] text-[var(--color-dim)] tracking-[0.24em] mt-1.5">SCALP TERMINAL · PAPER ONLY</div>
           </div>
@@ -67,14 +67,14 @@ export default function MinimalHeader() {
 
         <div className="h-8 w-px bg-[var(--color-line)] hidden sm:block" />
 
-        <div className="flex items-baseline gap-2">
-          <span className="num text-[23px] font-semibold tracking-tight">{fmt.num(spot?.price, 2)}</span>
-          <span className={clsx("num text-[12px] font-medium", up ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+        <div className="flex items-baseline gap-1.5 md:gap-2">
+          <span className="num text-[18px] md:text-[23px] font-semibold tracking-tight">{fmt.num(spot?.price, 2)}</span>
+          <span className={clsx("num text-[10.5px] md:text-[12px] font-medium", up ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
             {up ? "+" : ""}{fmt.num(spot?.change, 2)} <span className="opacity-70">({up ? "+" : ""}{fmt.num(spot?.change_pct, 2)}%)</span>
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="flex items-center gap-1 md:gap-1.5 flex-wrap">
           <Tip side="bottom" text={marketOpen ? "NSE cash market is open." : preOpen ? "Pre-open (09:00–09:15). Scalp entries start at 09:25." : "Market closed. New live entries are suppressed."}>
             <Chip tone={marketOpen ? "up" : preOpen ? "warn" : "muted"}>
               <Dot tone={marketOpen ? "up" : preOpen ? "warn" : "muted"} pulse={marketOpen} />
@@ -109,12 +109,12 @@ export default function MinimalHeader() {
         <div className="relative">
           <button
             type="button"
-            className="btn !px-2.5 !py-2 !text-[11px] flex items-center gap-1.5"
+            className="btn !px-2 !py-1.5 md:!px-2.5 md:!py-2 !text-[10.5px] md:!text-[11px] flex items-center gap-1 md:gap-1.5"
             onClick={() => setPresetOpen((v) => !v)}
             aria-label="Choose profile"
           >
-            <span className="text-[9.5px] tracking-[0.12em] text-[var(--color-dim)]">PROFILE</span>
-            <span className="font-semibold text-[var(--color-fg)]">{active ? active.name : "Custom"}</span>
+            <span className="hidden md:inline text-[9.5px] tracking-[0.12em] text-[var(--color-dim)]">PROFILE</span>
+            <span className="font-semibold text-[var(--color-fg)] max-w-[155px] sm:max-w-none truncate">{active ? active.name : "Custom"}</span>
             <ChevronDown size={11} />
           </button>
           {presetOpen && (
@@ -166,10 +166,10 @@ export default function MinimalHeader() {
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 rounded-lg border border-[var(--color-line)] bg-[#111114] px-2 py-1">
-          <span className="text-[9px] tracking-[0.12em] text-[var(--color-dim)]">TARGET</span>
+        <div className="flex items-center gap-1 md:gap-1.5 rounded-lg border border-[var(--color-line)] bg-[#111114] px-1.5 md:px-2 py-1">
+          <span className="hidden sm:inline text-[9px] tracking-[0.12em] text-[var(--color-dim)]">TARGET</span>
           <select
-            className="select !w-auto !border-0 !bg-transparent !p-0 !text-[11px] !font-semibold !text-[var(--color-fg)] focus:!shadow-none"
+            className="select !w-auto !border-0 !bg-transparent !p-0 !text-[10.5px] md:!text-[11px] !font-semibold !text-[var(--color-fg)] focus:!shadow-none"
             value={tradePlan?.id || ""}
             onChange={(e) => {
               const plan = TRADE_PLANS.find((p) => p.id === e.target.value);
@@ -186,7 +186,7 @@ export default function MinimalHeader() {
             ))}
           </select>
           <Tip side="bottom" text={tradePlan ? `${tradePlan.name}: target +₹${tradePlan.target}, stop −₹${tradePlan.stop}. ${tradePlan.tagline}` : "Choose a tested target/stop plan. Existing positions are not modified."}>
-            <span className="num text-[10px] text-[var(--color-muted)]">+{tradePlan?.target ?? (settings?.risk as any)?.scalp_target_points ?? "—"} / −{tradePlan?.stop ?? (settings?.risk as any)?.scalp_sl_points ?? "—"}</span>
+            <span className="hidden lg:inline num text-[10px] text-[var(--color-muted)]">+{tradePlan?.target ?? (settings?.risk as any)?.scalp_target_points ?? "—"} / −{tradePlan?.stop ?? (settings?.risk as any)?.scalp_sl_points ?? "—"}</span>
           </Tip>
         </div>
 
@@ -196,7 +196,7 @@ export default function MinimalHeader() {
               key={t.id}
               onClick={() => setView(t.id)}
               className={clsx(
-                "flex items-center gap-1.5 rounded-md px-3 py-2 text-[12px] font-medium border-b-2 transition-colors",
+                "flex items-center gap-1 md:gap-1.5 rounded-md px-2 py-1.5 md:px-3 md:py-2 text-[11px] md:text-[12px] font-medium border-b-2 transition-colors",
                 view === t.id
                   ? "text-[var(--color-fg)] border-[var(--color-gold)]"
                   : "text-[var(--color-muted)] border-transparent hover:text-[var(--color-fg)] hover:bg-[#17171b]",
@@ -212,18 +212,18 @@ export default function MinimalHeader() {
         {view !== "paper" && <PaperModeToggle compact />}
 
         {daily?.locked ? (
-          <button className="btn !px-3 !py-2 !text-[11px] !text-[var(--color-up)]" onClick={resetDaily} title={daily.reason_label || "Trading is locked for today."}>
-            <RefreshCw size={11} /> Resume day
+          <button className="btn !px-2 !py-1.5 md:!px-3 md:!py-2 !text-[10.5px] md:!text-[11px] !text-[var(--color-up)]" onClick={resetDaily} title={daily.reason_label || "Trading is locked for today."}>
+            <RefreshCw size={11} /> Resume<span className="hidden sm:inline"> day</span>
           </button>
         ) : (
-          <button className="btn !px-3 !py-2 !text-[11px]" onClick={lockDay} title="Block new entries for the rest of today. Open positions keep their stop and target.">
-            <Lock size={11} /> Stop for today
+          <button className="btn !px-2 !py-1.5 md:!px-3 md:!py-2 !text-[10.5px] md:!text-[11px]" onClick={lockDay} title="Block new entries for the rest of today. Open positions keep their stop and target.">
+            <Lock size={11} /> Stop<span className="hidden sm:inline"> for today</span>
           </button>
         )}
-        <button className="btn !px-3 !py-2 !text-[11px]" onClick={() => scan(true)} disabled={scanning} title="Run a fresh scan with the active profile.">
-          <RefreshCw size={11} className={scanning ? "animate-spin" : ""} /> {scanning ? "Reading" : "Refresh"}
+        <button className="btn !px-2 !py-1.5 md:!px-3 md:!py-2 !text-[10.5px] md:!text-[11px]" onClick={() => scan(true)} disabled={scanning} title="Run a fresh scan with the active profile.">
+          <RefreshCw size={11} className={scanning ? "animate-spin" : ""} /> <span className="hidden sm:inline">{scanning ? "Reading" : "Refresh"}</span>
         </button>
-        <button className="btn !px-2.5 !py-2" onClick={() => setSettingsOpen(true)} aria-label="Settings">
+        <button className="btn !px-2 !py-1.5 md:!px-2.5 md:!py-2" onClick={() => setSettingsOpen(true)} aria-label="Settings">
           <Settings size={14} />
         </button>
       </div>

@@ -144,7 +144,7 @@ DEFAULT_CONSTRAINTS = {
     "momentum_minutes": 1,
     # Behavioural tail guards: stop trading when the day is no longer the model.
     "max_trades_per_day": 15,
-    "max_consecutive_losses": 3,
+    "max_consecutive_losses": 5,
     "max_open_positions": 3,
 }
 

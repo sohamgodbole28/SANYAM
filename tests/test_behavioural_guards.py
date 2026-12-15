@@ -74,7 +74,7 @@ class DailyGuardTest(unittest.TestCase):
 
     def test_defaults_are_tail_guards(self):
         self.assertEqual(DEFAULT_CONSTRAINTS["max_trades_per_day"], 15)
-        self.assertEqual(DEFAULT_CONSTRAINTS["max_consecutive_losses"], 3)
+        self.assertEqual(DEFAULT_CONSTRAINTS["max_consecutive_losses"], 5)
         self.assertEqual(DEFAULT_CONSTRAINTS["max_open_positions"], 3)
 
 

@@ -148,3 +148,28 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   removing/recreating the chart on every live tick/6s state refresh. Price-line
   overlays are cleanly replaced, EMA arrays computed once per period, and
   ResizeObserver updates are coalesced through `requestAnimationFrame`.
+
+## 15 Dec — chart/layout de-congestion, global call popup, live scalping settings
+
+- **Signals layout fixed**: chart gets a dedicated `h-[56vh] min-h-[420px]`
+  area on narrow screens and `flex-1 min-h-[340px]` on desktop; PersonaCard
+  no longer crushes the chart (capped to 38% and internally scrollable on
+  desktop). Header labels/buttons compact on mobile; ChartPanel controls and
+  OHLC overlay tightened. Verified chart box ~336px (was 180px) with no
+  horizontal overflow or console errors.
+- **Global call popup** (`CallOfferPopup.tsx`, mounted in root page on every
+  view): bottom-right actionable card for both **ENGINE** and **AARAV** BUY
+  calls with contract, entry/stop/target, confidence/conviction, setup/advice,
+  validity chip/live premium, **Paper Buy** button (1 lot/65 qty, engine uses
+  `takePaper`, persona uses manual persona order) and dismiss. Queue keeps up
+  to 4; engine confirmed calls under Autonomous show `Auto-managed`. Persona
+  calls are detected from new history ids on state polls/manual refresh; engine
+  calls from new BUY signal ids. Replaces full-screen BUY alert (SELL/position
+  alerts remain full-screen).
+- **Live engine eased settings** (stored risk): `max_open_positions 2`,
+  `max_trades_per_day 15`, `max_consecutive_losses 5`,
+  `min_confidence 50`, `advisory_min_confidence 25`, decision cadence 2m,
+  enabled pullback + H2 + dip + drive + PM + ignition + VWAP reclaim, filters
+  `min_adx 14`, `ema_sep_min 1.0`, `RSI 55/45`, `min_atr 10`, `htf_filter off`.
+  Defaults updated: store/engine loss-streak 5; presets/auto-switch max_open 2,
+  loss-streak 5, 15 trades/day. Daily loss cap stays ₹4,000.
