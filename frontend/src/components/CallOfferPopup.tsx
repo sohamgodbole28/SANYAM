@@ -82,6 +82,12 @@ export default function CallOfferPopup() {
               {offer.moneyness && (
                 <Chip tone={offer.moneyness === "ITM" ? "up" : offer.moneyness === "ATM" ? "info" : "muted"}>{offer.moneyness}</Chip>
               )}
+              {!isPersona && offer.high_quality_advisory && <Chip tone="warn">HQ ADVISORY</Chip>}
+              {!isPersona && offer.quality_score != null && (
+                <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", offer.high_quality_advisory ? "text-[var(--color-gold)]" : "text-[var(--color-dim)]")}>
+                  Q{offer.quality_score}{offer.quality_tier ? ` · ${offer.quality_tier}` : ""}{offer.quality_passed != null && offer.quality_total ? ` · ${offer.quality_passed}/${offer.quality_total}` : ""}
+                </span>
+              )}
               {offer.tier && <span className="text-[9px] uppercase tracking-wider text-[var(--color-dim)]">{offer.tier}</span>}
               {offers.length > 1 && (
                 <span className="text-[9px] text-[var(--color-dim)]">+{offers.length - 1} more</span>

@@ -56,6 +56,11 @@ export interface CallOffer {
   confidence?: number | null;
   conviction?: number | null;
   tier?: string | null;
+  quality_score?: number | null;
+  quality_tier?: string | null;
+  quality_passed?: number | null;
+  quality_total?: number | null;
+  high_quality_advisory?: boolean;
   setup?: string;
   advice?: string;
   note?: string;
@@ -230,8 +235,15 @@ function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInpu
     ltp: v.ltp != null ? Number(v.ltp) : null,
     confidence: s.confidence != null ? Number(s.confidence) : null,
     tier: confirmed ? "confirmed" : "advisory",
+    quality_score: s.quality_score ?? s.raw_score ?? (s.confidence != null ? Number(s.confidence) : null),
+    quality_tier: s.quality_tier || (s.confluence?.tier ?? null),
+    quality_passed: s.quality_passed ?? s.confluence?.passed ?? null,
+    quality_total: s.quality_total ?? s.confluence?.total ?? null,
+    high_quality_advisory: !!s.high_quality_advisory,
     setup: s.setup?.name || "",
-    note: `${confirmed ? "Confirmed" : "Advisory"} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`,
+    note: confirmed
+      ? `Confirmed · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`
+      : `${s.high_quality_advisory ? "High-quality advisory" : "Advisory"}${s.quality_score != null ? ` · quality ${s.quality_score}/100${s.quality_tier ? ` ${s.quality_tier}` : ""}` : ""} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`,
     validity: v,
     signal_id: Number(s.id),
     can_trade: !autoManaged && v.allow_trade !== false,
@@ -545,8 +557,10 @@ export const useStore = create<State>()((set, get) => ({
         } else if (!confirmed) {
           const offer = offerFromEngineSignal(sig, get().settings);
           if (offer) get().pushCallOffer(offer);
-          toast.info(`ADVISORY ${sig.action === "BUY_CE" ? "CALL" : "PUT"} · ${sig.confidence}/100 (${sig.confidence_level || "LOW"})`, {
-            description: `${sig.setup?.name || "Low-confidence setup"} — not alerted or auto-traded. Review filters, then place manually if you accept the risk.`,
+          const qs = (sig as any).quality_score ?? (sig as any).raw_score;
+          const qlabel = (sig as any).high_quality_advisory ? "HIGH-QUALITY ADVISORY" : "ADVISORY";
+          toast.info(`${qlabel} ${sig.action === "BUY_CE" ? "CALL" : "PUT"} · conf ${sig.confidence}/100${qs != null ? ` · quality ${qs}/100 ${(sig as any).quality_tier || ""}` : ""}`, {
+            description: `${sig.setup?.name || "Low-confidence setup"}${qs != null ? ` · ${(sig as any).quality_passed ?? "—"}/${(sig as any).quality_total ?? "—"} checks` : ""} — blocked from confirmed auto-entry; review filters and place manually if you accept the risk.`,
           });
         } else {
           const offer = offerFromEngineSignal(sig, get().settings);

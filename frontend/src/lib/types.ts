@@ -255,6 +255,12 @@ export interface Signal {
   confidence_level?: "HIGH" | "MEDIUM" | "LOW" | "SPECULATIVE" | "NONE" | string;
   confirmed?: boolean;
   call_tier?: "confirmed" | "advisory" | "no_trade" | string;
+  raw_score?: number;
+  quality_score?: number;
+  quality_tier?: string | null;
+  quality_passed?: number | null;
+  quality_total?: number | null;
+  high_quality_advisory?: boolean;
   advisory_reasons?: string[];
   duplicate_of?: number;
   cooldown_note?: string;

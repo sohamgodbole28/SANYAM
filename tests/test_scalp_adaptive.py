@@ -219,6 +219,44 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertIn(sig["confidence_level"], {"LOW", "SPECULATIVE"})
         self.assertTrue(sig["advisory_reasons"])
         self.assertTrue(sig.get("contract"))
+        self.assertIn("quality_score", sig)
+        self.assertIn("quality_tier", sig)
+        self.assertIn("high_quality_advisory", sig)
+        self.assertGreaterEqual(sig["quality_score"], sig["confidence"])
+
+    def test_blocked_candidate_keeps_raw_quality_and_hq_flag(self):
+        from backend.quant.scalping import _make_candidate
+        view = {
+            "tf": "5m", "adx": 22.0, "adx_rising": True, "volume_ratio": 1.0, "atr": 24.0,
+            "spot": 25987.0, "vwap": 25900.0, "vwap_source": "futures",
+            "ema_gap": 23.0, "e9": 25954.0, "e21": 25931.0, "rsi": 67.0,
+            "last": {"time": "13:15"}, "window": {"ok": True, "label": "All-day"},
+        }
+        ctx = {"checks": [{"name": "oi_bias", "ok": True, "detail": "ok"}],
+               "score": 100.0, "tier": "A", "passed": 8, "total": 8, "failed": []}
+        pattern = {"name": "Morning Star", "strength": 3}
+        cons = {"scalp_target_points": 10, "scalp_delta_target": 0.55}
+        c = _make_candidate(
+            view, "bullish", "scalp_pullback", "9/21 EMA Pullback", "PULLBACK", "logic",
+            "REJECTION HIGH", 25981.0, 25943.0, cons, ctx, ["RSI hook missing"], pattern, {},
+        )
+        self.assertEqual(c["score"], 45)
+        self.assertEqual(c["raw_score"], c["quality_score"])
+        self.assertGreater(c["quality_score"], 45)
+        self.assertEqual(c["quality_tier"], "A")
+        self.assertEqual(c["quality_passed"], 8)
+        self.assertEqual(c["quality_total"], 8)
+        self.assertTrue(c["high_quality"])
+
+        ctx_low = {**ctx, "score": 70.0, "tier": "B", "passed": 6, "failed": ["adx_trend", "oi_bias"]}
+        c2 = _make_candidate(
+            view, "bullish", "scalp_pullback", "9/21 EMA Pullback", "PULLBACK", "logic",
+            "REJECTION HIGH", 25981.0, 25943.0, cons, ctx_low, ["ADX < 14"], None, {},
+        )
+        self.assertEqual(c2["score"], 45)
+        self.assertLess(c2["quality_score"], c["quality_score"])
+        self.assertLess(c2["raw_score"], c["raw_score"])
+        self.assertFalse(c2["high_quality"])
 
     def test_second_half_setup_finder_finds_pm_drive(self):
         from backend.datasets.store import list_datasets

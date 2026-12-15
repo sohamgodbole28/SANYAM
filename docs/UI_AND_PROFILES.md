@@ -216,3 +216,18 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
 - Live effect: at 15:13 #848's "Outside scalp windows" block cleared and the
   engine issued **BUY_PE 87/100 · 26000 PE · ITM** (confirmed, paper position
   auto-opened), followed by VWAP Reclaim advisory BUY_CE 45.
+
+## 15 Dec — advisory setup-quality separation
+
+- Blocked candidates still have confidence capped at 45, but now preserve the
+  pre-cap `quality_score` / `raw_score`, `quality_tier` (A–D),
+  `quality_passed/total` checks and `high_quality_advisory` flag
+  (`quality_score >= 80` or Tier A with ≥7/8 checks, configurable via
+  `advisory_high_quality_min`).
+- High-quality blocked candidates now rank above weak blocked candidates
+  (`out_of` sorting by raw/quality score), so they are not buried behind weaker
+  advisory setups.
+- UI: call card banner/chip, decision history, popup, toast and warnings show
+  **HQ ADVISORY · Q89 · A · 8/8** vs ordinary advisory quality. Verified on
+  today's 13:15 replay snapshot: 45 confidence but quality 89 A 8/8 → HQ;
+  11:25 quality 69 B 6/8; 14:40 quality 60 C 5/8.

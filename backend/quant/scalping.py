@@ -56,6 +56,7 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_max_delta": 0.65,
     "scalp_itm_min_confidence": 60.0,
     "scalp_itm_max_delta": 0.85,
+    "advisory_high_quality_min": 80.0,
     "scalp_windows": [["09:25", "11:15"], ["13:30", "15:20"]],
     "scalp_breakout_windows": [["09:25", "10:30"]],
     "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:20"]],
@@ -575,19 +576,19 @@ def _make_candidate(
     checks = ctx["checks"]
     cl = {"score": ctx["score"], "tier": ctx["tier"], "passed": ctx["passed"], "total": ctx["total"], "failed": ctx["failed"]}
     # Score: 25 baseline + weighted checklist + structure quality.
-    score = 25.0 + ctx["score"] * 0.55
+    raw_score = 25.0 + ctx["score"] * 0.55
     if pattern and pattern.get("strength", 0) >= 3:
-        score += 6
+        raw_score += 6
     elif pattern and pattern.get("strength", 0) >= 2:
-        score += 3
+        raw_score += 3
     if view["adx"] is not None and view["adx"] >= 25:
-        score += 6
+        raw_score += 6
     if view["volume_ratio"] is not None and view["volume_ratio"] >= 1.2:
-        score += 4
+        raw_score += 4
     if view["atr"] is not None and view["atr"] >= 15:
-        score += 3
-    if blocked:
-        score = min(score, 45.0)
+        raw_score += 3
+    raw_score_int = int(max(0, min(100, round(raw_score))))
+    score = min(raw_score, 45.0) if blocked else raw_score
     score = int(max(0, min(100, round(score))))
 
     target_points = _f(constraints.get("scalp_target_points"), 17.0)
@@ -625,6 +626,12 @@ def _make_candidate(
         "spot_at_signal": round(spot, 2),
         "atr": round(float(view["atr"] or 0), 2),
         "score": score,
+        "raw_score": raw_score_int,
+        "quality_score": raw_score_int,
+        "quality_tier": cl.get("tier"),
+        "quality_passed": int(ctx.get("passed") or 0),
+        "quality_total": int(ctx.get("total") or 0),
+        "high_quality": bool(raw_score_int >= 80 or (cl.get("tier") == "A" and int(ctx.get("passed") or 0) >= 7)),
         "required_confidence": _f(constraints.get("min_confidence"), 62.0),
         "oi_confirmation": {"ok": any(c["name"] == "oi_bias" and c["ok"] for c in checks),
                             "note": next((c["detail"] for c in checks if c["name"] == "oi_bias"), "")},
@@ -636,6 +643,17 @@ def _make_candidate(
         "extra": {"spot_sl": round(float(spot_sl), 2), "trigger_price": round(float(trigger_price), 2),
                   "target_points": target_points, **extra},
     }
+
+
+def _sync_quality(cand: dict[str, Any], raw_score: float | None = None) -> None:
+    q = int(max(0, min(100, round(_f(raw_score if raw_score is not None else cand.get("score"), 0.0)))))
+    cand["raw_score"] = q
+    cand["quality_score"] = q
+    cl = cand.get("confluence") or {}
+    cand["quality_tier"] = cl.get("tier")
+    cand["quality_passed"] = int(cl.get("passed") or 0)
+    cand["quality_total"] = int(cl.get("total") or 0)
+    cand["high_quality"] = bool(q >= 80 or (cl.get("tier") == "A" and int(cl.get("passed") or 0) >= 7))
 
 
 def _breakout_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
@@ -1023,6 +1041,7 @@ def _orb30_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any
     if constraints.get("scalp_orb30_use_filters", False):
         base_score += min(12.0, ctx.get("score", 0) * 0.15)
     cand["score"] = 45 if blocked else int(max(0, min(100, round(base_score))))
+    _sync_quality(cand)
     return cand
 
 
@@ -1206,6 +1225,7 @@ def _dip_reversal_candidate(view: dict[str, Any], side: str, constraints: dict[s
          "target_points": tgt_pts, "sl_points": sl_pts},
     )
     cand["score"] = score
+    _sync_quality(cand, score)
     cand["confluence"] = {**(cand.get("confluence") or {}), "score": score}
     cand["parts"] = {**(cand.get("parts") or {}),
         "displacement": {"points": min(10, int(drop_pct * 10)), "max": 10,
@@ -1272,6 +1292,7 @@ def _afternoon_drive_candidate(view: dict[str, Any], side: str, constraints: dic
          "rise_pct": round(rise_pct, 3), "target_points": tgt_pts, "sl_points": sl_pts},
     )
     cand["score"] = score
+    _sync_quality(cand, score)
     cand["confluence"] = {**(cand.get("confluence") or {}), "score": score}
     cand["parts"] = {**(cand.get("parts") or {}),
         "displacement": {"points": min(10, int(rise_pct * 10)), "max": 10,
@@ -1376,6 +1397,7 @@ def _second_half_candidate(view: dict[str, Any], side: str, constraints: dict[st
          "target_points": tgt_pts, "sl_points": sl_pts},
     )
     cand["score"] = score
+    _sync_quality(cand, score)
     cand["confluence"] = {**(cand.get("confluence") or {}), "score": score}
     cand["parts"] = {**(cand.get("parts") or {}),
         "technique": {"points": 8, "max": 10, "note": f"{name}: {logic}"},
@@ -1458,6 +1480,7 @@ def _ignition_candidate(view: dict[str, Any], side: str, constraints: dict[str, 
     if pat:
         score += min(4, int(pat.get("strength", 0)))
     cand["score"] = int(max(35, min(58, round(score))))
+    _sync_quality(cand, cand["score"])
     cand["confluence"] = {**(cand.get("confluence") or {}), "score": cand["score"]}
     cand["parts"] = {**(cand.get("parts") or {}),
         "ignition": {"points": 7, "max": 10, "note": f"3-bar move {move_pct:+.2f}%, body {body/rng*100:.0f}% of range, range {rng:.1f} pts."},
@@ -1526,7 +1549,7 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
                 c["blocked_reasons"].append(
                     f"15m HTF neutral: needs score ≥ {neutral_floor:.0f} (now {c['score']})."
                 )
-    out.sort(key=lambda c: c["score"], reverse=True)
+    out.sort(key=lambda c: (c.get("raw_score", c["score"]), c["score"]), reverse=True)
     advisory_floor = _f(constraints.get("advisory_min_confidence"), 35.0)
     show_advisory = bool(constraints.get("show_advisory_calls", True))
     board: list[dict[str, Any]] = []
@@ -1538,7 +1561,7 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
             board.append({"strategy_id": sid, "name": name, "state": "IDLE", "score": 0,
                           "reason": "no pattern on this bar", "sides": []})
             continue
-        best = max(cands, key=lambda c: c["score"])
+        best = max(cands, key=lambda c: (c.get("raw_score", c["score"]), c["score"]))
         blocked = best.get("blocked_reasons") or []
         if not blocked and best["score"] >= floor:
             state, reason = "ACTIVE", "setup valid"
@@ -1552,6 +1575,12 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
         board.append({
             "strategy_id": sid, "name": name, "state": state,
             "side": best["side"], "score": best["score"], "reason": reason,
+            "raw_score": best.get("raw_score", best["score"]),
+            "quality_score": best.get("quality_score", best.get("raw_score", best["score"])),
+            "quality_tier": best.get("quality_tier") or (best.get("confluence") or {}).get("tier"),
+            "quality_passed": best.get("quality_passed"),
+            "quality_total": best.get("quality_total"),
+            "high_quality_advisory": bool(state == "ADVISORY" and best.get("high_quality")),
             "setup_name": best["name"], "setup_id": best["setup_id"],
             "trigger": best.get("trigger_level"), "sides": sorted({c["side"] for c in cands}),
         })
@@ -2054,6 +2083,12 @@ def generate_scalp_signal(
         return {
             "action": "NO_TRADE", "direction": best["side"], "setup": best, "contract": None,
             "confidence": int(best["score"]), "confidence_kind": "setup_wait",
+            "raw_score": int(best.get("quality_score") if best.get("quality_score") is not None else best.get("raw_score", best["score"])),
+            "quality_score": int(best.get("quality_score") if best.get("quality_score") is not None else best.get("raw_score", best["score"])),
+            "quality_tier": best.get("quality_tier") or (best.get("confluence") or {}).get("tier"),
+            "quality_passed": best.get("quality_passed"),
+            "quality_total": best.get("quality_total"),
+            "high_quality_advisory": False,
             "strategy_board": board, "active_strategy": None,
             "bar_complete": view.get("bar_complete", True),
             "candidates": candidates, "context": ctx, "confluence": best.get("confluence"),
@@ -2080,6 +2115,15 @@ def generate_scalp_signal(
     confidence = int(min(96, best["score"]))
     if _f(contract.get("spread_pct")) > 1.2:
         confidence = max(0, confidence - 2)
+    quality_score = int(best.get("quality_score") if best.get("quality_score") is not None else best.get("raw_score", confidence))
+    clq = best.get("confluence") or {}
+    quality_tier = best.get("quality_tier") or clq.get("tier")
+    quality_passed = int(best.get("quality_passed") if best.get("quality_passed") is not None else (clq.get("passed") or 0))
+    quality_total = int(best.get("quality_total") if best.get("quality_total") is not None else (clq.get("total") or 0))
+    hq_min = _f(constraints.get("advisory_high_quality_min"), 80.0)
+    high_quality_advisory = bool(
+        not is_confirmed and (quality_score >= hq_min or (quality_tier == "A" and quality_passed >= 7))
+    )
     moneyness = str(contract.get("moneyness") or "").upper() or None
     if moneyness:
         rationale.append(
@@ -2099,7 +2143,12 @@ def generate_scalp_signal(
                 f"Score {confidence}/100 is below the {floor:.0f} confirmed-entry threshold."
             )
         warnings = list(best.get("warnings") or [])
-        warnings.insert(0, "ADVISORY ONLY: lower-confidence setup. Not auto-traded and no alert is fired; review every filter before choosing to paper-trade manually.")
+        hq_label = "HIGH-QUALITY ADVISORY" if high_quality_advisory else "ADVISORY ONLY"
+        warnings.insert(0, (
+            f"{hq_label}: confidence capped at {confidence} because a filter blocked confirmation. "
+            f"Underlying setup quality {quality_score}/100 · tier {quality_tier or '—'} · "
+            f"{quality_passed}/{quality_total} checks passed. Review failed filters before manual paper trade."
+        ))
     for b in board:
         if b.get("strategy_id") == best.get("setup_id"):
             b["chosen"] = True
@@ -2122,6 +2171,12 @@ def generate_scalp_signal(
         "confidence_kind": "setup",
         "confirmed": bool(is_confirmed),
         "call_tier": call_tier,
+        "raw_score": quality_score,
+        "quality_score": quality_score,
+        "quality_tier": quality_tier,
+        "quality_passed": quality_passed,
+        "quality_total": quality_total,
+        "high_quality_advisory": high_quality_advisory,
         "advisory_reasons": advisory_reasons,
         "hypothesis": _scalp_hypothesis(snap, view, best.get("context") or {}, best, constraints, contract),
         "confidence_breakdown": best["parts"],

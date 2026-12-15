@@ -83,6 +83,11 @@ export default function AICallPanel() {
   const confirmed = (sig as any)?.confirmed !== false && (sig as any)?.call_tier !== "advisory";
   const confidenceLevel = (sig as any)?.confidence_level || (confirmed ? "—" : "LOW");
   const advisoryReasons: string[] = (sig as any)?.advisory_reasons || [];
+  const qualityScore = Number((sig as any)?.quality_score ?? (sig as any)?.raw_score ?? sig?.confidence ?? 0);
+  const qualityTier = (sig as any)?.quality_tier || null;
+  const qualityPassed = (sig as any)?.quality_passed;
+  const qualityTotal = (sig as any)?.quality_total;
+  const highQualityAdvisory = !confirmed && !!(sig as any)?.high_quality_advisory;
 
   async function trade() {
     if (!sig?.id) return;
@@ -168,7 +173,9 @@ export default function AICallPanel() {
               <Tip
                 text={confidenceKind === "readiness"
                   ? "Scalp readiness from the 8-filter checklist. Not a trade confidence until a setup triggers."
-                  : "Deterministic setup score from the active strategy and checklist. 80+ strong, 65–79 acceptable, below 65 WAIT."}
+                  : !confirmed && qualityScore > 0
+                    ? `Advisory confidence is capped at ${sig?.confidence}/100 by a blocked filter. Underlying setup quality ${qualityScore}/100${qualityTier ? ` · tier ${qualityTier}` : ""}${qualityPassed != null ? ` · ${qualityPassed}/${qualityTotal} checks` : ""}.`
+                    : "Deterministic setup score from the active strategy and checklist. 80+ strong, 65–79 acceptable, below 65 WAIT."}
                 side="left"
               >
                 <Ring value={sig.confidence} label={ringLabel} />
@@ -204,7 +211,10 @@ export default function AICallPanel() {
           )}
           {isBuy && !confirmed && (
             <div className="mt-2.5 rounded-lg border border-[#5a3a22] bg-[#1a1712] px-2.5 py-2 text-[10.5px] leading-snug text-[var(--color-warn)]">
-              <b>ADVISORY · {String(confidenceLevel)} {sig?.confidence}/100.</b> This is a lower-confidence setup: no alert and no automatic paper entry. Review the failed filters below; place it manually only if you accept the risk.
+              <b>{highQualityAdvisory ? "HIGH-QUALITY ADVISORY" : "ADVISORY"} · confidence {sig?.confidence}/100{qualityTier ? ` · setup quality ${qualityScore}/100 (${qualityTier}${qualityPassed != null ? `, ${qualityPassed}/${qualityTotal}` : ""})` : ""}.</b>{" "}
+              { highQualityAdvisory
+                ? "Strong underlying setup, blocked from confirmed auto-entry by one or more filters. Review the failed filter(s) below and decide manually."
+                : "Lower-confidence setup: no alert and no automatic paper entry. Review the failed filters below; place it manually only if you accept the risk." }
             </div>
           )}
         </div>
@@ -214,6 +224,11 @@ export default function AICallPanel() {
             {c?.moneyness && (
               <Tip text={c.moneyness === "ITM" ? "In-the-money option: confidence ≥60 calls prefer 1-strike ITM for better delta and lower theta burn." : "At-the-money option."}>
                 <Chip tone={c.moneyness === "ITM" ? "up" : "info"}>{c.moneyness}</Chip>
+              </Tip>
+            )}
+            {!confirmed && qualityScore > 0 && (
+              <Tip text={`Underlying setup quality before the 45 advisory confidence cap: ${qualityScore}/100${qualityTier ? ` · tier ${qualityTier}` : ""}${qualityPassed != null ? ` · ${qualityPassed}/${qualityTotal} checklist checks passed` : ""}`}>
+                <Chip tone={highQualityAdvisory ? "warn" : "muted"}>{highQualityAdvisory ? "HQ ADVISORY " : "QUALITY "}{qualityScore}{qualityTier ? ` · ${qualityTier}` : ""}</Chip>
               </Tip>
             )}
             <Tip text={confirmed ? "Confirmed calls pass every engine gate and may be auto-papered when Autonomous mode is ON." : "Advisory calls are shown for manual judgement only. They never alert or auto-trade."}>
@@ -417,6 +432,9 @@ export default function AICallPanel() {
                 const sub = isBuy ? (s.setup?.name || "Low-confidence setup") : wait;
                 const v = (s as any).validity;
                 const vt = validityTone(v);
+                const qScore = (s as any).quality_score ?? (s as any).raw_score;
+                const qTier = (s as any).quality_tier;
+                const hq = !!(s as any).high_quality_advisory;
                 const busy = !!s.id && tradingHistoryId === Number(s.id);
                 const alreadyPaper = String((s as any).status || "").toUpperCase() === "PAPER_OPEN";
                 return (
@@ -436,7 +454,7 @@ export default function AICallPanel() {
                           </span>
                           {isBuy && <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}{s.contract?.moneyness ? ` · ${s.contract.moneyness}` : ""}</span>}
                           {isBuy && (advisory
-                            ? <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-warn)]">Advisory · {(s as any).confidence_level || "LOW"}</span>
+                            ? <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", hq ? "text-[var(--color-gold)]" : "text-[var(--color-warn)]")}>{hq ? "HQ ADVISORY" : "Advisory"} · {qScore != null ? `Q${qScore}${qTier ? ` ${qTier}` : ""}` : (s as any).confidence_level || "LOW"}</span>
                             : <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-up)]">Confirmed</span>)}
                           {(s as any).strategy_switch_from && <span className="text-[9px] text-[var(--color-warn)]">SWITCH</span>}
                         </div>
