@@ -31,9 +31,11 @@ export default function MinimalHeader() {
   const active = activePreset(settings?.risk);
   const tradePlan = activeTradePlan(settings?.risk);
   const smallTargetOn = !!settings?.risk?.small_target_enabled;
+  const savedSmallTargetNet = Number((settings?.risk as any)?.small_target_net_profit ?? 350);
+  const savedSmallTargetLoss = Number((settings?.risk as any)?.small_target_max_loss ?? 100);
   const planOptionLabel = (plan: typeof TRADE_PLANS[number]) =>
     plan.mode === "small_target" || plan.id === "small_target"
-      ? `Small-target · net +₹${plan.net_target ?? 350} / max −₹${plan.net_loss ?? 100}`
+      ? `Small-target · net +₹${savedSmallTargetNet} / max −₹${savedSmallTargetLoss}`
       : `${plan.name} +${plan.target} / −${plan.stop}`;
   const planShortLabel = tradePlan
     ? (tradePlan.mode === "small_target" ? `net +₹${tradePlan.net_target ?? 350} / max −₹${tradePlan.net_loss ?? 100}` : `+${tradePlan.target} / ${tradePlan.stop}`)
@@ -179,8 +181,8 @@ export default function MinimalHeader() {
         </div>
 
         <Tip side="bottom" text={smallTargetOn
-          ? `Small-target mode is ON: net target ₹${tradePlan?.net_target ?? 350} and max net loss ₹${tradePlan?.net_loss ?? 100} after charges + two-tick slippage. Click to switch it off and return to the points plan.`
-          : "Enable Small-target mode: charge-aware net ₹350 target / max ₹100 loss, tight spread gate and faster paper exit monitoring."}>
+          ? `Small-target mode is ON: net target ₹${tradePlan?.net_target ?? savedSmallTargetNet} and max net loss ₹${tradePlan?.net_loss ?? savedSmallTargetLoss} after charges + two-tick slippage. Click to switch it off and return to the points plan.`
+          : `Enable Small-target mode using saved values: net ₹${savedSmallTargetNet} target / max ₹${savedSmallTargetLoss} loss, tight spread gate and faster paper exit monitoring.`}>
           <button
             type="button"
             onClick={() => setSmallTarget(!smallTargetOn)}

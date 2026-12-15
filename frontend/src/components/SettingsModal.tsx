@@ -319,13 +319,13 @@ export default function SettingsModal() {
                     <ToggleRow label="Small-target active" checked={!!risk.small_target_enabled} onChange={(v) => setRisk({ small_target_enabled: v })} />
                   </div>
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
-                    <NumField label="Net target" prefix="₹" value={risk.small_target_net_profit ?? 350} step={25} onChange={(n) => setRisk({ small_target_net_profit: Math.max(100, Math.min(1000, n)) })} />
-                    <NumField label="Max net loss" prefix="₹" value={risk.small_target_max_loss ?? 100} step={10} onChange={(n) => setRisk({ small_target_max_loss: Math.max(20, Math.min(500, n)) })} />
+                    <NumField label="Net target" prefix="₹" value={risk.small_target_net_profit ?? 350} step={25} onChange={(n) => setRisk({ small_target_net_profit: Number.isFinite(n) ? Math.max(1, Math.min(100000, n)) : 350 })} />
+                    <NumField label="Max net loss" prefix="₹" value={risk.small_target_max_loss ?? 100} step={10} onChange={(n) => setRisk({ small_target_max_loss: Number.isFinite(n) ? Math.max(1, Math.min(100000, n)) : 100 })} />
                     <NumField label="Spread / stop room" suffix="×" value={risk.small_target_max_spread_ratio ?? 0.6} step={0.05} onChange={(n) => setRisk({ small_target_max_spread_ratio: Math.max(0.1, Math.min(1.5, n)) })} />
                     <NumField label="Re-entry cooldown" suffix="min" value={risk.small_target_cooldown_minutes ?? 3} step={1} onChange={(n) => setRisk({ small_target_cooldown_minutes: Math.max(1, Math.min(60, n)) })} />
                   </div>
                   <div className="mt-1 text-[9.5px] text-[var(--color-dim)] leading-snug">
-                    Defaults: net ₹350 target / max ₹100 net loss. On high-premium options charges alone may exceed ₹100 and the setup is rejected. Early ignition remains manual-only; auto-entry still needs Q &gt; 55 and tier A/B only (C/D excluded).
+                    Built-in defaults: net ₹350 target / max ₹100 net loss (edit the fields above freely; e.g. 650/650). On high-premium options charges alone may exceed the loss budget and the setup is rejected. Early ignition remains manual-only; auto-entry still needs Q &gt; 55 and tier A/B only (C/D excluded).
                   </div>
                 </div>
               </div>

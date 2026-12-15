@@ -209,8 +209,10 @@ export function applyTradePlanToRisk(risk: any, plan: TradePlan): Record<string,
   const out = { ...(risk || {}) };
   if (plan.mode === "small_target" || plan.id === "small_target") {
     out.small_target_enabled = true;
-    out.small_target_net_profit = Number(plan.net_target ?? out.small_target_net_profit ?? 350);
-    out.small_target_max_loss = Number(plan.net_loss ?? out.small_target_max_loss ?? 100);
+    // Re-enabling keeps the user's saved small-target values; the static plan
+    // values (350/100) are only first-run defaults.
+    out.small_target_net_profit = Number(out.small_target_net_profit ?? plan.net_target ?? 350);
+    out.small_target_max_loss = Number(out.small_target_max_loss ?? plan.net_loss ?? 100);
     return out;
   }
   out.small_target_enabled = false;

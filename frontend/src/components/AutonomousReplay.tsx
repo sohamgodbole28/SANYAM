@@ -61,7 +61,11 @@ export default function AutonomousReplay() {
 
   const dataset = chronological.find((d) => d.date === date && d.source === "upstox_1m")
     || chronological.find((d) => d.date === date);
-  const decisionMode: "5m" | "1m" | "hybrid" | "custom" = ((settings?.risk as any)?.decision_mode || "5m");
+  const liveRisk: any = settings?.risk || {};
+  const smallTargetOn = !!liveRisk.small_target_enabled;
+  const smallTargetNet = Number(liveRisk.small_target_net_profit ?? 350);
+  const smallTargetLoss = Number(liveRisk.small_target_max_loss ?? 100);
+  const decisionMode: "5m" | "1m" | "hybrid" | "custom" = (liveRisk.decision_mode || "5m");
   const decisionMinutes = Number((settings?.risk as any)?.decision_minutes || (decisionMode === "1m" ? 1 : 5));
   const deep: any = settings?.ai?.deep;
   const aiConfigured = !!settings?.ai?.enabled && (
@@ -119,6 +123,12 @@ export default function AutonomousReplay() {
       daily_max_loss: dl,
       decision_mode: decisionMode,
       decision_minutes: decisionMinutes,
+      small_target_enabled: smallTargetOn,
+      small_target_net_profit: smallTargetNet,
+      small_target_max_loss: smallTargetLoss,
+      small_target_max_spread_ratio: Number(liveRisk.small_target_max_spread_ratio ?? 0.6),
+      small_target_min_stop_points: Number(liveRisk.small_target_min_stop_points ?? 0.1),
+      small_target_cooldown_minutes: Number(liveRisk.small_target_cooldown_minutes ?? 3),
     };
     const result = await runDatasetPractice([ds.id], constraints, cap, aiAudit);
     if (!result) {
@@ -248,6 +258,13 @@ export default function AutonomousReplay() {
             </p>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
+            <Tip text={smallTargetOn
+              ? `Replay Studio is using Small-target mode from live settings: net target ₹${smallTargetNet} / max net loss ₹${smallTargetLoss} (A/B-tier auto-entry rule). Change it from the header button or Settings.`
+              : "Replay Studio is using the selected profile's points target/stop. Enable Small-target in the header/Settings to replay with charge-aware net rupee target/loss."}>
+              <Chip tone={smallTargetOn ? "warn" : "muted"}>
+                {smallTargetOn ? `SMALL-TARGET ON · NET ₹${smallTargetNet} / MAX ₹${smallTargetLoss}` : "SMALL-TARGET OFF"}
+              </Chip>
+            </Tip>
             <select className="select !w-auto !py-1.5 !text-[11px]" title="Tested profile for this replay." value={presetId} onChange={(e) => setPresetId(e.target.value)}>
               {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
