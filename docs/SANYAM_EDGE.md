@@ -111,3 +111,23 @@ and are not presented as a reliable edge.
   the last saved session marked `STALE · NO LIVE DATA` and returns a safe
   `NO_TRADE` (HTTP 200) instead of crashing; all entries stay blocked until the
   token is refreshed.
+
+
+## Second-half setup finder (added 15 Dec)
+
+Because the morning dip edge failed in the afternoon, the second half now has
+its own finder (`scalp_pm_enabled`, off by default):
+
+- **PM Momentum Drive** — 30-minute expansion ≥0.4% in the VWAP direction
+  (12:30–14:30, long-only in the current implementation).
+- **PM VWAP Reclaim / Breakdown** — completed close back through session VWAP
+  with 9/21 EMA alignment and RSI confirmation.
+- Fast 498-session research screen: afternoon VWAP reclaim with 90-minute hold
+  produced 123 one-position trades, +₹231 mean, PF 1.28, both halves positive;
+  afternoon range breakout was rejected (negative).
+- **Actual option-engine validation (2026 sessions, 189 days, 1 lot, full
+  charges):** 74 trades, 45.9% win, **+₹24,468**, PF **1.36**, max DD ₹11,629,
+  first half +₹18,539 / second half +₹5,930 (both positive). This is the first
+  afternoon result that held in the actual engine; a one-click profile
+  **Second-Half Setup Finder** is now available. It remains paper-only and
+  needs a full multi-year/forward check before being treated as proven.

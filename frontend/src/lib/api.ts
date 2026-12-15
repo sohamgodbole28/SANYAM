@@ -71,6 +71,10 @@ export const api = {
     request<any>("/api/settings/test-ai", { method: "POST", body: JSON.stringify(body) }),
   listModels: (body: any) =>
     request<any>("/api/settings/list-models", { method: "POST", body: JSON.stringify(body) }),
+  persona: () => request<any>("/api/persona"),
+  personaRun: () => request<any>("/api/persona/run", { method: "POST" }),
+  personaTest: (body: any = {}) =>
+    request<any>("/api/persona/test", { method: "POST", body: JSON.stringify(body) }),
   resetDaily: () => request<any>("/api/daily/reset", { method: "POST" }),
   lockDaily: () => request<any>("/api/daily/lock", { method: "POST" }),
   brokerStatus: () => request<any>("/api/broker/status"),

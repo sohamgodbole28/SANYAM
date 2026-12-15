@@ -21,6 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from backend.ai.providers import PROVIDER_INFO, list_models, test_connection
+from backend.ai.persona import get_persona_state, persona_loop, run_persona
 from backend.market.calendar import IST, nifty_expiries, session_phase
 from backend.market.news import fetch_news
 from backend.market.providers import market_service
@@ -77,16 +78,18 @@ log = logging.getLogger("niftysignal")
 _scan_lock = asyncio.Lock()
 _monitor_task: asyncio.Task | None = None
 _auto_task: asyncio.Task | None = None
+_persona_task: asyncio.Task | None = None
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     ensure_db()
-    global _monitor_task, _auto_task
+    global _monitor_task, _auto_task, _persona_task
     ensure_session()
     feed_v3.start()
     _monitor_task = asyncio.create_task(_monitor_loop())
     _auto_task = asyncio.create_task(autonomous_loop())
+    _persona_task = asyncio.create_task(persona_loop())
 
     async def warm():
         try:
@@ -100,6 +103,8 @@ async def lifespan(app: FastAPI):
         _monitor_task.cancel()
     if _auto_task:
         _auto_task.cancel()
+    if _persona_task:
+        _persona_task.cancel()
     await feed_v3.stop()
 
 
@@ -217,6 +222,7 @@ async def state(
             "paper_trade_history": paper.get("trade_history") or [],
             "paper_session": session_summary(paper.get("account")),
             "latest_decision": get_latest(20),
+            "persona": get_persona_state(),
             "daily": lock,
             "settings": get_settings(redact=True),
             "expiries": nifty_expiries(datetime.now(IST).date(), 6),
@@ -585,20 +591,21 @@ async def providers() -> dict[str, Any]:
 @app.post("/api/settings/test-ai")
 async def test_ai(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
     role = payload.get("role")
-    stored = get_settings(redact=False).get("ai") or {}
+    root = get_settings(redact=False)
+    stored = (root.get("ai") or {}) if role in {"fast", "deep"} else ({"persona": root.get("persona") or {}} if role == "persona" else {})
     if payload.get("config"):
         cfg = dict(payload["config"])
         # The UI deliberately shows a masked key. Resolve the real stored key
         # instead of sending bullets in an async HTTP header.
-        if role in {"fast", "deep"}:
+        if role in {"fast", "deep", "persona"}:
             real_key = (stored.get(role) or {}).get("api_key") or ""
             incoming = str(cfg.get("api_key") or "")
             if not incoming or "•" in incoming or ("..." in incoming and len(incoming) < 24):
                 cfg["api_key"] = real_key
-    elif role in {"fast", "deep"}:
-        cfg = stored[role]
+    elif role in {"fast", "deep", "persona"}:
+        cfg = stored.get(role) or {}
     else:
-        raise HTTPException(400, "Provide role='fast'|'deep' or a config object.")
+        raise HTTPException(400, "Provide role='fast'|'deep'|'persona' or a config object.")
     return await test_connection(cfg)
 
 
@@ -608,22 +615,45 @@ async def test_ai(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
 @app.post("/api/settings/list-models")
 async def list_models_endpoint(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
     role = payload.get("role")
-    stored = get_settings(redact=False).get("ai") or {}
+    root = get_settings(redact=False)
+    stored = (root.get("ai") or {}) if role in {"fast", "deep"} else ({"persona": root.get("persona") or {}} if role == "persona" else {})
     if payload.get("config"):
         cfg = dict(payload["config"])
-        if role in {"fast", "deep"}:
+        if role in {"fast", "deep", "persona"}:
             real_key = (stored.get(role) or {}).get("api_key") or ""
             incoming = str(cfg.get("api_key") or "")
             if not incoming or "•" in incoming or ("..." in incoming and len(incoming) < 24):
                 cfg["api_key"] = real_key
-    elif role in {"fast", "deep"}:
-        cfg = stored[role]
+    elif role in {"fast", "deep", "persona"}:
+        cfg = stored.get(role) or {}
     else:
-        raise HTTPException(400, "Provide role='fast'|'deep' or a config object.")
+        raise HTTPException(400, "Provide role='fast'|'deep'|'persona' or a config object.")
     try:
         return await list_models(cfg)
     except Exception as exc:
         raise HTTPException(400, str(exc))
+
+
+@app.get("/api/persona")
+async def persona_status() -> dict[str, Any]:
+    return get_persona_state()
+
+
+@app.post("/api/persona/run")
+async def persona_run() -> dict[str, Any]:
+    return await run_persona(force=True, origin="manual")
+
+
+@app.post("/api/persona/test")
+async def persona_test(payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+    root = get_settings(redact=False)
+    cfg = dict(payload.get("config") or root.get("persona") or {})
+    if payload.get("config"):
+        real_key = (root.get("persona") or {}).get("api_key") or ""
+        incoming = str(cfg.get("api_key") or "")
+        if not incoming or "•" in incoming or ("..." in incoming and len(incoming) < 24):
+            cfg["api_key"] = real_key
+    return await test_connection(cfg)
 
 
 _upstox_states: dict[str, float] = {}
@@ -922,7 +952,10 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
                         "scalp_dip_entry_end", "scalp_dip_target_points", "scalp_dip_sl_points",
                         "scalp_drive_enabled", "scalp_drive_lookback", "scalp_drive_min_rise_pct",
                         "scalp_drive_entry_start", "scalp_drive_entry_end", "scalp_drive_target_points",
-                        "scalp_drive_sl_points"):
+                        "scalp_drive_sl_points", "show_advisory_calls", "advisory_min_confidence",
+                        "scalp_pm_enabled", "scalp_pm_entry_start", "scalp_pm_entry_end",
+                        "scalp_pm_min_move_pct", "scalp_pm_vwap_margin_atr", "scalp_pm_target_points",
+                        "scalp_pm_sl_points"):
                 if key in patch and patch[key] is not None:
                     run_constraints[key] = patch[key]
             if isinstance(patch.get("setup_min"), dict):

@@ -100,6 +100,16 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_drive_entry_end": "14:30",
     "scalp_drive_target_points": 80.0,
     "scalp_drive_sl_points": 40.0,
+    "show_advisory_calls": True,
+    "advisory_min_confidence": 35.0,
+    # Second-half setup finder (afternoon VWAP reclaim + momentum expansion)
+    "scalp_pm_enabled": False,
+    "scalp_pm_entry_start": "12:30",
+    "scalp_pm_entry_end": "14:30",
+    "scalp_pm_min_move_pct": 0.4,
+    "scalp_pm_vwap_margin_atr": 0.15,
+    "scalp_pm_target_points": 60.0,
+    "scalp_pm_sl_points": 40.0,
 }
 
 _SIDE_OPTION = {"bullish": "CE", "bearish": "PE"}
@@ -1266,6 +1276,109 @@ def _afternoon_drive_candidate(view: dict[str, Any], side: str, constraints: dic
     return cand
 
 
+def _second_half_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
+                           base_blocked: list[str], ctx: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any] | None:
+    """Second-half setup finder (afternoon only).
+
+    Two afternoon techniques are evaluated on the completed 5m bar:
+    * PM Momentum Drive — a >=0.4% 30-minute expansion in the direction of VWAP.
+    * PM VWAP Reclaim — a confirmed close back through session VWAP with 9/21 EMA
+      alignment and RSI confirmation.
+    It exists because the morning dip/reversal edge does not carry into the
+    afternoon; this finder has its own entry window, scoring and exits.
+    """
+    if not constraints.get("scalp_pm_enabled"):
+        return None
+    bars = view["bars"]
+    if not view.get("bar_complete", True):
+        bars = bars[:-1]
+    look = 6
+    if len(bars) < look + 3:
+        return None
+    now_hm = _hm((snap.get("session") or {}).get("ist_time"))
+    if not _in_clock_range(now_hm, constraints.get("scalp_pm_entry_start") or "12:30",
+                           constraints.get("scalp_pm_entry_end") or "14:30"):
+        return None
+    last = bars[-1]; prev = bars[-2]
+    price = float(last["c"]); prev_c = float(prev["c"])
+    spot_now = _f(view.get("spot")) or price
+    atr = _f(view.get("atr"))
+    e9, e21 = _f(view.get("e9")), _f(view.get("e21"))
+    rsi = view.get("rsi")
+    adx = view.get("adx")
+    # session VWAP series on the same bars (spot proxy; live futures VWAP is in view)
+    tps = [(float(b["h"]) + float(b["l"]) + float(b["c"])) / 3.0 for b in bars]
+    vwaps = []
+    csum = 0.0
+    for j, tp in enumerate(tps):
+        csum += tp
+        vwaps.append(csum / (j + 1))
+    vw, vw_prev = vwaps[-1], vwaps[-2]
+    if view.get("vwap"):
+        vw = _f(view.get("vwap"), vw)
+    min_move = _f(constraints.get("scalp_pm_min_move_pct"), 0.4)
+    ret = (price / float(bars[-1 - look]["c"]) - 1) * 100
+    tech = None
+    score = 0.0
+    tag = ""
+    logic = ""
+    trigger_name = ""
+    # PM Momentum Drive: long-only, aligned with VWAP.
+    if side == "bullish" and ret >= min_move and price > vw:
+        tech = "pm_drive"
+        tag = "PM DRIVE"
+        trigger_name = "PM DRIVE HIGH"
+        logic = f"Afternoon 30m expansion {ret:.2f}% with price above VWAP; momentum continuation."
+        score = 68 + min(18, (ret - min_move) * 28)
+        if rsi is not None and rsi >= 55:
+            score += 5
+        if adx is not None and adx >= 20:
+            score += 4
+    # PM VWAP reclaim (both directions) needs a crossover and EMA alignment.
+    margin = _f(constraints.get("scalp_pm_vwap_margin_atr"), 0.15) * (atr or 0.0)
+    if tech is None and side == "bullish" and price > vw + margin and prev_c <= vw_prev and e9 and e21 and e9 > e21 and (rsi is None or rsi >= 50):
+        tech = "pm_vwap_reclaim"
+        tag = "PM RECLAIM"
+        trigger_name = "VWAP RECLAIM HIGH"
+        logic = f"Afternoon VWAP reclaim above {vw:.2f} with EMA 9/21 bullish alignment."
+        score = 64 + min(14, max(0.0, (price - vw) / max(atr or 1, 1)) * 8) + (5 if rsi is not None and rsi >= 55 else 0)
+    if tech is None and side == "bearish" and price < vw - margin and prev_c >= vw_prev and e9 and e21 and e9 < e21 and (rsi is None or rsi <= 50):
+        tech = "pm_vwap_reclaim"
+        tag = "PM RECLAIM"
+        trigger_name = "VWAP RECLAIM LOW"
+        logic = f"Afternoon VWAP breakdown below {vw:.2f} with EMA 9/21 bearish alignment."
+        score = 64 + min(14, max(0.0, (vw - price) / max(atr or 1, 1)) * 8) + (5 if rsi is not None and rsi <= 45 else 0)
+    if tech is None:
+        return None
+    blocked = list(base_blocked)
+    if atr is None or atr <= 0:
+        blocked.append("ATR not available for the second-half stop.")
+    score = int(max(0, min(94, round(score))))
+    sl_pts = _f(constraints.get("scalp_pm_sl_points"), 40.0)
+    tgt_pts = _f(constraints.get("scalp_pm_target_points"), 60.0)
+    sign = 1 if side == "bullish" else -1
+    spot_sl = spot_now - sign * (sl_pts / 0.55)
+    name = "PM Momentum Drive" if tech == "pm_drive" else ("PM VWAP Reclaim" if side == "bullish" else "PM VWAP Breakdown")
+    cand = _make_candidate(
+        view, side, "scalp_pm", name, tag, logic, trigger_name, price, spot_sl,
+        constraints, ctx, blocked, None,
+        {"setup_style": "second_half", "technique": tech,
+         "move_pct": round(ret, 3), "vwap": round(vw, 2),
+         "target_points": tgt_pts, "sl_points": sl_pts},
+    )
+    cand["score"] = score
+    cand["confluence"] = {**(cand.get("confluence") or {}), "score": score}
+    cand["parts"] = {**(cand.get("parts") or {}),
+        "technique": {"points": 8, "max": 10, "note": f"{name}: {logic}"},
+        "session_time": {"points": 6, "max": 6, "note": "Second-half window (12:30–14:30 IST)."},
+        "vwap": {"points": 6 if ((side == "bullish" and price > vw) or (side == "bearish" and price < vw)) else 2,
+                  "max": 6, "note": f"Price {price:.1f} vs session VWAP {vw:.2f}."},
+        "momentum": {"points": 5 if rsi is not None and ((side == "bullish" and rsi >= 50) or (side == "bearish" and rsi <= 50)) else 3,
+                      "max": 5, "note": f"RSI {rsi:.1f}; ADX {adx:.1f}." if rsi is not None and adx is not None else "Momentum warm-up."},
+    }
+    return cand
+
+
 def _strategy_registry(constraints: dict[str, Any]):
     return [
         ("scalp_pullback", "9/21 EMA Pullback", _pullback_candidate, True, constraints.get("scalp_pullback_enabled", True)),
@@ -1274,6 +1387,7 @@ def _strategy_registry(constraints: dict[str, Any]):
         ("scalp_h2", "20 EMA Second Pullback (H2/L2)", _h2_candidate, False, constraints.get("scalp_h2_enabled", False)),
         ("scalp_dip", "SANYAM Dip Reversal (Long)", _dip_reversal_candidate, True, constraints.get("scalp_dip_enabled", False)),
         ("scalp_drive", "SANYAM Afternoon Drive (Long)", _afternoon_drive_candidate, True, constraints.get("scalp_drive_enabled", False)),
+        ("scalp_pm", "Second-Half Setup Finder", _second_half_candidate, True, constraints.get("scalp_pm_enabled", False)),
         ("scalp_orb", "ORB 15m", _orb_candidate, False, constraints.get("scalp_orb_enabled", False)),
         ("scalp_vwap", "VWAP Reclaim", _vwap_candidate, False, constraints.get("scalp_vwap_enabled", False)),
         ("scalp_midday_box", "Midday Range Breakout", _midday_box_candidate, False, constraints.get("scalp_midday_box_enabled", False)),
@@ -1325,6 +1439,8 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
                     f"15m HTF neutral: needs score ≥ {neutral_floor:.0f} (now {c['score']})."
                 )
     out.sort(key=lambda c: c["score"], reverse=True)
+    advisory_floor = _f(constraints.get("advisory_min_confidence"), 35.0)
+    show_advisory = bool(constraints.get("show_advisory_calls", True))
     board: list[dict[str, Any]] = []
     for sid, name, fn, needs_snap, enabled in registry:
         if not enabled:
@@ -1336,12 +1452,15 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
             continue
         best = max(cands, key=lambda c: c["score"])
         blocked = best.get("blocked_reasons") or []
-        if blocked:
-            state, reason = "BLOCKED", blocked[0]
-        elif best["score"] < floor:
-            state, reason = "BLOCKED", f"score {best['score']} below {floor:.0f}"
-        else:
+        if not blocked and best["score"] >= floor:
             state, reason = "ACTIVE", "setup valid"
+        elif show_advisory and best["score"] >= advisory_floor:
+            state = "ADVISORY"
+            reason = blocked[0] if blocked else f"score {best['score']} below {floor:.0f} — advisory only"
+        elif blocked:
+            state, reason = "BLOCKED", blocked[0]
+        else:
+            state, reason = "BLOCKED", f"score {best['score']} below {floor:.0f}"
         board.append({
             "strategy_id": sid, "name": name, "state": state,
             "side": best["side"], "score": best["score"], "reason": reason,
@@ -1653,6 +1772,7 @@ def generate_scalp_signal(
             "action": "NO_TRADE", "direction": None, "setup": None, "contract": None,
             "confidence": 0, "confidence_kind": "preopen", "candidates": [],
             "strategy_board": pre_board, "active_strategy": None,
+            "confirmed": False, "call_tier": "no_trade", "confidence_level": "NONE",
             "bar_complete": view.get("bar_complete", True),
             "context": ctx, "confluence": {"score": ctx["score"], "tier": ctx["tier"], "passed": ctx["passed"], "total": ctx["total"], "failed": ctx["failed"]},
             "no_trade_reasons": [reason],
@@ -1666,12 +1786,20 @@ def generate_scalp_signal(
     view = _view(snap, constraints)
     candidates, board = evaluate_scalp_detailed(snap, constraints, daily_locked, daily_lock_reason)
     floor = _f(constraints.get("min_confidence"), 62.0)
+    advisory_floor = _f(constraints.get("advisory_min_confidence"), 35.0)
+    show_advisory = bool(constraints.get("show_advisory_calls", True))
+    global_blocked = _base_blocked(snap, view, constraints, daily_locked, daily_lock_reason)
 
     def passes(c: dict[str, Any]) -> bool:
         return not c["blocked_reasons"] and c["score"] >= floor
 
-    allowed = [c for c in candidates if passes(c)]
-    best = allowed[0] if allowed else None
+    confirmed_pool = [c for c in candidates if passes(c)]
+    advisory_pool: list[dict[str, Any]] = []
+    if not confirmed_pool and show_advisory and not global_blocked:
+        advisory_pool = [c for c in candidates if c["score"] >= advisory_floor]
+    is_confirmed = bool(confirmed_pool)
+    pool = confirmed_pool if is_confirmed else advisory_pool
+    best = pool[0] if pool else None
     event_risk = snap.get("event_risk") or {}
     no_trade_reasons: list[str] = []
     warnings: list[str] = []
@@ -1719,7 +1847,7 @@ def generate_scalp_signal(
     contract = None
     contract_errors: list[str] = []
     chosen = best
-    for cand in allowed:
+    for cand in pool:
         ctry = choose_scalp_contract(snap, cand, constraints)
         if ctry and not ctry.get("error"):
             chosen, contract = cand, ctry
@@ -1762,13 +1890,28 @@ def generate_scalp_signal(
     confidence = int(min(96, best["score"]))
     if _f(contract.get("spread_pct")) > 1.2:
         confidence = max(0, confidence - 2)
+    if is_confirmed:
+        confidence_level = "HIGH" if confidence >= 80 else "MEDIUM"
+        call_tier = "confirmed"
+        advisory_reasons: list[str] = []
+    else:
+        confidence_level = "LOW" if confidence >= 50 else "SPECULATIVE"
+        call_tier = "advisory"
+        advisory_reasons = list(best.get("blocked_reasons") or [])
+        if confidence < floor:
+            advisory_reasons.append(
+                f"Score {confidence}/100 is below the {floor:.0f} confirmed-entry threshold."
+            )
+        warnings = list(best.get("warnings") or [])
+        warnings.insert(0, "ADVISORY ONLY: lower-confidence setup. Not auto-traded and no alert is fired; review every filter before choosing to paper-trade manually.")
     for b in board:
         if b.get("strategy_id") == best.get("setup_id"):
             b["chosen"] = True
+            b["call_tier"] = call_tier
     active_strategy = {
         "strategy_id": best.get("setup_id"), "name": best.get("name"),
         "side": best.get("side"), "score": best.get("score"),
-        "trigger": best.get("trigger_level"),
+        "trigger": best.get("trigger_level"), "call_tier": call_tier,
     }
     return {
         "action": f"BUY_{best['option_type']}",
@@ -1779,7 +1922,11 @@ def generate_scalp_signal(
         "bar_complete": view.get("bar_complete", True),
         "contract": contract,
         "confidence": confidence,
+        "confidence_level": confidence_level,
         "confidence_kind": "setup",
+        "confirmed": bool(is_confirmed),
+        "call_tier": call_tier,
+        "advisory_reasons": advisory_reasons,
         "hypothesis": _scalp_hypothesis(snap, view, best.get("context") or {}, best, constraints, contract),
         "confidence_breakdown": best["parts"],
         "context": best.get("context"),
@@ -1791,7 +1938,7 @@ def generate_scalp_signal(
         "entry_zone": {"low": entry_low, "high": entry_high, "suggested": entry},
         "candidates": candidates,
         "no_trade_reasons": [],
-        "warnings": list(best.get("warnings") or []),
+        "warnings": warnings if warnings else list(best.get("warnings") or []),
         "constraints": constraints,
         "decision_mode": constraints.get("decision_mode") or "5m",
         "generated_at": datetime.now(IST).isoformat(),

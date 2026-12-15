@@ -55,6 +55,8 @@ def annotate_strategy_switch(signal: dict[str, Any], paper_sessions_ref: Any = N
             and (x.get("setup") or {}).get("setup_id")
             and x.get("id") != sig_id
             and not x.get("duplicate_of")
+            and x.get("confirmed", True) is not False
+            and x.get("call_tier") != "advisory"
             and str(x.get("created_at") or "")[:10] == today
         ]
         if not prev_buys or not cur_id:
@@ -162,6 +164,9 @@ async def execute_scan(
         "generated_at": signal.get("generated_at"),
         "bar_complete": signal.get("bar_complete", True),
         "active_strategy": signal.get("active_strategy"),
+        "confirmed": signal.get("confirmed"),
+        "call_tier": signal.get("call_tier"),
+        "confidence_level": signal.get("confidence_level"),
     }
     if fast:
         signal.setdefault("warnings", []).insert(
@@ -187,7 +192,13 @@ async def execute_scan(
     # Every scan re-evaluates all enabled strategies. The switch note is only
     # computed when a call is about to be persisted, so 5-second fast probes do
     # not spam the audit log with the same handoff.
-    if persist and signal.get("action", "").startswith("BUY") and signal.get("contract"):
+    if (
+        persist
+        and signal.get("action", "").startswith("BUY")
+        and signal.get("contract")
+        and signal.get("confirmed", True) is not False
+        and signal.get("call_tier") != "advisory"
+    ):
         annotate_strategy_switch(signal, paper_sessions)
 
     # --- Same-setup cooldown -------------------------------------------

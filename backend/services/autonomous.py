@@ -59,18 +59,24 @@ def _signal_key(signal: dict) -> tuple:
 
 
 async def _persist_signal(signal: dict, origin: str) -> dict:
-    try:
-        from backend.services.signals import annotate_strategy_switch
-        annotate_strategy_switch(signal)
-    except Exception:
-        pass
+    if signal.get("confirmed", True) is not False and signal.get("call_tier") != "advisory":
+        try:
+            from backend.services.signals import annotate_strategy_switch
+            annotate_strategy_switch(signal)
+        except Exception:
+            pass
     signal_id = await asyncio.to_thread(save_signal, signal)
     signal["id"] = signal_id
     signal["persisted"] = True
     await asyncio.to_thread(update_signal_ai, signal_id, signal)
     await asyncio.to_thread(log_scan_event, "scan", f"{signal.get('action')} {signal.get('confidence')} {origin}")
     try:
-        log_event("signal_confirmed", f"#{signal_id} {signal.get('action')}", origin=origin, signal_id=signal_id)
+        advisory = signal.get("confirmed", True) is False or signal.get("call_tier") == "advisory"
+        log_event(
+            "advisory_call" if advisory else "signal_confirmed",
+            f"#{signal_id} {signal.get('action')} {signal.get('confidence', '')}".strip(),
+            origin=origin, signal_id=signal_id,
+        )
         from backend.services import paper_sessions
         paper_sessions.log_decision(signal, origin)
     except Exception:
@@ -84,6 +90,8 @@ async def _persist_signal(signal: dict, origin: str) -> dict:
 
 
 async def _try_entry(signal: dict, mode: str) -> dict:
+    if signal.get("confirmed", True) is False or signal.get("call_tier") == "advisory":
+        return {"ok": False, "error": "advisory calls are never auto-traded; place manually if you accept the risk"}
     latest = get_settings(redact=False)
     if str((latest.get("paper") or {}).get("mode") or "manual") != mode:
         return {"ok": False, "error": "paper mode changed during the scan"}
@@ -184,6 +192,14 @@ async def autonomous_loop() -> None:
                 continue
 
             if fast:
+                confirmed = signal.get("confirmed", True) is not False and signal.get("call_tier") != "advisory"
+                if not confirmed:
+                    # Advisory calls are shown and persisted for the user, but
+                    # never auto-entered and never require the two-probe gate.
+                    _pending_key = None
+                    signal = await _persist_signal(signal, "instant_advisory")
+                    await asyncio.sleep(1)
+                    continue
                 key = _signal_key(signal)
                 if key != _pending_key:
                     if _pending_key is not None:
@@ -214,7 +230,14 @@ async def autonomous_loop() -> None:
                 continue
 
             # candle_close, autonomous mode: execute_scan has already persisted it.
-            if mode == "autonomous":
+            advisory = signal.get("confirmed", True) is False or signal.get("call_tier") == "advisory"
+            if advisory:
+                log_event(
+                    "advisory_call",
+                    f"#{signal.get('id')} {signal.get('action')} {signal.get('confidence')}/100",
+                    mode=mode, signal_id=signal.get("id"),
+                )
+            if mode == "autonomous" and not advisory:
                 res = await _try_entry(signal, mode)
                 if res.get("ok"):
                     log_event("auto_entry", str(signal.get("contract", {}).get("contract_label") or "paper entry"),

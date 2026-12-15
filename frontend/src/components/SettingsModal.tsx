@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, Check, Database, KeyRound, Loader2, PlugZap, RefreshCw, RotateCcw,
+  AlertTriangle, Bot, Check, Database, KeyRound, Loader2, PlugZap, RefreshCw, RotateCcw,
   Save, Settings2, ShieldCheck, X, XCircle,
 } from "lucide-react";
 import clsx from "clsx";
@@ -61,19 +61,34 @@ export default function SettingsModal() {
   const {
     settingsOpen, setSettingsOpen, settings, saveSettings, fetchState, snapshot,
     resetDaily, upstoxLoginUrl, testUpstox, chainArchive, fetchChainArchive, captureChain, applyPreset,
+    providers, fetchProviders, testAI, listModels, settingsTab, setSettingsTab,
   } = useStore();
-  const [tab, setTab] = useState<"strategy" | "data" | "paper">("strategy");
+  const [tab, setTabState] = useState<"strategy" | "data" | "persona" | "paper">("strategy");
+  const setTab = (t: any) => { setTabState(t); setSettingsTab(t); };
   const [draft, setDraft] = useState<any>(null);
   const [saving, setSaving] = useState(false);
   const [upstoxTesting, setUpstoxTesting] = useState(false);
   const [upstoxConnecting, setUpstoxConnecting] = useState(false);
   const [upstoxResult, setUpstoxResult] = useState<any>(null);
   const [capturingChain, setCapturingChain] = useState(false);
+  const [personaTesting, setPersonaTesting] = useState(false);
+  const [personaResult, setPersonaResult] = useState<any>(null);
+  const [personaModels, setPersonaModels] = useState<string[]>([]);
   const draftInitialized = useRef(false);
 
   useEffect(() => {
+    if (settingsOpen) setTabState(settingsTab || "strategy");
+  }, [settingsOpen, settingsTab]);
+
+  useEffect(() => {
     if (settingsOpen && settings && !draftInitialized.current) {
-      setDraft(clone(settings));
+      const copied: any = clone(settings);
+      copied.persona = copied.persona || {
+        enabled: false, name: "Aarav", provider: "openai", model: "gpt-4o-mini",
+        base_url: "", api_key: "", temperature: 0.25, max_tokens: 420,
+        interval_seconds: 120, max_calls_per_day: 120, only_market_hours: true,
+      };
+      setDraft(copied);
       draftInitialized.current = true;
     }
     if (!settingsOpen) draftInitialized.current = false;
@@ -81,7 +96,8 @@ export default function SettingsModal() {
 
   useEffect(() => {
     if (settingsOpen && tab === "data") fetchChainArchive();
-  }, [settingsOpen, tab, fetchChainArchive]);
+    if (settingsOpen && tab === "persona" && Object.keys(providers || {}).length === 0) fetchProviders();
+  }, [settingsOpen, tab, fetchChainArchive, fetchProviders, providers]);
 
   if (!settingsOpen || !draft) return null;
 
@@ -91,6 +107,29 @@ export default function SettingsModal() {
 
   function setRisk(patch: Record<string, any>) {
     setDraft((d: any) => ({ ...d, risk: { ...d.risk, ...patch } }));
+  }
+
+  function setPersona(patch: Record<string, any>) {
+    setDraft((d: any) => ({ ...d, persona: { ...(d.persona || {}), ...patch } }));
+  }
+
+  function changePersonaProvider(provider: string) {
+    const info: any = (providers as any)?.[provider] || {};
+    setPersonaModels([]);
+    setPersona({ provider, base_url: info.base_url || "", model: (info.models || [])[0] || "" });
+  }
+
+  async function testPersona() {
+    setPersonaTesting(true);
+    setPersonaResult(null);
+    const res = await testAI("persona", draft.persona);
+    setPersonaResult(res);
+    setPersonaTesting(false);
+  }
+
+  async function loadPersonaModels() {
+    const res = await listModels("persona", draft.persona);
+    if (res?.models?.length) setPersonaModels(res.models.map((m: any) => typeof m === "string" ? m : m.id));
   }
 
   async function usePreset(p: any) {
@@ -128,7 +167,7 @@ export default function SettingsModal() {
 
   async function save() {
     setSaving(true);
-    const ok = await saveSettings({ risk: draft.risk, broker: draft.broker, ui: draft.ui });
+    const ok = await saveSettings({ risk: draft.risk, broker: draft.broker, ui: draft.ui, persona: draft.persona });
     setSaving(false);
     if (ok) {
       setSettingsOpen(false);
@@ -154,6 +193,7 @@ export default function SettingsModal() {
           {[
             { id: "strategy", label: "Strategy & Risk", icon: <ShieldCheck size={12} /> },
             { id: "data", label: "Data & Feed", icon: <Database size={12} /> },
+            { id: "persona", label: "Persona", icon: <Bot size={12} /> },
             { id: "paper", label: "Paper & Alerts", icon: <KeyRound size={12} /> },
           ].map((t) => (
             <button key={t.id} onClick={() => setTab(t.id as any)} className={clsx("px-3 py-2 text-[11.5px] font-semibold flex items-center gap-1.5 border-b-2", tab === t.id ? "text-[var(--color-fg)] border-[var(--color-gold)]" : "text-[var(--color-dim)] border-transparent")}>
@@ -246,6 +286,7 @@ export default function SettingsModal() {
                   <ToggleRow label="H2/L2 20 EMA" checked={!!risk.scalp_h2_enabled} onChange={(v) => setRisk({ scalp_h2_enabled: v })} />
                   <ToggleRow label="SANYAM dip reversal" checked={!!risk.scalp_dip_enabled} onChange={(v) => setRisk({ scalp_dip_enabled: v })} />
                   <ToggleRow label="SANYAM afternoon drive" checked={!!risk.scalp_drive_enabled} onChange={(v) => setRisk({ scalp_drive_enabled: v })} />
+                  <ToggleRow label="Second-half setup finder" checked={!!risk.scalp_pm_enabled} onChange={(v) => setRisk({ scalp_pm_enabled: v })} />
                   <ToggleRow label="VWAP reclaim" checked={!!risk.scalp_vwap_enabled} onChange={(v) => setRisk({ scalp_vwap_enabled: v })} />
                   <ToggleRow label="Midday box" checked={!!risk.scalp_midday_box_enabled} onChange={(v) => setRisk({ scalp_midday_box_enabled: v })} />
                 </div>
@@ -257,7 +298,15 @@ export default function SettingsModal() {
                   <NumField label="Drive stop" suffix="pts" value={risk.scalp_drive_sl_points} step={5} onChange={(n) => setRisk({ scalp_drive_sl_points: n })} />
                   <NumField label="Drive target" suffix="pts" value={risk.scalp_drive_target_points} step={5} onChange={(n) => setRisk({ scalp_drive_target_points: n })} />
                   <NumField label="Max hold" suffix="min" value={risk.max_hold_minutes} step={15} onChange={(n) => setRisk({ max_hold_minutes: n })} />
-                  <div className="text-[9.5px] leading-snug text-[var(--color-dim)] col-span-2 md:col-span-4">SANYAM research: morning dip reversal holds ~2h; afternoon drive holds into the close. Wide stop, one lot, paper only.</div>
+                  <NumField label="PM move min" suffix="%" value={risk.scalp_pm_min_move_pct} step={0.05} onChange={(n) => setRisk({ scalp_pm_min_move_pct: n })} />
+                  <NumField label="PM stop" suffix="pts" value={risk.scalp_pm_sl_points} step={5} onChange={(n) => setRisk({ scalp_pm_sl_points: n })} />
+                  <NumField label="PM target" suffix="pts" value={risk.scalp_pm_target_points} step={5} onChange={(n) => setRisk({ scalp_pm_target_points: n })} />
+                  <NumField label="Advisory floor" suffix="/100" value={risk.advisory_min_confidence} step={1} onChange={(n) => setRisk({ advisory_min_confidence: Math.max(0, Math.min(61, n)) })} />
+                  <div className="col-span-2 md:col-span-4 flex flex-wrap items-center gap-3">
+                    <ToggleRow label="Show low-confidence advisory calls" checked={risk.show_advisory_calls !== false} onChange={(v) => setRisk({ show_advisory_calls: v })} />
+                    <span className="text-[9.5px] text-[var(--color-dim)]">Advisory calls are never auto-traded or alerted; Paper Trade remains manual for them.</span>
+                  </div>
+                  <div className="text-[9.5px] leading-snug text-[var(--color-dim)] col-span-2 md:col-span-4">SANYAM research: morning dip reversal holds ~2h; afternoon drive/second-half finder uses 12:30–14:30 VWAP reclaim or momentum expansion. Wide stop, one lot, paper only.</div>
                 </div>
               </div>
 
@@ -337,6 +386,80 @@ export default function SettingsModal() {
               </div>
             </div>
           )}
+
+          {tab === "persona" && (() => {
+            const pcfg = draft.persona || {};
+            const pInfo: any = (providers as any)?.[pcfg.provider] || {};
+            const models: string[] = Array.from(new Set([
+              ...(personaModels || []),
+              ...((pInfo.models || []) as string[]),
+            ]));
+            return (
+              <div className="space-y-3">
+                <div className="rounded-lg border border-[var(--color-line)] bg-[#17171b] p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <div className="text-[12px] font-semibold flex items-center gap-1.5"><Bot size={13} className="text-[var(--color-gold)]" /> AI Persona · Aarav (senior scalper)</div>
+                      <p className="text-[11px] text-[var(--color-dim)] mt-1 leading-relaxed">
+                        An independent, token-efficient desk voice shown on its own dashboard card. It receives a compact verified market JSON every 1–2 minutes while the market is open, and gives an experienced human-style advisory read. It cannot place orders, change confidence or affect alerts/autonomous trades.
+                      </p>
+                    </div>
+                    <ToggleRow label="Enabled" checked={!!pcfg.enabled} onChange={(v) => setPersona({ enabled: v })} />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-3">
+                    <label className="block">
+                      <span className="label">Persona name</span>
+                      <input className="input mt-1 !py-1.5 !text-[11px]" value={pcfg.name || "Aarav"} onChange={(e) => setPersona({ name: e.target.value })} />
+                    </label>
+                    <label className="block">
+                      <span className="label">Provider</span>
+                      <select className="select mt-1 !py-1.5 !text-[11px]" value={pcfg.provider || "openai"} onChange={(e) => changePersonaProvider(e.target.value)}>
+                        {Object.keys(providers || {}).length === 0 && <option value={pcfg.provider || "openai"}>{pcfg.provider || "openai"}</option>}
+                        {Object.entries(providers || {}).map(([id, info]: any) => <option key={id} value={id}>{info.name || id}</option>)}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="label">Model</span>
+                      <input className="input mt-1 !py-1.5 !text-[11px]" list="persona-models" value={pcfg.model || ""} onChange={(e) => setPersona({ model: e.target.value })} placeholder="select or type model id" />
+                      <datalist id="persona-models">{models.map((m) => <option key={m} value={m} />)}</datalist>
+                    </label>
+                    <label className="block">
+                      <span className="label">Base URL</span>
+                      <input className="input mt-1 !py-1.5 !text-[11px]" value={pcfg.base_url || ""} onChange={(e) => setPersona({ base_url: e.target.value })} placeholder={pInfo.base_url || "https://…/v1"} />
+                    </label>
+                    <label className="block md:col-span-2">
+                      <span className="label">API key {pcfg.has_key ? "· saved (masked)" : "· not set"}</span>
+                      <input className="input mt-1 !py-1.5 !text-[11px]" type="password" value={pcfg.api_key || ""} onChange={(e) => setPersona({ api_key: e.target.value })} placeholder="paste API key (stored locally, masked in API)" />
+                    </label>
+                  </div>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-2 mt-2">
+                    <NumField label="Update every" suffix="sec" value={pcfg.interval_seconds ?? 120} step={30} onChange={(n) => setPersona({ interval_seconds: Math.max(30, Math.min(600, n)) })} />
+                    <NumField label="Max calls / day" value={pcfg.max_calls_per_day ?? 120} step={10} onChange={(n) => setPersona({ max_calls_per_day: Math.max(1, Math.min(500, n)) })} />
+                    <NumField label="Max tokens" value={pcfg.max_tokens ?? 420} step={40} onChange={(n) => setPersona({ max_tokens: Math.max(120, Math.min(1200, n)) })} />
+                    <NumField label="Temperature" value={pcfg.temperature ?? 0.25} step={0.05} onChange={(n) => setPersona({ temperature: Math.max(0, Math.min(1, n)) })} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 mt-3">
+                    <button className="btn !py-1 !text-[10.5px]" onClick={testPersona} disabled={personaTesting}>
+                      {personaTesting ? <Loader2 size={10} className="animate-spin" /> : <PlugZap size={10} />} Test persona
+                    </button>
+                    <button className="btn btn-ghost !py-1 !text-[10.5px]" onClick={loadPersonaModels}><RefreshCw size={10} /> Load models</button>
+                    <ToggleRow label="Only call while market is open" checked={pcfg.only_market_hours !== false} onChange={(v) => setPersona({ only_market_hours: v })} />
+                  </div>
+                  {personaResult && (
+                    <div className={clsx("mt-2 rounded-md border p-2 text-[10.5px] leading-relaxed", personaResult.ok ? "border-[#245233] bg-[#12251a]" : "border-[#5a2a2e] bg-[#2a1416]")}>
+                      <b className={personaResult.ok ? "text-[var(--color-up)]" : "text-[var(--color-down)]"}>{personaResult.ok ? "PERSONA OK" : "PERSONA FAILED"}</b>
+                      {personaResult.latency_ms != null && <span className="text-[var(--color-muted)] num"> · {personaResult.latency_ms} ms</span>}
+                      {(personaResult.error || personaResult.note) && <div className="text-[var(--color-muted)] mt-0.5">{personaResult.error || personaResult.note}</div>}
+                    </div>
+                  )}
+                  <div className="mt-2 flex items-start gap-1.5 text-[10.5px] text-[var(--color-dim)]">
+                    <ShieldCheck size={11} className="mt-0.5 shrink-0" />
+                    <span>Token discipline: compact JSON payload, ~420-token completion cap, one call per interval, daily call cap, cached state for the card; polling the UI never calls the model. Persona output is advisory only and never influences the deterministic engine, alerts or autonomous paper trades.</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {tab === "paper" && (
             <div className="space-y-3">

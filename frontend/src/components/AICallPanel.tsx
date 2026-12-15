@@ -64,6 +64,9 @@ export default function AICallPanel() {
   const board: any[] = (sig as any)?.strategy_board || [];
   const switchedFrom = (sig as any)?.strategy_switch_from;
   const forming = (sig as any)?.bar_complete === false || (ctx as any)?.scalp?.bar_complete === false;
+  const confirmed = (sig as any)?.confirmed !== false && (sig as any)?.call_tier !== "advisory";
+  const confidenceLevel = (sig as any)?.confidence_level || (confirmed ? "—" : "LOW");
+  const advisoryReasons: string[] = (sig as any)?.advisory_reasons || [];
 
   async function trade() {
     if (!sig?.id) return;
@@ -168,10 +171,18 @@ export default function AICallPanel() {
               {(sig?.no_trade_reasons?.[0] || (scanning ? "Reading price, structure and option data…" : "Waiting for a clean setup. WAIT is a valid decision.")).slice(0, 220)}
             </div>
           )}
+          {isBuy && !confirmed && (
+            <div className="mt-2.5 rounded-lg border border-[#5a3a22] bg-[#1a1712] px-2.5 py-2 text-[10.5px] leading-snug text-[var(--color-warn)]">
+              <b>ADVISORY · {String(confidenceLevel)} {sig?.confidence}/100.</b> This is a lower-confidence setup: no alert and no automatic paper entry. Review the failed filters below; place it manually only if you accept the risk.
+            </div>
+          )}
         </div>
 
         {isBuy && (
           <div className="flex flex-wrap gap-1.5">
+            <Tip text={confirmed ? "Confirmed calls pass every engine gate and may be auto-papered when Autonomous mode is ON." : "Advisory calls are shown for manual judgement only. They never alert or auto-trade."}>
+              <Chip tone={confirmed ? "up" : "warn"}>{confirmed ? `CONFIRMED · ${confidenceLevel}` : `ADVISORY · ${confidenceLevel}`}</Chip>
+            </Tip>
             <Tip text="Higher-timeframe trend alignment from the 15m/5m structure.">
               <Chip tone={trend === "bullish" ? "up" : trend === "bearish" ? "down" : "muted"}>TREND {String(trend).toUpperCase()}</Chip>
             </Tip>
@@ -207,6 +218,11 @@ export default function AICallPanel() {
         {tab === "why" && sig && (
           <div className="space-y-2 animate-in">
             <HypothesisCard h={(sig as any).hypothesis} />
+            {!confirmed && advisoryReasons.length > 0 && (
+              <div className="rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-2 text-[10.5px] leading-snug text-[var(--color-warn)]">
+                <b>Why this is advisory:</b> {advisoryReasons.slice(0, 3).join(" · ")}
+              </div>
+            )}
             {switchedFrom && (
               <div className="rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-2 text-[11px] leading-snug text-[var(--color-warn)]">
                 <b>Adaptive switch:</b> {switchedFrom.name} is no longer the active setup. The call now uses <b>{sig?.setup?.name || "the current strategy"}</b>. All enabled strategies are re-checked every scan.
@@ -252,13 +268,13 @@ export default function AICallPanel() {
                   {board.map((b: any) => (
                     <div key={b.strategy_id} title={b.reason} className={clsx("flex items-center justify-between gap-2 rounded px-2 py-1.5 text-[11px]", b.chosen ? "border border-[#245233] bg-[#12251a]" : "border border-transparent bg-[#0e0e12]")}>
                       <div className="flex items-center gap-1.5 min-w-0">
-                        <span className={clsx("w-1.5 h-1.5 rounded-full shrink-0", b.state === "ACTIVE" ? "bg-[var(--color-up)]" : b.state === "BLOCKED" ? "bg-[var(--color-warn)]" : "bg-[#3a3a44]")} />
+                        <span className={clsx("w-1.5 h-1.5 rounded-full shrink-0", b.state === "ACTIVE" ? "bg-[var(--color-up)]" : b.state === "ADVISORY" || b.state === "BLOCKED" ? "bg-[var(--color-warn)]" : "bg-[#3a3a44]")} />
                         <span className="truncate">{b.name}</span>
                         {b.side && <span className="text-[9.5px] text-[var(--color-dim)]">{b.side === "bullish" ? "CE" : "PE"}</span>}
                       </div>
                       <div className="flex items-center gap-1.5 shrink-0">
                         {b.chosen && <span className="text-[9.5px] font-semibold text-[var(--color-up)]">CALL</span>}
-                        <span className={clsx("text-[9.5px] font-semibold", b.state === "ACTIVE" ? "text-[var(--color-up)]" : b.state === "BLOCKED" ? "text-[var(--color-warn)]" : "text-[var(--color-dim)]")}>{b.state}</span>
+                        <span className={clsx("text-[9.5px] font-semibold", b.state === "ACTIVE" ? "text-[var(--color-up)]" : b.state === "ADVISORY" || b.state === "BLOCKED" ? "text-[var(--color-warn)]" : "text-[var(--color-dim)]")}>{b.state}</span>
                         {b.score ? <span className="num text-[10px] text-[var(--color-dim)]">{b.score}</span> : null}
                       </div>
                     </div>
@@ -389,7 +405,7 @@ export default function AICallPanel() {
           <div className="flex items-center gap-2 rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-orange)] animate-pulse" />
             <span className="text-[10.5px] text-[var(--color-muted)]">
-              Autonomous paper is ON — entries are placed for you every {autoSeconds}s while the market is open.{fastScan ? " Fast scan only checks more often; setups still use completed candles." : ""}
+              Autonomous paper is ON — <b>confirmed</b> calls are placed for you while the market is open. Advisory calls are never auto-placed: use Paper Trade manually on them.{fastScan ? " Fast scan only checks more often; setups still use completed candles." : ""}
             </span>
             <button className="ml-auto text-[10px] font-semibold text-[var(--color-orange)] hover:underline" onClick={() => setPaperMode("manual")}>
               Switch to Manual
@@ -398,9 +414,9 @@ export default function AICallPanel() {
         )}
         {isBuy ? (
           <div className="grid grid-cols-2 gap-2">
-            <Tip className="w-full" text={autoPaper ? "Autonomous paper mode is ON. Switch to Manual in the header or Paper page to place this order yourself." : atCapacity ? `Maximum open positions reached (${maxOpen}). Close one or raise Max open positions in Settings.` : "Open a simulated paper position at the current ask plus slippage. No real order is sent."} side="top">
-              <button className="btn btn-primary w-full !text-[12px]" onClick={trade} disabled={!sig?.id || !!daily?.locked || atCapacity || autoPaper}>
-                <Wallet size={12} /> Paper Trade
+            <Tip className="w-full" text={autoPaper && confirmed ? "Autonomous paper mode is ON and this is a confirmed call — the system handles it automatically. To place any call manually, switch to Manual mode." : advisoryReasons.length || !confirmed ? "Advisory call: review the failed filters and accept the risk. This places a simulated paper position at the ask plus slippage; no real order is sent." : atCapacity ? `Maximum open positions reached (${maxOpen}). Close one or raise Max open positions in Settings.` : "Open a simulated paper position at the current ask plus slippage. No real order is sent."} side="top">
+              <button className="btn btn-primary w-full !text-[12px]" onClick={trade} disabled={!sig?.id || !!daily?.locked || atCapacity || (autoPaper && confirmed)}>
+                <Wallet size={12} /> {autoPaper && !confirmed ? "Paper Trade (Manual)" : "Paper Trade"}
               </button>
             </Tip>
             <Tip className="w-full" text="Skip this call. It is logged as a shadow trade so you can review what would have happened." side="top">

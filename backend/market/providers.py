@@ -101,9 +101,11 @@ class MarketService:
         return snap
 
     def invalidate(self) -> None:
-        with self._lock:
-            self._cache = None
-            self._live_dead_until = 0.0
+        # Non-blocking: a live snapshot may be in-flight while holding _lock
+        # during network retries. Settings saves must never wait on that lock
+        # (it can block the event loop and time out the UI).
+        self._cache = None
+        self._live_dead_until = 0.0
 
     # ------------------------------------------------------------------
     # Live path

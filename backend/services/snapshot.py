@@ -56,23 +56,51 @@ def weekly_ohlc(prior_week: list[dict], today: date) -> dict[str, float] | None:
     return aggregate_week(done or prior_week[-5:])
 
 
+_STALE_CACHE: tuple[float, str, dict[str, Any]] | None = None
+
+
+def _latest_upstox_dataset_id() -> tuple[str | None, str]:
+    """Find the newest imported upstox dataset without scanning every CSV."""
+    import json as _json
+    from backend.datasets.store import DATASETS_DIR
+    try:
+        dirs = sorted((p for p in DATASETS_DIR.iterdir() if p.is_dir()), key=lambda p: p.name, reverse=True)
+    except Exception:
+        return None, ""
+    for p in dirs:
+        try:
+            meta = _json.loads((p / "meta.json").read_text())
+        except Exception:
+            continue
+        if meta.get("source") == "upstox_1m":
+            return p.name, str(meta.get("name") or meta.get("date") or p.name)
+    return (dirs[0].name, dirs[0].name) if dirs else (None, "")
+
+
 def _stale_dataset_snapshot(live_exc: Exception) -> dict[str, Any]:
-    from backend.datasets.store import list_datasets
+    import copy as _copy
+    import time as _time
     from backend.replay.dataset_session import DatasetSession
+    global _STALE_CACHE
     now = datetime.now(IST)
-    ds = [d for d in list_datasets() if d.get("source") == "upstox_1m"]
-    if not ds:
-        ds = list_datasets()
-    if not ds:
-        raise RuntimeError("No live feed and no saved dataset available")
-    latest = sorted(ds, key=lambda d: (d.get("date") or "", d.get("imported_at") or ""), reverse=True)[0]
-    sess = DatasetSession(latest["id"])
-    snap = sess.snapshot(max(0, len(sess.candles) - 1))
-    snap = dict(snap)
+    base = None
+    if _STALE_CACHE and _time.time() - _STALE_CACHE[0] < 120.0:
+        base = _copy.deepcopy(_STALE_CACHE[2])
+    if base is None:
+        dataset_id, label = _latest_upstox_dataset_id()
+        if not dataset_id:
+            raise RuntimeError("No live feed and no saved dataset available")
+        sess = DatasetSession(dataset_id)
+        snap = sess.snapshot(max(0, len(sess.candles) - 1))
+        base = dict(snap)
+        base["_fallback_label"] = label
+        _STALE_CACHE = (_time.time(), dataset_id, _copy.deepcopy(base))
+    snap = _copy.deepcopy(base)
+    label = snap.pop("_fallback_label", "")
     meta = dict(snap.get("meta") or {})
     meta.update({
         "source": "stale_dataset",
-        "source_label": f"STALE fallback · {latest.get('name') or latest.get('date')}",
+        "source_label": f"STALE fallback · {label or 'last saved session'}",
         "simulated": False,
         "stale": True,
         "live_error": str(live_exc)[:280],

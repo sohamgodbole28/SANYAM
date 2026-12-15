@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { api, WS_BASE } from "./api";
 import type {
   AnalyticsData, DailyState, Dataset, PaperAccount, PaperOrder, PaperPosition, PaperSession, PaperTrade, PracticeResult,
-  ProviderInfo, ReplayData, Settings, Signal, Snapshot,
+  PersonaState, ProviderInfo, ReplayData, Settings, Signal, Snapshot,
 } from "./types";
 
 type AutoScan = "off" | "1m" | "2m" | "3m" | "4m" | "5m" | "6m" | "7m" | "10m" | "15m";
@@ -56,7 +56,10 @@ interface State {
   importingDataset: boolean;
   daily: DailyState | null;
   settings: Settings | null;
+  settingsTab: "strategy" | "data" | "persona" | "paper";
   providers: Record<string, ProviderInfo>;
+  persona: PersonaState | null;
+  personaLoading: boolean;
   analytics: AnalyticsData | null;
   replay: ReplayData | null;
   replayMode: boolean;
@@ -124,6 +127,7 @@ interface State {
   lockDay: () => Promise<void>;
   saveRisk: (patch: Partial<Settings["risk"]>) => Promise<void>;
   applyPreset: (preset: { name: string; patch: Record<string, any> }) => Promise<void>;
+  runPersona: () => Promise<void>;
   setFastScan: (enabled: boolean) => Promise<void>;
   saveSettings: (patch: any) => Promise<boolean>;
   setMode: (mode: "paper" | "signal") => Promise<void>;
@@ -144,6 +148,8 @@ interface State {
   setScenario: (v: string) => void;
   setSimTime: (v: string) => void;
   setSettingsOpen: (v: boolean) => void;
+  setSettingsTab: (tab: "strategy" | "data" | "persona" | "paper") => void;
+  openSettingsTab: (tab: "strategy" | "data" | "persona" | "paper") => void;
   setRiskOpen: (v: boolean) => void;
   setView: (v: "signals" | "replay" | "paper") => void;
   setDecisionMode: (mode: "5m" | "1m" | "hybrid") => Promise<void>;
@@ -178,7 +184,10 @@ export const useStore = create<State>()((set, get) => ({
   importingDataset: false,
   daily: null,
   settings: null,
+  settingsTab: "strategy",
   providers: {},
+  persona: null,
+  personaLoading: false,
   analytics: null,
   replay: null,
   replayMode: false,
@@ -249,6 +258,7 @@ export const useStore = create<State>()((set, get) => ({
         paperSession: data.paper_session || null,
         daily: data.daily,
         settings: data.settings,
+        persona: data.persona || get().persona,
         booted: true,
         error: null,
       });
@@ -260,18 +270,20 @@ export const useStore = create<State>()((set, get) => ({
       if (!wasBooted) {
         nowSignals.forEach((s: any) => { if (s?.id) seenFastScanSignals.add(Number(s.id)); });
       } else {
-        const fresh = nowSignals.find((s: any) =>
+        const freshSignals = nowSignals.filter((s: any) =>
           s?.id
           && !seenFastScanSignals.has(Number(s.id))
           && String(s.action || "").startsWith("BUY")
           && s.scan_meta?.trigger === "instant"
           && (!tradingDate || String(s.created_at || "").slice(0, 10) === tradingDate)
         );
+        // Advisory calls are visible on the card but never fire the full-screen alert.
+        const fresh = freshSignals.find((s: any) => s.confirmed !== false && s.call_tier !== "advisory");
+        freshSignals.forEach((s: any) => seenFastScanSignals.add(Number(s.id)));
         // In autonomous mode the actual position-open alert is the trade
         // notification; do not double-alert on the signal that caused it.
         const manualPaper = (get().settings?.paper?.mode || "manual") !== "autonomous";
         if (fresh) {
-          seenFastScanSignals.add(Number(fresh.id));
           if (manualPaper) get().pushCallAlert({
             kind: "BUY",
             side: fresh.action === "BUY_CE" ? "CALL" : "PUT",
@@ -380,8 +392,13 @@ export const useStore = create<State>()((set, get) => ({
         scanning: false,
       });
       if (sig.action?.startsWith("BUY")) {
+        const confirmed = sig.confirmed !== false && sig.call_tier !== "advisory";
         if (sig.duplicate_of) {
           if (!silent) toast.info("Existing setup still active", { description: sig.cooldown_note || "Same contract — card reused." });
+        } else if (!confirmed) {
+          toast.info(`ADVISORY ${sig.action === "BUY_CE" ? "CALL" : "PUT"} · ${sig.confidence}/100 (${sig.confidence_level || "LOW"})`, {
+            description: `${sig.setup?.name || "Low-confidence setup"} — not alerted or auto-traded. Review filters, then place manually if you accept the risk.`,
+          });
         } else {
           get().pushCallAlert({
             kind: "BUY",
@@ -825,6 +842,21 @@ export const useStore = create<State>()((set, get) => ({
     }
   },
 
+  runPersona: async () => {
+    if (get().personaLoading) return;
+    set({ personaLoading: true });
+    try {
+      const st = await api.personaRun();
+      set({ persona: st });
+      if (st?.state === "error") toast.error("Persona call failed", { description: st.last_error || "Provider error" });
+      else toast.success("Persona refreshed", { description: st?.usage?.last_tokens ? `${st.usage.last_tokens} tokens` : undefined });
+    } catch (e: any) {
+      toast.error("Persona unavailable", { description: String(e?.message || e) });
+    } finally {
+      set({ personaLoading: false });
+    }
+  },
+
   testAI: async (role, cfg) => {
     try {
       return await api.testAI({ role, config: cfg });
@@ -923,6 +955,8 @@ export const useStore = create<State>()((set, get) => ({
     get().fetchState({ silent: true });
   },
   setSettingsOpen: (v) => set({ settingsOpen: v }),
+  setSettingsTab: (tab) => set({ settingsTab: tab }),
+  openSettingsTab: (tab) => set({ settingsTab: tab, settingsOpen: true }),
   setRiskOpen: (v) => set({ riskOpen: v }),
   setView: (v) => set({ view: v }),
 

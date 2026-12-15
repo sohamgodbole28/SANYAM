@@ -191,6 +191,89 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         board = {b["strategy_id"]: b for b in sig["strategy_board"]}
         self.assertNotIn("warming up", str(board["scalp_dip"].get("reason", "")).lower())
 
+
+    def test_advisory_call_is_honest_and_not_confirmed(self):
+        from backend.datasets.store import list_datasets
+        from backend.replay.dataset_session import DatasetSession
+
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-10-05" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-10-05 dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "10:25"), None)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp", "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_pullback_enabled": False, "scalp_breakout_enabled": False,
+            "scalp_dip_enabled": True, "scalp_dip_min_drop_pct": 0.3,
+            "scalp_dip_sl_points": 40, "scalp_dip_target_points": 80,
+            "max_hold_minutes": 120, "max_loss_per_trade": 3000,
+            "min_confidence": 99, "advisory_min_confidence": 35, "show_advisory_calls": True,
+        }
+        sig = generate_signal(sess.snapshot(idx), constraints, daily_locked=False)
+        self.assertEqual(sig["action"], "BUY_CE")
+        self.assertIs(sig["confirmed"], False)
+        self.assertEqual(sig["call_tier"], "advisory")
+        self.assertIn(sig["confidence_level"], {"LOW", "SPECULATIVE"})
+        self.assertTrue(sig["advisory_reasons"])
+        self.assertTrue(sig.get("contract"))
+
+    def test_second_half_setup_finder_finds_pm_drive(self):
+        from backend.datasets.store import list_datasets
+        from backend.replay.dataset_session import DatasetSession
+
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-10-23" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-10-23 dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "13:40"), None)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp", "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_pullback_enabled": False, "scalp_breakout_enabled": False,
+            "scalp_pm_enabled": True, "scalp_pm_min_move_pct": 0.4,
+            "scalp_pm_sl_points": 40, "scalp_pm_target_points": 60,
+            "max_hold_minutes": 90, "max_loss_per_trade": 3000, "min_confidence": 62,
+        }
+        sig = generate_signal(sess.snapshot(idx), constraints, daily_locked=False)
+        self.assertEqual(sig["action"], "BUY_CE")
+        self.assertEqual(sig["setup"]["setup_id"], "scalp_pm")
+        self.assertEqual(sig["setup"]["extra"]["technique"], "pm_drive")
+        self.assertIs(sig["confirmed"], True)
+        self.assertEqual(sig["call_tier"], "confirmed")
+
+
+    def test_advisory_call_is_never_auto_traded(self):
+        import asyncio
+        from backend.services.autonomous import _try_entry
+        res = asyncio.run(_try_entry(
+            {"action": "BUY_CE", "confirmed": False, "call_tier": "advisory"}, "autonomous"
+        ))
+        self.assertFalse(res.get("ok"))
+        self.assertIn("advisory", str(res.get("error") or "").lower())
+
+    def test_live_decision_publishes_advisory_probe_but_not_unconfirmed_confirmed_probe(self):
+        from backend.services import live_decision
+        live_decision.set_latest(
+            {"action": "BUY_CE", "confirmed": False, "call_tier": "advisory",
+             "confidence": 41, "confidence_level": "SPECULATIVE"},
+            "instant", persisted=False,
+        )
+        got = live_decision.get_latest(60)
+        self.assertIsNotNone(got)
+        self.assertEqual(got["signal"]["call_tier"], "advisory")
+        live_decision.set_latest(
+            {"action": "BUY_CE", "confirmed": True, "call_tier": "confirmed",
+             "confidence": 80, "confidence_level": "HIGH"},
+            "instant", persisted=False,
+        )
+        got2 = live_decision.get_latest(60)
+        self.assertEqual(got2["signal"]["call_tier"], "advisory")
+
     def test_today_replay_takes_the_midday_pullback(self):
         """Regression: 14 Dec 2026 must arm the 12:05 PE pullback when the
         full Upstox session is present (the old pullback window + strict HTF

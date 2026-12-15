@@ -23,7 +23,12 @@ def set_latest(signal: dict[str, Any], origin: str = "scan", persisted: bool = F
         return
     # An unconfirmed BUY probe must not be shown as a tradable call. The saved
     # confirmed signal is published by the decision loop after persistence.
-    if not persisted and str(signal.get("action") or "").startswith("BUY"):
+    if (
+        not persisted
+        and str(signal.get("action") or "").startswith("BUY")
+        and signal.get("confirmed", True) is not False
+        and signal.get("call_tier") != "advisory"
+    ):
         return
     data = copy.deepcopy(signal)
     data.pop("candidates", None)

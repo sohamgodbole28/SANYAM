@@ -94,6 +94,10 @@ def log_decision(
         "action": signal.get("action"),
         "confidence": signal.get("confidence"),
         "confidence_kind": signal.get("confidence_kind"),
+        "confidence_level": signal.get("confidence_level"),
+        "confirmed": signal.get("confirmed"),
+        "call_tier": signal.get("call_tier"),
+        "advisory_reasons": (signal.get("advisory_reasons") or [])[:8],
         "setup": setup.get("name"),
         "setup_id": setup.get("setup_id"),
         "setup_logic": setup.get("logic"),
@@ -136,7 +140,8 @@ def log_decision(
         "scan_meta": {
             k: (signal.get("scan_meta") or {}).get(k)
             for k in ("scan_id", "source", "source_label", "simulated", "feed_health",
-                      "generated_at", "bar_complete", "active_strategy", "trigger")
+                      "generated_at", "bar_complete", "active_strategy", "trigger",
+                      "confirmed", "call_tier", "confidence_level")
             if (signal.get("scan_meta") or {}).get(k) is not None
         },
         "market": {

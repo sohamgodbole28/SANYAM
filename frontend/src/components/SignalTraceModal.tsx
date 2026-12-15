@@ -116,6 +116,8 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
               <Chip tone={label.tone}>{label.text}</Chip>
               <span className="text-[17px] font-black">{setup.name || "No qualified setup"}</span>
               {sig?.confidence != null && <span className="num text-[13px] text-[var(--color-gold)]">{sig.confidence}/100</span>}
+              {sig?.call_tier === "advisory" && <Chip tone="warn">ADVISORY · {sig?.confidence_level || "LOW"}</Chip>}
+              {sig?.call_tier === "confirmed" && <Chip tone="up">CONFIRMED</Chip>}
               {sig?.status && <Chip tone="muted">{sig.status}</Chip>}
             </div>
             <div className="text-[10.5px] text-[var(--color-dim)] mt-1">
@@ -172,6 +174,11 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
                 {sig.invalidation && (
                   <div className="mt-2 rounded-md border border-[#5a3a22] bg-[#1a1712] px-2 py-1.5 text-[10px] text-[var(--color-warn)]">
                     <b>Invalidation:</b> {sig.invalidation}
+                  </div>
+                )}
+                {!!(sig.advisory_reasons || []).length && (
+                  <div className="mt-2 rounded-md border border-[#5a3a22] bg-[#1a1712] px-2 py-1.5 text-[10px] text-[var(--color-warn)]">
+                    <b>Advisory reasons:</b> {(sig.advisory_reasons || []).slice(0, 4).join(" · ")}
                   </div>
                 )}
                 {!!(sig.no_trade_reasons || []).length && (

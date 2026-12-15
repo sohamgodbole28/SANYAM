@@ -8,6 +8,7 @@ import PaperWorkspace from "@/components/PaperWorkspace";
 import AutonomousReplay from "@/components/AutonomousReplay";
 import SettingsModal from "@/components/SettingsModal";
 import CallAlert from "@/components/CallAlert";
+import PersonaCard from "@/components/PersonaCard";
 import { useStore } from "@/lib/store";
 import { unlockAudio } from "@/lib/audio";
 import { WS_BASE } from "@/lib/api";
@@ -111,8 +112,11 @@ export default function Home() {
       <MinimalHeader />
       {view === "signals" ? (
         <main className="flex-1 min-h-0 p-3 grid grid-cols-1 min-[980px]:grid-cols-[minmax(0,1fr)_380px] gap-3">
-          <div className="min-h-0 h-[44vh] min-[980px]:h-auto">
-            <ChartPanel minimal />
+          <div className="min-h-0 h-[72vh] min-[980px]:h-auto flex flex-col gap-3">
+            <div className="flex-1 min-h-0">
+              <ChartPanel minimal />
+            </div>
+            <PersonaCard />
           </div>
           <div className="min-h-0 h-[56vh] min-[980px]:h-auto">
             <AICallPanel />

@@ -115,6 +115,15 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "scalp_drive_entry_end": "14:30",
         "scalp_drive_target_points": 80.0,
         "scalp_drive_sl_points": 40.0,
+        "show_advisory_calls": True,
+        "advisory_min_confidence": 35.0,
+        "scalp_pm_enabled": False,
+        "scalp_pm_entry_start": "12:30",
+        "scalp_pm_entry_end": "14:30",
+        "scalp_pm_min_move_pct": 0.4,
+        "scalp_pm_vwap_margin_atr": 0.15,
+        "scalp_pm_target_points": 60.0,
+        "scalp_pm_sl_points": 40.0,
         "mode": "paper",
     },
     "ai": {
@@ -128,6 +137,19 @@ DEFAULT_SETTINGS: dict[str, Any] = {
             "provider": "openai", "model": "gpt-4o", "base_url": "",
             "api_key": "", "temperature": 0.2, "max_tokens": 900,
         },
+    },
+    "persona": {
+        "enabled": False,
+        "name": "Aarav",
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "base_url": "",
+        "api_key": "",
+        "temperature": 0.25,
+        "max_tokens": 420,
+        "interval_seconds": 120,
+        "max_calls_per_day": 120,
+        "only_market_hours": True,
     },
     "broker": {
         "provider": "none",
@@ -323,6 +345,10 @@ def get_settings(redact: bool = True) -> dict[str, Any]:
         if not cfg.get("api_key"):
             cfg["api_key"] = os.getenv(env_map.get(cfg.get("provider"), ""), "")
         cfg["has_key"] = bool(cfg.get("api_key")) or cfg.get("provider") == "ollama"
+    persona = merged.setdefault("persona", {})
+    if not persona.get("api_key"):
+        persona["api_key"] = os.getenv(env_map.get(persona.get("provider"), ""), "")
+    persona["has_key"] = bool(persona.get("api_key")) or persona.get("provider") in {"ollama", "mock"}
     if not redact:
         return merged
     out = json.loads(json.dumps(merged))
@@ -330,6 +356,9 @@ def get_settings(redact: bool = True) -> dict[str, Any]:
         key = out["ai"][role].get("api_key")
         if key:
             out["ai"][role]["api_key"] = f"{key[:4]}...{key[-4:]}" if len(key) > 10 else "••••"
+    p_key = (out.get("persona") or {}).get("api_key")
+    if p_key:
+        out["persona"]["api_key"] = f"{p_key[:4]}...{p_key[-4:]}" if len(p_key) > 10 else "••••"
     b = out["broker"]
     raw_broker = merged.get("broker") or {}
     token_present = bool(raw_broker.get("access_token"))
@@ -403,10 +432,13 @@ def save_settings(patch: dict[str, Any]) -> dict[str, Any]:
     current = get_settings(redact=False)
     merged = _merge(current, patch or {})
     for role in ("fast", "deep"):
-        key = patch.get("ai", {}).get(role, {})
+        key = (patch.get("ai") or {}).get(role, {})
         incoming = key.get("api_key")
         if incoming in ("", "••••", None) or (isinstance(incoming, str) and "..." in incoming and len(incoming) < 24):
             merged["ai"][role]["api_key"] = current["ai"][role].get("api_key", "")
+    p_incoming = (patch.get("persona") or {}).get("api_key") if isinstance(patch.get("persona"), dict) else None
+    if p_incoming in ("", "••••", None) or (isinstance(p_incoming, str) and "..." in p_incoming and len(p_incoming) < 24):
+        merged["persona"]["api_key"] = (current.get("persona") or {}).get("api_key", "")
     incoming_token = patch.get("broker", {}).get("access_token")
     for f in ("api_key", "api_secret", "access_token"):
         val = patch.get("broker", {}).get(f)

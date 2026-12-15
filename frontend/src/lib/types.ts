@@ -251,6 +251,10 @@ export interface Signal {
   direction: string | null;
   confidence: number;
   confidence_raw?: number;
+  confidence_level?: "HIGH" | "MEDIUM" | "LOW" | "SPECULATIVE" | "NONE" | string;
+  confirmed?: boolean;
+  call_tier?: "confirmed" | "advisory" | "no_trade" | string;
+  advisory_reasons?: string[];
   duplicate_of?: number;
   cooldown_note?: string;
   confidence_breakdown?: Record<string, { points: number; max: number; note: string }>;
@@ -576,6 +580,59 @@ export interface AiRole {
   has_key?: boolean;
 }
 
+export interface PersonaSettings {
+  enabled: boolean;
+  name: string;
+  provider: string;
+  model: string;
+  base_url: string;
+  api_key: string;
+  temperature: number;
+  max_tokens: number;
+  interval_seconds: number;
+  max_calls_per_day: number;
+  only_market_hours: boolean;
+  has_key?: boolean;
+}
+
+export interface PersonaCall {
+  call: "BUY_CE" | "BUY_PE" | "WAIT" | string;
+  option_type?: "CE" | "PE" | null;
+  strike?: number | null;
+  bias?: string;
+  conviction?: number;
+  setup?: string;
+  entry?: number | null;
+  stop?: number | null;
+  target?: number | null;
+  advice?: string;
+  risks?: string[];
+  invalidation?: string;
+  watch_levels?: { support?: number | null; resistance?: number | null };
+  spot_at_read?: number | null;
+}
+
+export interface PersonaState {
+  configured: boolean;
+  enabled: boolean;
+  name: string;
+  role: string;
+  avatar: string;
+  model?: string | null;
+  provider?: string | null;
+  state: string;
+  last_error?: string | null;
+  last_updated?: string | null;
+  next_update_at?: string | null;
+  call?: PersonaCall | null;
+  usage?: { calls_today?: number; tokens_today?: number; last_tokens?: number; last_latency_ms?: number | null };
+  calls_cap?: number;
+  interval_seconds?: number;
+  market_open?: boolean;
+  session_phase?: string;
+  advisory_only?: boolean;
+}
+
 export interface PaperSettings {
   mode: "manual" | "autonomous";
   wallet_mode: "continue" | "new";
@@ -617,6 +674,7 @@ export interface Settings {
     fast: AiRole;
     deep: AiRole;
   };
+  persona?: PersonaSettings;
   broker: { provider: string; api_key: string; api_secret: string; access_token: string; read_only: boolean; status: string };
   ui: {
     pivot_ref: string;

@@ -45,6 +45,7 @@ constraints used, so old logs remain truthful after a profile change.
 | **Tight Stop** | same, +20 / −12 | 79 trades · 36.7% win · +₹4,567 · PF 1.13 · DD ₹8,532 |
 | **Long Pullback · research** | 5m, all day, HTF, pullback only, long only, +20 / −12 | 35 trades · 37.1% win · +₹2,071 · PF 1.13 · DD ₹7,805 |
 | **Short Pullback · research** | 5m, all day, HTF, pullback only, short only, +20 / −12 | 44 trades · 36.4% win · +₹2,496 · PF 1.13 · DD ₹3,865 |
+| **Second-Half Setup Finder** | 5m, 12:30–14:30, PM drive / VWAP reclaim, +60 / −40, 90m hold | 189-session actual test: 74 trades · 45.9% win · +₹24,468 · PF 1.36 · DD ₹11,629 (both halves positive) |
 | **Document 17/9** | 5m, two windows, +17 / −9, no HTF, breakout + pullback | 49 trades · 30.6% win · −₹2,364 · PF 0.86 · DD ₹6,829 |
 
 The earlier 23-session numbers were overfit: the 55 sessions imported later
@@ -56,13 +57,14 @@ settings diverge from all profiles.
 
 ## Settings
 
-Three tabs:
+Four tabs:
 - **Strategy & Risk** — tested profile cards; scalp engine (timeframe, window,
   target/stop points, ADX/ATR, RSI, delta band, lots, HTF/long/short/pullback/
   breakout switches, research setups including SANYAM dip reversal and
   afternoon drive with editable threshold/stop/target/max-hold fields); risk &
   sizing; fast scan.
 - **Data & Feed** — Upstox token connect/test, feed status, chain archive.
+- **Persona** — AI persona provider/model/API key, interval, daily call cap, max tokens, test and load models (see `docs/AI_PERSONA.md`).
 - **Paper & Alerts** — full-screen sound alert, chart defaults, daily lock reset.
 
 ## What was removed
@@ -84,3 +86,25 @@ Three tabs:
 
 Decision rows now preserve `strategy_board`, `active_strategy`,
 `strategy_switch_from` and `bar_complete` alongside the exact constraints.
+
+
+## 15 Dec — multi-confidence calls, advisory manual entries, persona, second-half finder
+
+- **Call tiers**: confirmed calls keep the existing two-probe persistence,
+  full-screen alert/sound and autonomous paper entry. Lower-confidence
+  candidates are returned as **advisory BUY calls** with `confirmed: false`,
+  `call_tier: "advisory"`, real score, `confidence_level`
+  (`HIGH/MEDIUM/LOW/SPECULATIVE`) and the failed-filter list. Advisory calls
+  never alert and are never auto-traded, but the call card still enables
+  **Paper Trade (Manual)** even while Autonomous paper is ON. The backend
+  endpoint still accepts the manual paper entry, gated by the same risk,
+  freshness, spread and max-position checks.
+- **Second-half setup finder** (`scalp_pm_enabled`, Settings toggle): evaluates
+  afternoon **PM Momentum Drive** and **PM VWAP Reclaim/Breakdown** on completed
+  5m bars between 12:30–14:30 with its own score, stop/target and 90-minute hold.
+- **AI Persona card** on the Signals dashboard: custom SVG character, name,
+  status, independent call/advice, risks/invalidation, token/call usage. New
+  **Settings → Persona** tab wires provider/model/API key, interval, call cap
+  and token cap with Test/Load models. See `docs/AI_PERSONA.md`.
+- **Settings → Strategy & Risk** research panel now includes second-half
+  threshold/stop/target, advisory floor and the advisory-calls toggle.
