@@ -49,6 +49,23 @@ class ITMPolicyTest(unittest.TestCase):
         self.assertGreater(c["delta"], 0.55)  # allowed via ITM delta ceiling
         self.assertLessEqual(c["delta"], 0.86)
 
+    def test_engine_high_confidence_pe_uses_deeper_itm_when_one_strike_premium_too_low(self):
+        cons = {
+            "budget": 20000.0, "max_loss_per_trade": 3000.0, "scalp_max_lots": 1,
+            "scalp_target_points": 15.0, "scalp_sl_points": 10.0,
+            "scalp_min_delta": 0.50, "scalp_max_delta": 0.65,
+            "scalp_itm_min_confidence": 60.0, "scalp_itm_max_delta": 0.85,
+            "min_premium": 55.0, "max_spread_pct": 1.5,
+            "scalp_expiry_itm_after": "13:00",
+        }
+        setup = {"option_type": "PE", "score": 62, "extra": {"target_points": 15.0, "sl_points": 10.0, "spot_sl": 26000.0}}
+        c = choose_scalp_contract(_chain_snap(), setup, cons)
+        self.assertIsInstance(c, dict)
+        self.assertNotIn("error", c)
+        self.assertEqual(c["moneyness"], "ITM")
+        self.assertEqual(c["strike"], 26050.0)  # 26000 PE at 49.3 fails min-premium; deeper ITM used
+        self.assertGreaterEqual(c["premium"], 55.0)
+
     def test_engine_below_60_can_still_use_atm(self):
         cons = {
             "budget": 20000.0, "max_loss_per_trade": 3000.0, "scalp_max_lots": 1,

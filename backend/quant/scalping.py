@@ -1636,16 +1636,17 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
         c = {**c, "moneyness": "ATM" if is_atm else ("ITM" if true_itin else "OTM")}
         reject = None
         one_strike_itm = bool(one_itm and true_itin)
+        any_itm = bool(true_itin and offset_in >= 1.0)
         must_itm = require_itm or expiry_afternoon
-        if not (is_atm or one_itm):
-            reject = "not ATM or 1-strike ITM"
-        elif must_itm and not one_strike_itm:
+        if not (is_atm or one_itm or (must_itm and any_itm)):
+            reject = "not ATM or ITM"
+        elif must_itm and not any_itm:
             if require_itm:
-                reject = f"confidence {setup_score} ≥ {itm_min_conf:.0f} requires 1-strike ITM"
+                reject = f"confidence {setup_score} ≥ {itm_min_conf:.0f} requires an ITM strike"
             else:
-                reject = "expiry-day afternoon: use 1-strike ITM"
-        elif not (min_delta <= delta <= (itm_max_delta if one_strike_itm else max_delta)):
-            cap = itm_max_delta if one_strike_itm else max_delta
+                reject = "expiry-day afternoon: use ITM"
+        elif not (min_delta <= delta <= (itm_max_delta if any_itm else max_delta)):
+            cap = itm_max_delta if any_itm else max_delta
             reject = f"delta {delta:.2f} outside {min_delta:.2f}–{cap:.2f}"
         elif entry < _f(constraints.get("min_premium"), 55.0):
             reject = "premium below minimum filter"
@@ -1673,10 +1674,12 @@ def choose_scalp_contract(snap: dict[str, Any], setup: dict[str, Any], constrain
         net_sl = _f(sizing.get("sl_loss_net"))
         rr = net_target / max(net_sl, 1.0)
         score = 100 - abs(delta - 0.55) * 150 - (15 if expiry_afternoon and not true_itin else 0)
-        if one_strike_itm and require_itm:
+        if any_itm and require_itm:
             score += 12
-        elif one_strike_itm:
+        elif any_itm:
             score += 3
+        if any_itm and offset_in > 1.0:
+            score -= min(6.0, 2.5 * (offset_in - 1.0))  # prefer nearest qualifying ITM
         evaluated.append({
             **c, "entry": round(entry, 2), "premium": entry, "ask": entry,
             "sl_info": {"sl_points": round(sl_points, 2), "sl_premium": sizing["sl_premium"],
@@ -1983,8 +1986,17 @@ def generate_scalp_signal(
                         f"Second-Half Setup Finder is off until {constraints.get('scalp_pm_entry_start') or '12:30'}–{constraints.get('scalp_pm_entry_end') or '14:30'} IST (now {view['window']['now'] or '—'})."
                     )
             else:
+                tf_now = view["tf"]
+                enabled_names = [name for sid, name, fn, ns, en in _strategy_registry(constraints) if en]
+                sep_now = _f(constraints.get("scalp_ema_sep_min"), 1.5)
+                adx_min_now = _f(constraints.get("scalp_min_adx"), 20.0)
+                rsi_b_now = _f(constraints.get("scalp_rsi_bull"), 60.0)
+                rsi_s_now = _f(constraints.get("scalp_rsi_bear"), 40.0)
+                atr_min_now = _f(constraints.get("scalp_min_atr"), 12.0)
                 no_trade_reasons.append(
-                    "No scalp setup armed: waiting for EMA 9/21 alignment, ADX > 20, VWAP side, RSI 60/40 and a 9 EMA pullback/box breakout."
+                    f"No setup pattern on the completed {tf_now} bar across {len(enabled_names)} enabled "
+                    f"strategies ({', '.join(enabled_names)}). Filters: EMA gap ≥ {sep_now:.1f}, "
+                    f"ADX ≥ {adx_min_now:.0f}, RSI {rsi_b_now:.0f}/{rsi_s_now:.0f}, ATR ≥ {atr_min_now:.0f}."
                 )
         for c in candidates[:4]:
             if c["blocked_reasons"]:

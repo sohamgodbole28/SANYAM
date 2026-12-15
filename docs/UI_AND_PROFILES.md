@@ -189,3 +189,20 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
 - Moneyness is explicitly shown on: engine call card + history rows, persona
   latest/history/trace, global bottom-right call popup, full-screen CallAlert,
   toasts and browser notifications (`ITM` / `ATM`).
+
+## 15 Dec 14:10 — engine silence audit + deeper ITM fallback
+
+- Engine was running normally (~113 raw scans in 20 min, live feed <2s); all
+  decisions were NO_TRADE because every enabled strategy was IDLE with **zero
+  patterned candidates** on the completed 5m bars. Readiness confidence 41–54
+  is not a trade signal. WAIT was correct on expiry-afternoon chop at max pain
+  25950 under the 26000 CE wall (3m/5m ADX 18–19, 5m neutral/choppy).
+- Found an ITM contract gap on PE: 1-strike ITM 26000 PE premium ~₹45 failed
+  the ₹55 min-premium/charge gate, while deeper ITM was rejected with "not ATM
+  or 1-strike ITM". When ITM is required (confidence ≥60 or expiry afternoon),
+  contract selection now allows deeper ITM strikes (offset ≥1) that pass delta
+  (ITM cap 0.85), premium, charge, spread and expiry gates; nearest qualifying
+  ITM is preferred. Verified on live chain: CE score 62 → 25900 CE ITM ₹70.45;
+  PE score 62 → 26050 PE ITM ₹88.70.
+- Replaced the stale hardcoded WAIT text ("ADX > 20, RSI 60/40") with a dynamic
+  reason listing the actually enabled strategies and current filters.
