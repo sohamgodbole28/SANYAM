@@ -208,30 +208,48 @@ export default function PaperWorkspace() {
               <SectionTitle hint="Closed paper positions with the broker exit reason and net P&L.">Closed paper trades</SectionTitle>
               {paperHistory.length === 0 && <div className="text-[11px] text-[var(--color-dim)]">No closed trades yet.</div>}
               <div className="space-y-1">
-                {paperHistory.slice(0, 8).map((t: any) => (
-                  <div key={t.id} className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] px-2 py-1.5">
-                    <div className="flex items-center justify-between text-[10.5px]">
-                      <span>{t.meta?.contract ? `${t.meta.contract.strike} ${t.meta.contract.option_type}` : `#${t.id}`} <span className="text-[var(--color-dim)]">{t.meta?.setup || ""}</span></span>
-                      <span className={clsx("num font-bold", Number(t.realized_pnl || 0) >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
-                        {Number(t.realized_pnl || 0) >= 0 ? "+" : ""}{fmt.inr(t.realized_pnl)}
-                      </span>
-                    </div>
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="text-[10.5px] text-[var(--color-dim)] num">{t.entry_ts?.slice(11, 16)} → {t.exit_ts?.slice(11, 16)} · {t.exit_reason || "CLOSE"}</div>
+                {paperHistory.slice(0, 8).map((t: any) => {
+                  const qty = Number(t.qty || 0);
+                  const gross = (Number(t.exit_price || 0) - Number(t.avg_price || 0)) * qty;
+                  const charges = Number(t.entry_charges || 0) + Number(t.exit_charges || 0);
+                  const net = Number(t.realized_pnl || 0);
+                  return (
+                    <div key={t.id} className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] px-2 py-1.5">
+                      <div className="flex items-start justify-between gap-2 text-[10.5px]">
+                        <div className="min-w-0">
+                          <div className="truncate">
+                            {t.meta?.contract ? `${t.meta.contract.strike} ${t.meta.contract.option_type}` : `#${t.id}`}{" "}
+                            <span className="text-[var(--color-dim)]">{t.meta?.setup || ""}</span>
+                          </div>
+                          <div className="text-[9.5px] text-[var(--color-dim)] num mt-0.5">
+                            {t.entry_ts?.slice(11, 16)} → {t.exit_ts?.slice(11, 16)} · {t.exit_reason || "CLOSE"} · qty {qty}
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className={clsx("num font-bold", net >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                            Net {net >= 0 ? "+" : ""}{fmt.inr(net)}
+                          </div>
+                          <div className="text-[9px] text-[var(--color-dim)] num mt-0.5">
+                            Gross {gross >= 0 ? "+" : ""}{fmt.inr(gross)} · Chg −{fmt.inr(charges)}
+                          </div>
+                        </div>
+                      </div>
                       {t.signal_id != null && (
-                        <button className="btn btn-ghost !px-1.5 !py-0.5 !text-[9px]" onClick={() => openTrace(t.signal_id, {
-                          contract: `NIFTY ${t.expiry || ""} ${t.strike || ""} ${t.option_type || ""}`.trim(),
-                          side: t.option_type, entry: Number(t.avg_price), stop: Number(t.initial_sl ?? t.sl),
-                          target: Number(t.tp), qty: Number(t.qty), lots: Number(t.lots),
-                          exit: Number(t.exit_price), pnl: Number(t.realized_pnl),
-                          reason: t.exit_reason, opened_at: t.entry_ts, closed_at: t.exit_ts, position_id: Number(t.id),
-                        })}>
-                          Why
-                        </button>
+                        <div className="flex justify-end mt-0.5">
+                          <button className="btn btn-ghost !px-1.5 !py-0.5 !text-[9px]" onClick={() => openTrace(t.signal_id, {
+                            contract: `NIFTY ${t.expiry || ""} ${t.strike || ""} ${t.option_type || ""}`.trim(),
+                            side: t.option_type, entry: Number(t.avg_price), stop: Number(t.initial_sl ?? t.sl),
+                            target: Number(t.tp), qty: Number(t.qty), lots: Number(t.lots),
+                            exit: Number(t.exit_price), pnl: Number(t.realized_pnl),
+                            reason: t.exit_reason, opened_at: t.entry_ts, closed_at: t.exit_ts, position_id: Number(t.id),
+                          })}>
+                            Why
+                          </button>
+                        </div>
                       )}
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>

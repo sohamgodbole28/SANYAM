@@ -456,7 +456,7 @@ export const useStore = create<State>()((set, get) => ({
             ltp: Number(closed.exit_price || 0),
             pnl: Number(closed.realized_pnl || 0),
             reason: String(closed.exit_reason || "CLOSED"),
-            note: `SELL EXIT · ${isCallOpt ? "CALL" : "PUT"} · Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · ${closed.qty || ""} qty`,
+            note: `SELL EXIT · ${isCallOpt ? "CALL" : "PUT"} · Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · Gross ₹${((Number(closed.exit_price || 0) - Number(closed.avg_price || 0)) * Number(closed.qty || 0)).toFixed(2)} · Charges ₹${(Number(closed.entry_charges || 0) + Number(closed.exit_charges || 0)).toFixed(2)}`,
           });
           toast.info(`EXIT ${isCallOpt ? "CALL" : "PUT"} · ${closed.exit_reason || "CLOSED"}`, {
             description: `Net P&L ₹${Number(closed.realized_pnl || 0).toFixed(2)} · exit ₹${Number(closed.exit_price || 0).toFixed(2)}`,
@@ -482,7 +482,7 @@ export const useStore = create<State>()((set, get) => ({
             ltp: Number(closed.exit_price || 0),
             pnl: Number(closed.realized_pnl || 0),
             reason: String(closed.exit_reason || "CLOSED"),
-            note: `Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · ${closed.qty || ""} qty`,
+            note: `Exit ₹${Number(closed.exit_price || 0).toFixed(2)} · Gross ₹${((Number(closed.exit_price || 0) - Number(closed.avg_price || 0)) * Number(closed.qty || 0)).toFixed(2)} · Charges ₹${(Number(closed.entry_charges || 0) + Number(closed.exit_charges || 0)).toFixed(2)}`,
           });
         }
       }
@@ -640,7 +640,14 @@ export const useStore = create<State>()((set, get) => ({
     try {
       const t = await api.closeTrade(id, { reason });
       const pnl = t?.realized_pnl ?? t?.closed_position?.realized_pnl;
-      toast.success("Paper position closed", { description: pnl != null ? `Net P&L ₹${Number(pnl).toFixed(2)}` : undefined });
+      const closed = t?.closed_position || {};
+      const charges = Number(closed.entry_charges || 0) + Number(closed.exit_charges || 0);
+      const gross = pnl != null ? Number(pnl) + charges : null;
+      toast.success("Paper position closed", {
+        description: pnl != null
+          ? `Net ₹${Number(pnl).toFixed(2)}${gross != null ? ` · Gross ₹${gross.toFixed(2)} · Charges ₹${charges.toFixed(2)}` : ""}`
+          : undefined,
+      });
       await get().fetchState({ silent: true });
       if (get().drawerOpen) get().fetchAnalytics();
     } catch (e: any) {

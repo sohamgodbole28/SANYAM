@@ -200,3 +200,16 @@ curl http://127.0.0.1:8010/api/paper/account
 ## 5. Verdict
 
 The **paper provider is genuine enough to evaluate execution and P&L**: it has a real cash account, orders, fills, charges, positions, marks, protective exits and a trade ledger. The **replay is causally correct** and exposes only point-in-time information; this is enforced by tests. The strategy is narrowly positive on the real-spot window and positive on the simulator window but the real sample is five sessions and the options are reconstructed. The honest conclusion is **promising, not proven** — and the gap-through-stop finding is a concrete risk that must be handled before scaling size.
+
+## 15 Dec live log audit — gross vs effective P&L
+
+Paper broker fills BUY at ask + 1 tick and SELL at bid − 1 tick, and deducts
+full statutory + brokerage charges on both legs. Audit of the 15 closed live
+paper trades today: gross P&L **+₹1,345.50**, total charges **₹819.46**
+(avg ~₹54.6 per round trip), net realized **+₹526.04**. By 12:52 gross was
++₹783.25 but charges had already consumed ₹486.16 → net **+₹297.09** — the
+"₹800 gross looked like ₹300 net" effect. Examples: #22 gross +₹334.75 / net
++₹282.96 (charges ₹51.79); #26 gross +₹295.75 / net +₹241.47 (₹54.28);
+#27 gross +₹74.75 / net +₹19.10 (₹55.65); #17 +₹61.75 / net +₹7.35 (₹54.40).
+Realized P&L is net of charges (not a formula bug). Closed-trade cards and
+SELL alerts now show Gross / Charges / Net explicitly.

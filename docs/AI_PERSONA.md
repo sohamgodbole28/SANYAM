@@ -120,3 +120,22 @@ chart was red/down:
   candles, VWAP) before saving. WAIT clears strike/entry/stop/target.
 - Live persona temperature set to 0.20. Verified live: persona now returns WAIT
   on pinned expiry chop instead of forcing a fresh BUY.
+
+## Directionality audit + balanced prompt (15 Dec)
+
+- Checked today's 33 engine BUY signals: 32 CE, 1 PE (10:30 morning selloff).
+  From 11:26 onward spot recovered from the 25,815 low and held above VWAP
+  (~25,903) with 5m/15m EMAs stacked bullish; the 13:29 tape was 25,971 with
+  both EMAs bullish, so CE pullback calls were trend-aligned. Engine gate code
+  is symmetric for pullback/H2/PM/VWAP/ignition; Dip Reversal and Afternoon
+  Drive are deliberately long-only research setups. The only inherent ordering
+  quirk is bullish candidates precede bearish on exact score ties.
+- Persona prompt updated after over-WAIT feedback: in a clearly aligned trend it
+  should issue a tradeable directional call even near an OI wall/expiry pin;
+  WAIT remains for mixed/conflicting tape, never for counter-trend guesses.
+  Added explicit "no long bias" instruction: evaluate CE and PE equally, and
+  when EMA/VWAP/candles flip bearish actively prefer BUY_PE on breakdown
+  instead of anchoring to a prior CE. Added compact `trend_check` block to the
+  payload (EMA 5m/15m, VWAP side, last 3 candle up/down, aligned side).
+  Verified live persona now issues aligned BUY_CE 63/100 (25950 CE) on a
+  bullish ~25,972 tape above VWAP — not a WAIT.
