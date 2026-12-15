@@ -206,3 +206,13 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
   PE score 62 → 26050 PE ITM ₹88.70.
 - Replaced the stale hardcoded WAIT text ("ADX > 20, RSI 60/40") with a dynamic
   reason listing the actually enabled strategies and current filters.
+
+## 15 Dec 15:13 — entry window extended to 15:20 IST
+
+- `scalp_windows` and `scalp_pullback_windows` afternoon end moved from 15:00
+  to **15:20 IST** in defaults, presets, auto-profile schedule, Settings UI
+  labels and live settings. The existing last-10-minutes-to-close guard still
+  blocks fresh entries from 15:20 onward; square-off remains before close.
+- Live effect: at 15:13 #848's "Outside scalp windows" block cleared and the
+  engine issued **BUY_PE 87/100 · 26000 PE · ITM** (confirmed, paper position
+  auto-opened), followed by VWAP Reclaim advisory BUY_CE 45.

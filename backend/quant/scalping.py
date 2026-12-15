@@ -8,7 +8,7 @@ Implements the methodology in "Scalping indicators for algo.docx":
     - Breakout (momentum expansion out of a 3-6 candle consolidation).
     - EMA pullback (pullback to the 9 EMA / 9-21 zone, rejection candle,
       next candle breaks the rejection high/low).
-* Trading windows: 09:25-11:15 and 13:30-15:00 IST.
+* Trading windows: 09:25-11:15 and 13:30-15:20 IST.
 * Target +15-20 premium points, stop 8-10 premium points (clamped).
 * ATM or 1-strike ITM options with delta 0.50-0.65 (ITM after 13:00 on expiry).
 * No entries in flat/intertwined EMAs, tight <40-50 pt ranges, ADX < 20,
@@ -56,9 +56,9 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_max_delta": 0.65,
     "scalp_itm_min_confidence": 60.0,
     "scalp_itm_max_delta": 0.85,
-    "scalp_windows": [["09:25", "11:15"], ["13:30", "15:00"]],
+    "scalp_windows": [["09:25", "11:15"], ["13:30", "15:20"]],
     "scalp_breakout_windows": [["09:25", "10:30"]],
-    "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:00"]],
+    "scalp_pullback_windows": [["10:00", "11:30"], ["13:45", "15:20"]],
     "scalp_expiry_itm_after": "13:00",
     "scalp_delta_target": 0.55,
     "scalp_orb_enabled": False,
@@ -1936,7 +1936,7 @@ def generate_scalp_signal(
             "bar_complete": view.get("bar_complete", True),
             "context": ctx, "confluence": {"score": ctx["score"], "tier": ctx["tier"], "passed": ctx["passed"], "total": ctx["total"], "failed": ctx["failed"]},
             "no_trade_reasons": [reason],
-            "warnings": ["Scalp entries start at 09:25 IST and run 09:25–11:15 and 13:30–15:00."],
+            "warnings": ["Scalp entries start at 09:25 IST and run 09:25–11:15 and 13:30–15:20."],
             "constraints": constraints, "generated_at": datetime.now(IST).isoformat(),
             "event_risk": snap.get("event_risk") or {},
             "entry_window": _entry_window(session_now),

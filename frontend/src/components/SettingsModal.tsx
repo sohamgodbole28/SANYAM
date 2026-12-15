@@ -54,8 +54,8 @@ function ToggleRow({ label, checked, onChange }: { label: string; checked: boole
   );
 }
 
-const DOC_WINDOWS = [["09:25", "11:15"], ["13:30", "15:00"]];
-const ALL_DAY = [["09:25", "15:00"]];
+const DOC_WINDOWS = [["09:25", "11:15"], ["13:30", "15:20"]];
+const ALL_DAY = [["09:25", "15:20"]];
 
 export default function SettingsModal() {
   const {
@@ -257,8 +257,8 @@ export default function SettingsModal() {
                   <label className="block">
                     <span className="label">Trading window</span>
                     <select className="select mt-1 !py-1.5 !text-[11px]" value={allDay ? "all" : "doc"} onChange={(e) => setRisk({ scalp_windows: e.target.value === "all" ? ALL_DAY : DOC_WINDOWS })}>
-                      <option value="all">All day · 09:25–15:00</option>
-                      <option value="doc">Doc windows · 09:25–11:15 + 13:30–15:00</option>
+                      <option value="all">All day · 09:25–15:20</option>
+                      <option value="doc">Doc windows · 09:25–11:15 + 13:30–15:20</option>
                     </select>
                   </label>
                   <NumField label="Target" prefix="+" suffix="pts" value={risk.scalp_target_points} step={1} onChange={(n) => setRisk({ scalp_target_points: n })} />

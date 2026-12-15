@@ -24,7 +24,7 @@ export type Preset = {
 const BASE: Record<string, any> = {
   strategy_mode: "scalp",
   scalp_timeframe: "5m",
-  scalp_windows: [["09:25", "15:00"]],
+  scalp_windows: [["09:25", "15:20"]],
   scalp_target_points: 20,
   scalp_sl_points: 12,
   scalp_max_lots: 1,
@@ -152,7 +152,7 @@ export const PRESETS: Preset[] = [
     tagline: "5m · two windows · +17 / −9 · baseline",
     patch: {
       ...BASE,
-      scalp_windows: [["09:25", "11:15"], ["13:30", "15:00"]],
+      scalp_windows: [["09:25", "11:15"], ["13:30", "15:20"]],
       scalp_target_points: 17,
       scalp_sl_points: 9,
       scalp_htf_filter: false,

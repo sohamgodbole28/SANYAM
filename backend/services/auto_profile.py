@@ -38,7 +38,7 @@ def _plan_fields(target: float, stop: float) -> dict[str, float]:
 _COMMON: dict[str, Any] = {
     "strategy_mode": "scalp",
     "scalp_timeframe": "5m",
-    "scalp_windows": [["09:25", "15:00"]],
+    "scalp_windows": [["09:25", "15:20"]],
     "scalp_max_lots": 1,
     "scalp_min_adx": 20,
     "scalp_min_atr": 12,
