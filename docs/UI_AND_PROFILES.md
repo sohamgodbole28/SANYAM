@@ -291,3 +291,27 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
     gap-fill outlier winner +₹2,384.37; 6 small stop-outs). The mode is
     implemented and honest, but the 350/100 net configuration is not yet a
     validated profitable edge on the 50-session sample.
+
+## 16 Dec — C/D tiers removed from auto-entry (A/B only)
+
+- Tightened the auto-entry quality gate: **only tier A or B** setups with
+  `quality_score > advisory_auto_min_quality` (default 55) may auto-trade.
+  **C and D tiers are now manual-only for both confirmed and advisory calls.**
+  Early ignition remains manual-only. Confirmed C/D signals show a
+  `CONFIRMED BUT MANUAL-ONLY` banner/chip and are not auto-entered.
+- Today 15 Dec replay with live `small_target_enabled=true`, net target 650 /
+  net loss 350 and the new A/B-only gate:
+  - **7 trades, 4W/3L, 57.1% win, net +₹4,475.82, PF 3.51, charges ₹402.43.**
+  - Skipped 3 D-tier confirmed Dip Reversal entries and 2 C-tier advisories;
+    skipped 2 A/B signals for price-ran-away. All 7 taken trades qualified.
+  - The removed D-tier Dip Reversal sequence was net −₹578.70; removed C tier
+    was −₹350.72.
+- Broader check (30 recent Upstox sessions, 650/350, A/B only): 134 trades,
+  35W/99L (26.1% win), net **−₹2,183.96**, PF 0.92, expectancy −₹16.30,
+  34/134 losses worse than −₹350, worst −₹771.07. 85 practice entries were
+  broker-rejected (mostly insufficient cash for two simultaneous high-premium
+  lots at ₹20k starting cash). Today's +₹4,475.82 is an outlier, not a
+  validated daily edge. Recommendation: paper-only, A/B-only, 650/350 at most,
+  tighter spread/stop ratio (~0.25), 15-min/post-SL re-entry lockout,
+  `max_open_positions=1` (or capital ≥ ₹30k), and 2s exit monitor while
+  collecting more forward paper evidence.

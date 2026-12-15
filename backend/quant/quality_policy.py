@@ -1,13 +1,16 @@
 """Auto-entry eligibility policy for deterministic engine signals.
 
-Confirmed setups (no blocked filters, score above the entry floor) are
-auto-tradable as before. An advisory setup — one where a filter blocked
-confirmation and confidence was capped — becomes auto-tradable only when BOTH
-quality conditions hold:
+Auto-trading is strict quality-gated:
 
-* underlying setup quality ``quality_score`` is strictly greater than
+* quality ``quality_score`` must be strictly greater than
   ``advisory_auto_min_quality`` (default 55), and
-* checklist ``quality_tier`` is C or better (A/B/C).
+* checklist ``quality_tier`` must be **A or B**. C and D tiers are manual-only
+  for every call, whether confirmed or advisory.
+
+Confirmed calls still need the normal no-blocker/score floor to be confirmed,
+but a confirmed C/D-tier setup is *not* autonomous. Advisory calls otherwise
+keep confidence capped but become auto-eligible when the A/B quality rule is
+met.
 
 Early Momentum Ignition is intentionally excluded: it is designed as an early,
 speculative advisory and stays manual-only even if its raw score happens to
@@ -19,7 +22,7 @@ from __future__ import annotations
 from typing import Any
 
 DEFAULT_ADVISORY_AUTO_MIN_QUALITY = 55.0
-AUTO_ADVISORY_TIERS = ("A", "B", "C")
+AUTO_ADVISORY_TIERS = ("A", "B")
 MANUAL_ONLY_ADVISORY_SETUPS = {"scalp_ignition", "ignition_advisory"}
 
 
@@ -35,15 +38,16 @@ def is_confirmed_signal(signal: dict[str, Any]) -> bool:
     return signal.get("confirmed", True) is not False and signal.get("call_tier") != "advisory"
 
 
-def advisory_auto_eligibility(
+def quality_auto_eligibility(
     quality_score: Any,
     quality_tier: Any,
     *,
     setup_id: str | None = None,
     setup_extra: dict[str, Any] | None = None,
     min_quality: Any = DEFAULT_ADVISORY_AUTO_MIN_QUALITY,
+    label: str = "Advisory",
 ) -> tuple[bool, str]:
-    """Return (eligible, human-readable reason) for an advisory setup."""
+    """Return (eligible, reason) for the shared quality gate (A/B tiers only)."""
     sid = str(setup_id or "").strip()
     style = str((setup_extra or {}).get("setup_style") or "").strip()
     if sid in MANUAL_ONLY_ADVISORY_SETUPS or style in MANUAL_ONLY_ADVISORY_SETUPS:
@@ -54,19 +58,38 @@ def advisory_auto_eligibility(
     except (TypeError, ValueError):
         score = None
     if score is None or score != score:
-        return False, "Advisory auto-entry needs a setup quality score and tier; place it manually if you accept the risk."
+        return False, f"{label} auto-entry needs a setup quality score and tier; place it manually if you accept the risk."
     tier = str(quality_tier or "").strip().upper()
     if score <= floor:
         return False, (
-            f"Advisory auto-entry needs quality > {floor:g} (Q{score:g} is not above it); "
+            f"{label} auto-entry needs quality > {floor:g} (Q{score:g} is not above it); "
             "place it manually if you accept the risk."
         )
     if tier not in AUTO_ADVISORY_TIERS:
         return False, (
-            f"Advisory auto-entry needs tier C or better (got {tier or '—'}); "
+            f"{label} auto-entry excludes tier {tier or '—'} — only A/B tiers auto-trade; "
             "place it manually if you accept the risk."
         )
-    return True, f"Advisory auto-entry allowed: quality {score:g} > {floor:g} and tier {tier} (C or better)."
+    return True, f"{label} auto-entry allowed: quality {score:g} > {floor:g} and tier {tier} (A/B only)."
+
+
+def advisory_auto_eligibility(
+    quality_score: Any,
+    quality_tier: Any,
+    *,
+    setup_id: str | None = None,
+    setup_extra: dict[str, Any] | None = None,
+    min_quality: Any = DEFAULT_ADVISORY_AUTO_MIN_QUALITY,
+) -> tuple[bool, str]:
+    """Backward-compatible wrapper for the advisory quality gate."""
+    return quality_auto_eligibility(
+        quality_score,
+        quality_tier,
+        setup_id=setup_id,
+        setup_extra=setup_extra,
+        min_quality=min_quality,
+        label="Advisory",
+    )
 
 
 def signal_auto_eligibility(
@@ -74,8 +97,6 @@ def signal_auto_eligibility(
     risk: dict[str, Any] | None = None,
 ) -> tuple[bool, str]:
     """Decide whether a BUY signal may be placed by autonomous paper mode."""
-    if is_confirmed_signal(signal):
-        return True, "Confirmed setup — autonomous entry eligible."
     constraints = signal.get("constraints") or {}
     raw_min = None
     if isinstance(risk, dict) and risk.get("advisory_auto_min_quality") is not None:
@@ -89,13 +110,19 @@ def signal_auto_eligibility(
     if score is None:
         score = signal.get("raw_score")
     tier = signal.get("quality_tier") or cl.get("tier")
-    return advisory_auto_eligibility(
+    confirmed = is_confirmed_signal(signal)
+    label = "Confirmed setup" if confirmed else "Advisory"
+    ok, reason = quality_auto_eligibility(
         score,
         tier,
         setup_id=setup.get("setup_id") or signal.get("setup_id"),
         setup_extra=setup.get("extra") if isinstance(setup, dict) else None,
         min_quality=floor,
+        label=label,
     )
+    if ok and confirmed:
+        return True, f"Confirmed setup auto-entry eligible: quality {float(score):g} > {floor:g} and tier {str(tier).upper()} (A/B only)."
+    return ok, reason
 
 
 def annotate_auto_eligibility(signal: dict[str, Any], risk: dict[str, Any] | None = None) -> dict[str, Any]:

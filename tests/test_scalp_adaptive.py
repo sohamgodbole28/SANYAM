@@ -288,20 +288,21 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertEqual(sig["call_tier"], "confirmed")
 
 
-    def test_advisory_auto_policy_requires_quality_above_55_and_tier_c_or_better(self):
+    def test_auto_policy_requires_quality_above_55_and_tier_a_or_b(self):
         from backend.quant.quality_policy import signal_auto_eligibility
         base = {
             "action": "BUY_CE", "confirmed": False, "call_tier": "advisory",
-            "quality_score": 56, "quality_tier": "C",
+            "quality_score": 65, "quality_tier": "B",
             "setup": {"setup_id": "scalp_pullback"},
         }
         self.assertTrue(signal_auto_eligibility(base)[0])
         # Strictly greater than 55, not >=.
         self.assertFalse(signal_auto_eligibility({**base, "quality_score": 55})[0])
         self.assertFalse(signal_auto_eligibility({**base, "quality_score": 54})[0])
-        # Tier C or better only: D is manual, A/B/C qualify.
-        self.assertFalse(signal_auto_eligibility({**base, "quality_score": 80, "quality_tier": "D"})[0])
-        for tier in ("A", "B", "C"):
+        # Only A/B tiers auto-trade: C and D are fully manual.
+        for tier in ("C", "D"):
+            self.assertFalse(signal_auto_eligibility({**base, "quality_score": 80, "quality_tier": tier})[0])
+        for tier in ("A", "B"):
             self.assertTrue(signal_auto_eligibility({**base, "quality_tier": tier})[0])
         # Early ignition stays manual-only even above the quality floor.
         ignition = {**base, "quality_score": 90, "quality_tier": "A",
@@ -314,11 +315,14 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertTrue(signal_auto_eligibility(
             {**base, "quality_score": 61, "constraints": {"advisory_auto_min_quality": 60}}
         )[0])
-        # Confirmed calls remain eligible regardless of checklist tier.
+        # Confirmed setups also need A/B tier; D/C confirmed stay manual-only.
         confirmed = {"action": "BUY_CE", "confirmed": True, "call_tier": "confirmed",
                      "quality_score": 87, "quality_tier": "D",
                      "setup": {"setup_id": "scalp_dip"}}
-        self.assertTrue(signal_auto_eligibility(confirmed)[0])
+        self.assertFalse(signal_auto_eligibility(confirmed)[0])
+        self.assertFalse(signal_auto_eligibility({**confirmed, "quality_tier": "C"})[0])
+        self.assertTrue(signal_auto_eligibility({**confirmed, "quality_score": 83, "quality_tier": "A"})[0])
+        self.assertTrue(signal_auto_eligibility({**confirmed, "quality_score": 70, "quality_tier": "B"})[0])
 
     def test_non_qualifying_advisory_is_rejected_by_auto_entry(self):
         import asyncio
@@ -337,7 +341,7 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         from backend.services.autonomous import _try_entry
         sig = {
             "action": "BUY_CE", "confirmed": False, "call_tier": "advisory",
-            "quality_score": 56, "quality_tier": "C",
+            "quality_score": 65, "quality_tier": "B",
             "setup": {"setup_id": "scalp_pullback"},
             "constraints": {"advisory_auto_min_quality": 55},
         }

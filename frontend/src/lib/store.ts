@@ -577,7 +577,7 @@ export const useStore = create<State>()((set, get) => ({
             ? ((sig as any).high_quality_advisory ? "HIGH-QUALITY AUTO-ELIGIBLE ADVISORY" : "AUTO-ELIGIBLE ADVISORY")
             : ((sig as any).high_quality_advisory ? "HIGH-QUALITY ADVISORY" : "ADVISORY");
           const autoNote = autoEligible
-            ? " — quality rule met (Q > 55 and tier C or better); autonomous paper mode may take this call automatically. Failed filters remain visible."
+            ? " — quality rule met (Q > 55 and tier A or B); autonomous paper mode may take this call automatically. Failed filters remain visible."
             : " — advisory auto-entry rule not met; review filters and place manually if you accept the risk.";
           toast.info(`${qlabel} ${sig.action === "BUY_CE" ? "CALL" : "PUT"} · conf ${sig.confidence}/100${qs != null ? ` · quality ${qs}/100 ${qtier}` : ""}`, {
             description: `${sig.setup?.name || "Low-confidence setup"}${qs != null ? ` · ${(sig as any).quality_passed ?? "—"}/${(sig as any).quality_total ?? "—"} checks` : ""}${autoNote}`,
@@ -585,8 +585,11 @@ export const useStore = create<State>()((set, get) => ({
         } else {
           const offer = offerFromEngineSignal(sig, get().settings);
           if (offer) get().pushCallOffer(offer);
-          toast.success(`${sig.action === "BUY_CE" ? "CALL" : "PUT"} signal · ${sig.confidence}/100${sig.contract?.moneyness ? ` · ${sig.contract.moneyness}` : ""}`, {
-            description: `${sig.contract?.contract_label} · ${sig.contract?.moneyness || "—"} · ${sig.contract?.lots} lot(s) · SL ₹${sig.contract?.stop_loss.premium}`,
+          const manualOnly = !autoEligible;
+          toast[manualOnly ? "info" : "success"](`${manualOnly ? "CONFIRMED · MANUAL-ONLY" : ""}${manualOnly ? " " : ""}${sig.action === "BUY_CE" ? "CALL" : "PUT"} signal · ${sig.confidence}/100${sig.contract?.moneyness ? ` · ${sig.contract.moneyness}` : ""}`, {
+            description: manualOnly
+              ? `${sig.contract?.contract_label || ""} · tier ${(sig as any).quality_tier || "—"} is excluded from auto-entry (A/B only). Place manually if you accept the risk.`
+              : `${sig.contract?.contract_label} · ${sig.contract?.moneyness || "—"} · ${sig.contract?.lots} lot(s) · SL ₹${sig.contract?.stop_loss.premium}`,
           });
           try {
             if (typeof Notification !== "undefined" && Notification.permission === "granted" && (sig.confidence || 0) >= 70) {

@@ -306,7 +306,7 @@ export default function SettingsModal() {
                   <NumField label="Advisory auto Q >" suffix="/100" value={risk.advisory_auto_min_quality ?? 55} step={1} onChange={(n) => setRisk({ advisory_auto_min_quality: Math.max(0, Math.min(100, n)) })} />
                   <div className="col-span-2 md:col-span-4 flex flex-wrap items-center gap-3">
                     <ToggleRow label="Show low-confidence advisory calls" checked={risk.show_advisory_calls !== false} onChange={(v) => setRisk({ show_advisory_calls: v })} />
-                    <span className="text-[9.5px] text-[var(--color-dim)]">Advisory calls auto-trade only when quality &gt; this threshold AND tier is C or better (A/B/C). Early ignition stays manual-only; all other advisories remain manual.</span>
+                    <span className="text-[9.5px] text-[var(--color-dim)]">Auto-trade only when quality &gt; this threshold AND tier is A or B. C and D tiers are manual-only for both confirmed and advisory setups. Early ignition stays manual-only.</span>
                   </div>
                   <div className="text-[9.5px] leading-snug text-[var(--color-dim)] col-span-2 md:col-span-4">SANYAM research: morning dip reversal holds ~2h; afternoon drive/second-half finder uses 12:30–14:30 VWAP reclaim or momentum expansion. Wide stop, one lot, paper only.</div>
                 </div>
@@ -325,7 +325,7 @@ export default function SettingsModal() {
                     <NumField label="Re-entry cooldown" suffix="min" value={risk.small_target_cooldown_minutes ?? 3} step={1} onChange={(n) => setRisk({ small_target_cooldown_minutes: Math.max(1, Math.min(60, n)) })} />
                   </div>
                   <div className="mt-1 text-[9.5px] text-[var(--color-dim)] leading-snug">
-                    Defaults: net ₹350 target / max ₹100 net loss. On high-premium options charges alone may exceed ₹100 and the setup is rejected. Early ignition remains manual-only; advisory auto-entry still needs Q &gt; 55 and tier C+.
+                    Defaults: net ₹350 target / max ₹100 net loss. On high-premium options charges alone may exceed ₹100 and the setup is rejected. Early ignition remains manual-only; auto-entry still needs Q &gt; 55 and tier A/B only (C/D excluded).
                   </div>
                 </div>
               </div>

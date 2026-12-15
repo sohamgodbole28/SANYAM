@@ -1,5 +1,5 @@
 export const DEFAULT_ADVISORY_AUTO_MIN_QUALITY = 55;
-const AUTO_TIERS = new Set(["A", "B", "C"]);
+const AUTO_TIERS = new Set(["A", "B"]);
 const MANUAL_ONLY_SETUPS = new Set(["scalp_ignition", "ignition_advisory"]);
 
 export function isConfirmedEngineSignal(s: any): boolean {
@@ -9,7 +9,8 @@ export function isConfirmedEngineSignal(s: any): boolean {
 /**
  * Mirrors backend/quant/quality_policy.py for fresh signals:
  * confirmed calls are auto-eligible; advisory calls are auto-eligible only
- * when quality > advisory_auto_min_quality (default 55) AND tier is A/B/C.
+ * when quality > advisory_auto_min_quality (default 55) AND tier is A or B.
+ * C and D tiers are manual-only for both confirmed and advisory calls.
  * Early Momentum Ignition stays manual-only.
  *
  * Older persisted signals that predate the backend `auto_eligible` field are
@@ -19,10 +20,8 @@ export function isConfirmedEngineSignal(s: any): boolean {
 export function isAutoEligibleEngineSignal(s: any): boolean {
   if (!s || !String(s.action || "").startsWith("BUY")) return false;
   if (s.auto_eligible != null) return !!s.auto_eligible;
-  if (isConfirmedEngineSignal(s)) return true;
-  // Backend-computed field absent: keep legacy advisories manual-only rather
-  // than rewriting their historical execution status.
-  if (s.call_tier === "advisory" || s.confirmed === false) return false;
+  // Backend-computed field absent: keep legacy persisted signals honest rather
+  // than retroactively marking them auto-eligible.
   const setup = s.setup || {};
   const setupId = String(setup.setup_id || s.setup_id || "");
   const style = String(setup.extra?.setup_style || "");
@@ -36,5 +35,6 @@ export function isAutoEligibleEngineSignal(s: any): boolean {
   const minQ = rawMin != null && Number.isFinite(Number(rawMin))
     ? Number(rawMin)
     : DEFAULT_ADVISORY_AUTO_MIN_QUALITY;
-  return q > minQ;
+  if (q <= minQ) return false;
+  return true;
 }

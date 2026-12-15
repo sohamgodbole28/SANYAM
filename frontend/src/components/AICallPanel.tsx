@@ -218,10 +218,16 @@ export default function AICallPanel() {
             <div className="mt-2.5 rounded-lg border border-[#5a3a22] bg-[#1a1712] px-2.5 py-2 text-[10.5px] leading-snug text-[var(--color-warn)]">
               <b>{autoEligible ? (highQualityAdvisory ? "HIGH-QUALITY AUTO-ELIGIBLE ADVISORY" : "AUTO-ELIGIBLE ADVISORY") : (highQualityAdvisory ? "HIGH-QUALITY ADVISORY" : "ADVISORY")} · confidence {sig?.confidence}/100{qualityTier ? ` · setup quality ${qualityScore}/100 (${qualityTier}${qualityPassed != null ? `, ${qualityPassed}/${qualityTotal}` : ""})` : ""}.</b>{" "}
               { autoEligible
-                ? "Quality rule met (Q > 55 and tier C or better). Autonomous paper mode may take this call automatically; failed filters remain visible below and manual review is still advised."
+                ? "Quality rule met (Q > 55 and tier A or B). Autonomous paper mode may take this call automatically; failed filters remain visible below and manual review is still advised."
                 : highQualityAdvisory
-                  ? "Strong underlying setup, but the advisory auto-entry rule is not met (needs Q > 55 and tier C or better). Review the failed filter(s) below and decide manually."
-                  : "Lower-confidence setup: advisory auto-entry rule not met (needs Q > 55 and tier C or better). Review the failed filters below; place it manually only if you accept the risk." }
+                  ? "Strong underlying setup, but the advisory auto-entry rule is not met (needs Q > 55 and tier A or B; C/D excluded). Review the failed filter(s) below and decide manually."
+                  : "Lower-confidence setup: advisory auto-entry rule not met (needs Q > 55 and tier A or B; C/D excluded). Review the failed filters below; place it manually only if you accept the risk." }
+            </div>
+          )}
+          {isBuy && confirmed && !autoEligible && (
+            <div className="mt-2.5 rounded-lg border border-[#5a3a22] bg-[#1a1712] px-2.5 py-2 text-[10.5px] leading-snug text-[var(--color-warn)]">
+              <b>CONFIRMED BUT MANUAL-ONLY · tier {qualityTier || "—"}{qualityPassed != null ? ` (${qualityPassed}/${qualityTotal})` : ""}.</b>{" "}
+              Auto-entry excludes C and D tiers even for confirmed setups. {(sig as any)?.auto_eligibility_reason || "Place manually if you accept the risk."}
             </div>
           )}
         </div>
@@ -244,14 +250,19 @@ export default function AICallPanel() {
               </Tip>
             )}
             {!confirmed && autoEligible && (
-              <Tip text="Auto-eligible advisory: quality > 55 and tier C or better. Autonomous paper mode may enter it automatically; early ignition stays manual-only.">
+              <Tip text="Auto-eligible advisory: quality > 55 and tier A or B. Autonomous paper mode may enter it automatically; early ignition stays manual-only.">
                 <Chip tone="warn">AUTO-ELIGIBLE</Chip>
+              </Tip>
+            )}
+            {!autoEligible && (
+              <Tip text={String((sig as any)?.auto_eligibility_reason || "C and D tiers are excluded from auto-entry; place manually if you accept the risk.")}>
+                <Chip tone="warn">MANUAL-ONLY{qualityTier ? ` · TIER ${qualityTier}` : ""}</Chip>
               </Tip>
             )}
             <Tip text={confirmed
               ? "Confirmed calls pass every engine gate and may be auto-papered when Autonomous mode is ON."
               : autoEligible
-                ? "Auto-eligible advisory: failed one or more filters, but quality > 55 and tier C or better, so autonomous paper mode may place it. Filters remain visible below."
+                ? "Auto-eligible advisory: failed one or more filters, but quality > 55 and tier A or B, so autonomous paper mode may place it. Filters remain visible below."
                 : "Advisory calls that do not meet the auto-entry rule are shown for manual judgement only. They are never auto-traded."}>
               <Chip tone={confirmed ? "up" : "warn"}>{confirmed ? `CONFIRMED · ${confidenceLevel}` : `${autoEligible ? "AUTO-ADVISORY" : "ADVISORY"} · ${confidenceLevel}`}</Chip>
             </Tip>
@@ -476,8 +487,8 @@ export default function AICallPanel() {
                           </span>
                           {isBuy && <span className="text-[var(--color-muted)] num">{s.contract?.strike || "—"} {s.contract?.option_type || ""}{s.contract?.moneyness ? ` · ${s.contract.moneyness}` : ""}</span>}
                           {isBuy && (advisory
-                            ? <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", hq || autoOk ? "text-[var(--color-gold)]" : "text-[var(--color-warn)]")}>{hq ? "HQ ADVISORY" : "Advisory"}{autoOk ? " · AUTO" : ""} · {qScore != null ? `Q${qScore}${qTier ? ` ${qTier}` : ""}` : (s as any).confidence_level || "LOW"}</span>
-                            : <span className="text-[9px] font-semibold uppercase tracking-wider text-[var(--color-up)]">Confirmed</span>)}
+                            ? <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", hq || autoOk ? "text-[var(--color-gold)]" : "text-[var(--color-warn)]")}>{hq ? "HQ ADVISORY" : "Advisory"}{autoOk ? " · AUTO" : " · MANUAL"} · {qScore != null ? `Q${qScore}${qTier ? ` ${qTier}` : ""}` : (s as any).confidence_level || "LOW"}</span>
+                            : <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", autoOk ? "text-[var(--color-up)]" : "text-[var(--color-warn)]")}>Confirmed{autoOk ? "" : " · MANUAL"} · {qScore != null ? `Q${qScore}${qTier ? ` ${qTier}` : ""}` : ""}</span>)}
                           {(s as any).strategy_switch_from && <span className="text-[9px] text-[var(--color-warn)]">SWITCH</span>}
                         </div>
                         <div className="text-[10px] text-[var(--color-dim)] truncate mt-0.5">{sub}</div>
@@ -544,7 +555,7 @@ export default function AICallPanel() {
           <div className="flex items-center gap-2 rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-orange)] animate-pulse shrink-0" />
             <span className="text-[10.5px] text-[var(--color-muted)] min-w-0">
-              Autonomous paper is ON — <b>confirmed</b> calls and <b>auto-eligible advisories</b> (Q &gt; 55 and tier C or better) are placed for you while the market is open. Other advisory calls stay manual; early ignition is always manual.{fastScan ? " Fast scan only checks more often; setups still use completed candles." : ""}
+              Autonomous paper is ON — <b>confirmed</b> calls and <b>auto-eligible advisories</b> (Q &gt; 55 and tier A or B) are placed for you while the market is open. Other advisory calls stay manual; early ignition is always manual.{fastScan ? " Fast scan only checks more often; setups still use completed candles." : ""}
             </span>
             <div className="ml-auto flex items-center gap-1.5 shrink-0">
               <button className="text-[10px] font-semibold text-[var(--color-orange)] hover:underline" onClick={() => setPaperMode("manual")}>
@@ -576,7 +587,7 @@ export default function AICallPanel() {
         )}
         {isBuy ? (
           <div className="grid grid-cols-2 gap-2">
-            <Tip className="w-full" text={autoManagedNow ? "Autonomous paper mode is ON and this call is auto-eligible (confirmed or advisory with Q > 55 and tier C or better) — the system handles it automatically. To place any call manually, switch to Manual mode." : advisoryReasons.length || !confirmed ? "Advisory call: review the failed filters and accept the risk. This places a simulated paper position at the ask plus slippage; no real order is sent." : atCapacity ? `Maximum open positions reached (${maxOpen}). Close one or raise Max open positions in Settings.` : "Open a simulated paper position at the current ask plus slippage. No real order is sent."} side="top">
+            <Tip className="w-full" text={autoManagedNow ? "Autonomous paper mode is ON and this call is auto-eligible (confirmed or advisory with Q > 55 and tier A or B) — the system handles it automatically. To place any call manually, switch to Manual mode." : advisoryReasons.length || !confirmed ? "Advisory call: review the failed filters and accept the risk. This places a simulated paper position at the ask plus slippage; no real order is sent." : atCapacity ? `Maximum open positions reached (${maxOpen}). Close one or raise Max open positions in Settings.` : "Open a simulated paper position at the current ask plus slippage. No real order is sent."} side="top">
               <button className="btn btn-primary w-full !text-[12px]" onClick={trade} disabled={!sig?.id || !!daily?.locked || atCapacity || autoManagedNow}>
                 <Wallet size={12} /> {autoManagedNow ? "Auto-managed" : autoPaper && !confirmed ? "Paper Trade (Manual)" : "Paper Trade"}
               </button>
