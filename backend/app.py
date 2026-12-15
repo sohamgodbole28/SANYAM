@@ -344,14 +344,32 @@ async def paper_place_order(payload: dict[str, Any] = Body(...)) -> dict[str, An
     snap = await asyncio.to_thread(current_snapshot, False, False)
     if not (snap.get("session") or {}).get("market_open"):
         raise HTTPException(400, "Paper order rejected: market/simulated session is closed.")
+    health = (snap.get("meta") or {}).get("feed_health") or {}
+    if not health.get("ok") and not (snap.get("meta") or {}).get("simulated"):
+        raise HTTPException(400, health.get("reason") or "Feed is stale; manual paper entry blocked.")
+    broker = live_broker()
+    if side == "BUY" and qty > 0:
+        risk = get_settings(redact=False).get("risk") or {}
+        max_open = max(1, int(risk.get("max_open_positions") or 1))
+        open_positions = broker.positions(open_only=True)
+        if len(open_positions) >= max_open:
+            raise HTTPException(400, f"Maximum open paper positions reached ({max_open}). Close a position or raise Max open positions in Settings.")
+        same = any(
+            abs(float(p.get("strike") or 0) - float(strike)) < 1e-6
+            and str(p.get("option_type") or "").upper() == opt
+            and str(p.get("expiry") or "") == str(((snap.get("option_chain") or {}).get("expiry") or (snap.get("expiry") or {}).get("date") or ""))
+            for p in open_positions
+        )
+        if same:
+            raise HTTPException(400, "That exact contract is already open in the paper book.")
     q = quote_from_snapshot(snap, float(strike), opt)
     if not q:
         raise HTTPException(400, "No quote for that strike/type.")
-    broker = live_broker()
+    expiry = (snap.get("option_chain") or {}).get("expiry") or (snap.get("expiry") or {}).get("date")
     res = await asyncio.to_thread(
         broker.place_order,
         side=side, qty=qty, quote=q, now=datetime.now(IST).isoformat(),
-        strike=float(strike), option_type=opt, expiry=(snap.get("expiry") or {}).get("date"),
+        strike=float(strike), option_type=opt, expiry=expiry,
         order_type=str(payload.get("order_type") or "MARKET").upper(),
         limit_price=float(payload["limit_price"]) if payload.get("limit_price") is not None else None,
         sl=float(payload["sl"]) if payload.get("sl") is not None else None,
@@ -360,6 +378,18 @@ async def paper_place_order(payload: dict[str, Any] = Body(...)) -> dict[str, An
     )
     if not res.get("ok"):
         raise HTTPException(400, res.get("error") or "Paper order rejected")
+    try:
+        from backend.services import paper_sessions
+        label = f"NIFTY {expiry or ''} {int(float(strike))} {opt}".strip()
+        await asyncio.to_thread(
+            paper_sessions.log_order, side, label, qty, res.get("fill_price"),
+            (res.get("charges") or {}).get("total"), "MANUAL_ORDER", res.get("position_id"),
+            None, "manual", None,
+        )
+        await asyncio.to_thread(paper_sessions.log_event, "manual_paper_order", f"{label} · {qty} qty",
+                                position_id=res.get("position_id"))
+    except Exception:
+        pass
     return res
 
 

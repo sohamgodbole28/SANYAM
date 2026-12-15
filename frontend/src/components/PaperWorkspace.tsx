@@ -12,6 +12,7 @@ import PaperSessionCard from "./PaperSessionCard";
 import PaperModeToggle from "./PaperModeToggle";
 import PaperSessionLogs from "./PaperSessionLogs";
 import SignalTraceModal, { TraceExecution } from "./SignalTraceModal";
+import ManualPaperTicket from "./ManualPaperTicket";
 import { Chip, SectionTitle, Spinner, Tip } from "./ui/Bits";
 import { PRESETS } from "@/lib/presets";
 
@@ -86,6 +87,7 @@ export default function PaperWorkspace() {
       {tab === "account" && (
         <div className="space-y-3">
           <PaperSessionCard />
+          <ManualPaperTicket />
           <div className="grid grid-cols-1 xl:grid-cols-[1.1fr_1fr] gap-3">
             <div className="space-y-3">
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -104,7 +106,7 @@ export default function PaperWorkspace() {
                 <div className="rounded-lg border border-dashed border-[var(--color-line2)] p-5 text-center">
                   <Wallet size={20} className="mx-auto text-[var(--color-dim)]" />
                   <div className="text-[12px] font-semibold mt-2">No open paper position</div>
-                  <p className="text-[11px] text-[var(--color-dim)] mt-1">Take a call from the Signals view to open a simulated position.</p>
+                  <p className="text-[11px] text-[var(--color-dim)] mt-1">Use the Manual paper order ticket above, or take a call from the Signals view.</p>
                 </div>
               )}
               <div className="space-y-2">

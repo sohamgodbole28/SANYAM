@@ -96,6 +96,7 @@ interface State {
   fetchState: (opts?: { silent?: boolean }) => Promise<void>;
   scan: (ai?: boolean, silent?: boolean) => Promise<void>;
   takePaper: (id: number) => Promise<void>;
+  placePaperOrder: (body: any) => Promise<any>;
   dismiss: (id: number) => Promise<void>;
   closeTrade: (id: number, reason?: string) => Promise<void>;
   resetPaper: (startingCash?: number) => Promise<void>;
@@ -449,6 +450,20 @@ export const useStore = create<State>()((set, get) => ({
       await get().fetchState({ silent: true });
     } catch (e: any) {
       toast.error("Could not open paper trade", { description: String(e?.message || e) });
+    }
+  },
+
+  placePaperOrder: async (body) => {
+    try {
+      const res = await api.paperOrder(body);
+      toast.success("Manual paper fill", {
+        description: `${body.option_type} ${body.strike} · ${res.qty || body.qty} qty @ ₹${res.fill_price ?? "—"} · SL ₹${body.sl ?? "—"} · TP ₹${body.tp ?? "—"}`,
+      });
+      await get().fetchState({ silent: true });
+      return res;
+    } catch (e: any) {
+      toast.error("Manual paper order rejected", { description: String(e?.message || e) });
+      return null;
     }
   },
 

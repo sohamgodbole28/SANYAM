@@ -1,8 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
-  ArrowDownRight, ArrowUpRight, Ban, Check, Clock3, ShieldAlert, Sparkles, Wallet, XCircle,
+  ArrowDownRight, ArrowUpRight, Ban, Check, ChevronDown, ChevronUp, Clock3, Plus, ShieldAlert, Sparkles, Wallet, X, XCircle,
 } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
@@ -11,6 +11,7 @@ import type { Signal } from "@/lib/types";
 import { Chip, Hint, SectionTitle, Tip } from "./ui/Bits";
 import HypothesisCard from "./HypothesisCard";
 import SignalTraceModal from "./SignalTraceModal";
+import ManualPaperTicket from "./ManualPaperTicket";
 
 type CallTab = "why" | "checklist" | "audit" | "recent";
 
@@ -44,6 +45,20 @@ export default function AICallPanel() {
   } = useStore();
   const [tab, setTab] = useState<CallTab>("why");
   const [traceId, setTraceId] = useState<number | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [noticeMode, setNoticeMode] = useState<"full" | "min" | "hidden">("full");
+
+  useEffect(() => {
+    try {
+      const v = window.localStorage.getItem("sanyam.autoNotice");
+      if (v === "min" || v === "hidden") setNoticeMode(v);
+    } catch {}
+  }, []);
+
+  function updateNotice(v: "full" | "min" | "hidden") {
+    setNoticeMode(v);
+    try { window.localStorage.setItem("sanyam.autoNotice", v); } catch {}
+  }
   const sig = latestSignal || signals[0] || null;
   const isBuy = !!sig?.action?.startsWith("BUY") && !!sig.contract;
   const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
@@ -401,12 +416,35 @@ export default function AICallPanel() {
       </div>
 
       <div className="shrink-0 border-t border-[var(--color-line)] p-3 space-y-2 bg-[#111114]">
-        {autoPaper && (
+        {autoPaper && noticeMode === "full" && (
           <div className="flex items-center gap-2 rounded-md border border-[#5a3a22] bg-[#1a1712] px-2.5 py-1.5">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-orange)] animate-pulse" />
-            <span className="text-[10.5px] text-[var(--color-muted)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-orange)] animate-pulse shrink-0" />
+            <span className="text-[10.5px] text-[var(--color-muted)] min-w-0">
               Autonomous paper is ON — <b>confirmed</b> calls are placed for you while the market is open. Advisory calls are never auto-placed: use Paper Trade manually on them.{fastScan ? " Fast scan only checks more often; setups still use completed candles." : ""}
             </span>
+            <div className="ml-auto flex items-center gap-1.5 shrink-0">
+              <button className="text-[10px] font-semibold text-[var(--color-orange)] hover:underline" onClick={() => setPaperMode("manual")}>
+                Switch to Manual
+              </button>
+              <Tip text="Minimize this notice" side="top">
+                <button type="button" onClick={() => updateNotice("min")} aria-label="Minimize autonomous notice" className="rounded p-1 text-[var(--color-dim)] hover:bg-[#2a2a32] hover:text-[var(--color-fg)]">
+                  <ChevronDown size={12} />
+                </button>
+              </Tip>
+              <Tip text="Dismiss this notice (restore by clicking the Auto chip or via Paper page)" side="top">
+                <button type="button" onClick={() => updateNotice("hidden")} aria-label="Dismiss autonomous notice" className="rounded p-1 text-[var(--color-dim)] hover:bg-[#2a2a32] hover:text-[var(--color-fg)]">
+                  <X size={12} />
+                </button>
+              </Tip>
+            </div>
+          </div>
+        )}
+        {autoPaper && noticeMode === "min" && (
+          <div className="flex items-center gap-2 rounded-md border border-[var(--color-line)] bg-[#14110e] px-2.5 py-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--color-orange)]" />
+            <button type="button" className="flex items-center gap-1 text-[10px] text-[var(--color-muted)] hover:text-[var(--color-fg)]" onClick={() => updateNotice("full")}>
+              <ChevronUp size={11} /> Auto paper ON · confirmed only
+            </button>
             <button className="ml-auto text-[10px] font-semibold text-[var(--color-orange)] hover:underline" onClick={() => setPaperMode("manual")}>
               Switch to Manual
             </button>
@@ -424,13 +462,23 @@ export default function AICallPanel() {
                 <Ban size={12} /> Skip
               </button>
             </Tip>
+            <button className="btn btn-ghost col-span-2 !text-[10.5px] !py-1.5" onClick={() => setManualOpen(true)}>
+              <Plus size={11} /> Manual Buy CE / PE
+            </button>
           </div>
         ) : (
-          <Tip text="Run the engine again. It will re-check price, structure and option data before producing a call." side="top">
-            <button className="btn w-full !text-[12px]" onClick={() => scan(true)} disabled={scanning}>
-              <Clock3 size={12} /> {scanning ? "Reading market…" : "Check again"}
-            </button>
-          </Tip>
+          <div className="grid grid-cols-2 gap-2">
+            <Tip text="Run the engine again. It will re-check price, structure and option data before producing a call." side="top">
+              <button className="btn w-full !text-[12px]" onClick={() => scan(true)} disabled={scanning}>
+                <Clock3 size={12} /> {scanning ? "Reading market…" : "Check again"}
+              </button>
+            </Tip>
+            <Tip text="Open the manual paper ticket to buy any CE or PE strike directly — available even when the engine is WAIT." side="top">
+              <button className="btn btn-primary w-full !text-[12px]" onClick={() => setManualOpen(true)}>
+                <Plus size={12} /> Manual CE / PE
+              </button>
+            </Tip>
+          </div>
         )}
         <div className="grid grid-cols-4 gap-1 text-[10.5px] text-[var(--color-dim)]">
           <Tip text="This terminal is paper-only. No broker order endpoint exists."><span>Paper only</span></Tip>
@@ -439,6 +487,20 @@ export default function AICallPanel() {
           <Tip text="Paper account equity including open mark-to-market."><span className="num text-right">Eq {fmt.inr(paperAccount?.equity)}</span></Tip>
         </div>
       </div>
+      {manualOpen && (
+        <div className="fixed inset-0 z-[140] flex items-start justify-center bg-black/80 backdrop-blur-sm p-3 md:p-8 overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) setManualOpen(false); }}>
+          <div className="w-full max-w-[820px] rounded-xl border border-[var(--color-line2)] bg-[#111114] p-3 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between px-1 pb-2">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.18em] text-[var(--color-dim)]">Direct paper entry</div>
+                <div className="display text-[18px] leading-tight">Buy Call / Put manually</div>
+              </div>
+              <button className="btn btn-ghost !p-1.5" onClick={() => setManualOpen(false)} aria-label="Close manual order"><X size={16} /></button>
+            </div>
+            <ManualPaperTicket compact onDone={() => { setManualOpen(false); setView("paper"); }} />
+          </div>
+        </div>
+      )}
       <SignalTraceModal signalId={traceId} onClose={() => setTraceId(null)} />
     </aside>
   );
