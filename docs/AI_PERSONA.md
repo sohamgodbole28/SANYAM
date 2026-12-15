@@ -82,3 +82,26 @@ experienced discretionary desk rather than defaulting to WAIT:
   spot levels; spot triggers/invalidation go in advice and watch levels;
 - temperature set to `0.35` for the live lab persona.
 The verified-data rules and advisory-only isolation are unchanged.
+
+## Persona calls → direct paper trade + live validity (15 Dec)
+
+- Every persona call (latest card, each history row, and the trace modal) now
+  carries a **live validity check** against the current option premium and spot:
+  `tradeable` (Valid now), `ran_away` (price ran away — premium > +12% or >40%
+  of the move to target), `stale` (>30 min old), `invalid` (call stop hit, or
+  spot broke the call support/resistance), `target_hit`, `expired`, `market
+  closed`, `feed stale`, `unavailable` / `wait`.
+- Validity is attached server-side in `/api/state`, `/api/persona`, and
+  `/api/persona/history`; it never mutates the saved call and never places an
+  order.
+- Direct **Paper Trade** button: buys 1 lot (65 qty) of the persona's strike /
+  CE-PE at live ask in the paper book, with suggested SL/TP (call levels when
+  still valid around live premium, otherwise the active target plan points).
+  Ran-away/stale calls show **Trade anyway** with a warning; invalid/expired/
+  closed calls have the direct button disabled.
+- Orders opened this way are still `tag=MANUAL` paper positions but logged with
+  `origin=persona`, `reason=PERSONA_PAPER`, `persona_call_id` metadata, a
+  `persona_paper_order` session event, and the normal auto SL/TP/reversal
+  monitor. All paper-only; no real broker orders.
+- Verified live: latest call validity + history badges + trace modal Paper Trade
+  button present in browser; 130 backend tests pass.

@@ -493,15 +493,16 @@ export const useStore = create<State>()((set, get) => ({
   },
 
   placePaperOrder: async (body) => {
+    const personaTrade = body?.source === "persona";
     try {
       const res = await api.paperOrder(body);
-      toast.success("Manual paper fill", {
-        description: `${body.option_type} ${body.strike} · ${res.qty || body.qty} qty @ ₹${res.fill_price ?? "—"} · SL ₹${body.sl ?? "—"} · TP ₹${body.tp ?? "—"}`,
+      toast.success(personaTrade ? "Persona paper fill" : "Manual paper fill", {
+        description: `${body.option_type} ${body.strike} · ${res.qty || body.qty} qty @ ₹${res.fill_price ?? "—"} · SL ₹${body.sl ?? "—"} · TP ₹${body.tp ?? "—"}${body.persona_setup ? ` · ${body.persona_setup}` : ""}`,
       });
       await get().fetchState({ silent: true });
       return res;
     } catch (e: any) {
-      toast.error("Manual paper order rejected", { description: String(e?.message || e) });
+      toast.error(personaTrade ? "Persona paper order rejected" : "Manual paper order rejected", { description: String(e?.message || e) });
       return null;
     }
   },

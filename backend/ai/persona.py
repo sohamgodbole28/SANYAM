@@ -343,6 +343,7 @@ def _normalise_result(data: dict[str, Any], payload: dict[str, Any]) -> dict[str
             "resistance": _round(watch.get("resistance"), 0),
         },
         "spot_at_read": payload.get("spot", {}).get("ltp"),
+        "expiry": (payload.get("option_chain") or {}).get("expiry"),
     }
 
 
@@ -550,6 +551,7 @@ async def run_persona(force: bool = False, origin: str = "loop") -> dict[str, An
             "ts": ts,
             "origin": origin,
             "call": call,
+            "option_expiry": (payload.get("option_chain") or {}).get("expiry"),
             "model": meta.get("model") or cfg.get("model"),
             "provider": meta.get("provider") or cfg.get("provider"),
             "tokens": tokens,
@@ -598,7 +600,7 @@ async def run_persona(force: bool = False, origin: str = "loop") -> dict[str, An
             )
         except Exception:
             pass
-        return new_state
+        return enrich_persona_validity(new_state, snap)
     except Exception as exc:
         log.warning("persona call failed: %s", exc)
         st = get_persona_state()
@@ -613,6 +615,189 @@ async def run_persona(force: bool = False, origin: str = "loop") -> dict[str, An
         return st
     finally:
         _inflight = False
+
+
+def _parse_ts(ts: Any) -> datetime | None:
+    if not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(ts))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=IST)
+        return dt.astimezone(IST)
+    except Exception:
+        return None
+
+
+def _tick(v: float) -> float:
+    return round(round(float(v) * 20) / 20, 2)
+
+
+def assess_call_validity(
+    call: dict[str, Any] | None,
+    *,
+    ts: Any = None,
+    expiry: Any = None,
+    snap: dict[str, Any] | None = None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Compare a saved persona call with the current live option/market state.
+
+    Advisory/UI helper only: it never changes the call, never places an order
+    and never touches the deterministic engine. A stale or invalid call remains
+    visible in history with a clear reason; only a still-valid plan should be
+    taken to the paper book.
+    """
+    now = now or datetime.now(IST)
+    call = call or {}
+    snap = snap or {}
+    chain = snap.get("option_chain") or {}
+    session = snap.get("session") or {}
+    meta = snap.get("meta") or {}
+    risk = get_settings(redact=False).get("risk") or {}
+    try:
+        plan_sl = max(0.5, float(risk.get("scalp_sl_points") or 8))
+        plan_tp = max(0.5, float(risk.get("scalp_target_points") or 10))
+    except Exception:
+        plan_sl, plan_tp = 8.0, 10.0
+
+    def base(status: str, label: str, tone: str, allow: bool, reason: str, **extra: Any) -> dict[str, Any]:
+        out = {
+            "status": status, "label": label, "tone": tone, "allow_trade": allow,
+            "reason": reason, "entry": _round(call.get("entry")),
+            "stop": _round(call.get("stop")), "target": _round(call.get("target")),
+            "spot": _round((snap.get("spot") or {}).get("price")),
+            "spot_at_read": _round(call.get("spot_at_read")),
+            "checked_at": now.isoformat(),
+        }
+        out.update(extra)
+        return out
+
+    if call.get("call") not in {"BUY_CE", "BUY_PE"} or not call.get("strike") or not call.get("option_type"):
+        return base("wait", "No trade", "muted", False, "Persona is waiting — no option plan to trade.")
+    opt = str(call.get("option_type") or "").upper()
+    strike = float(call.get("strike") or 0)
+    entry = _round(call.get("entry")) or 0.0
+    stop = _round(call.get("stop")) or 0.0
+    target = _round(call.get("target")) or 0.0
+    ts_dt = _parse_ts(ts)
+    age_min = round(max(0.0, (now - ts_dt).total_seconds() / 60.0), 1) if ts_dt else None
+    call_expiry = str(expiry or call.get("expiry") or "")[:10]
+    chain_expiry = str(chain.get("expiry") or "")[:10]
+
+    if ts_dt and ts_dt.date() != now.date():
+        return base("expired", "Old session", "down", False,
+                    "Call is from an earlier session — the contract and levels are no longer live.",
+                    age_minutes=age_min, expiry=call_expiry or None)
+    if call_expiry and chain_expiry and call_expiry != chain_expiry:
+        return base("expired", "Expired contract", "down", False,
+                    f"Call was for {call_expiry} expiry; live chain is {chain_expiry}.",
+                    age_minutes=age_min, expiry=call_expiry)
+    if not session.get("market_open"):
+        return base("closed", "Market closed", "muted", False,
+                    "Market is closed — paper entries are blocked until the next open.",
+                    age_minutes=age_min, expiry=call_expiry or chain_expiry or None)
+    health = meta.get("feed_health") or {}
+    simulated = bool(meta.get("simulated"))
+    if (not health.get("ok") or meta.get("stale")) and not simulated:
+        return base("stale_feed", "Feed stale", "warn", False,
+                    health.get("reason") or "Live feed is stale — wait for fresh quotes before trading.",
+                    age_minutes=age_min, expiry=call_expiry or chain_expiry or None)
+
+    try:
+        from backend.quant.optionchain import leg_for
+        leg = leg_for(chain, strike, opt) or {}
+    except Exception:
+        leg = {}
+    ltp = _round(leg.get("ltp")) or 0.0
+    bid = _round(leg.get("bid")) or 0.0
+    ask = _round(leg.get("ask")) or 0.0
+    if ltp <= 0:
+        return base("unavailable", "No live quote", "muted", False,
+                    f"No live quote for {int(strike)} {opt} in the current option chain.",
+                    age_minutes=age_min, expiry=call_expiry or chain_expiry or None)
+    chg_pct = round((ltp - entry) / entry * 100.0, 2) if entry else None
+    common = dict(
+        ltp=ltp, bid=bid or None, ask=ask or None, change_pct=chg_pct,
+        age_minutes=age_min, expiry=call_expiry or chain_expiry or None,
+    )
+    if stop and ltp <= stop:
+        return base("invalid", "Stop hit — invalid", "down", False,
+                    f"Live premium ₹{ltp:.2f} is at/below the call stop ₹{stop:.2f}; the setup already failed.",
+                    **common)
+    if target and ltp >= target:
+        return base("target_hit", "Target reached", "warn", False,
+                    f"Live premium ₹{ltp:.2f} already reached the call target ₹{target:.2f}; the move was missed.",
+                    **common)
+    spot = _round((snap.get("spot") or {}).get("price"))
+    watch = call.get("watch_levels") or {}
+    support = _round(watch.get("support")) if isinstance(watch, dict) else None
+    resistance = _round(watch.get("resistance")) if isinstance(watch, dict) else None
+    if opt == "CE" and spot and support and spot <= support:
+        return base("invalid", "Support broken — invalid", "down", False,
+                    f"Spot ₹{spot:.0f} lost the call support ₹{support:.0f}; the bullish level failed.",
+                    **common)
+    if opt == "PE" and spot and resistance and spot >= resistance:
+        return base("invalid", "Resistance reclaimed — invalid", "down", False,
+                    f"Spot ₹{spot:.0f} reclaimed the call resistance ₹{resistance:.0f}; the bearish level failed.",
+                    **common)
+
+    sl = stop if stop and stop < ltp - 0.05 else max(0.05, _tick(ltp - plan_sl))
+    tp = target if target and target > ltp + 0.05 else _tick(ltp + plan_tp)
+    common.update(suggested_sl=round(sl, 2), suggested_tp=round(tp, 2))
+    ran_pct = entry and chg_pct is not None and chg_pct >= 12.0
+    ran_target = bool(entry and target and target > entry and ltp >= entry + 0.40 * (target - entry))
+    if ran_pct or ran_target:
+        return base("ran_away", "Price ran away", "warn", True,
+                    f"Live premium ₹{ltp:.2f} is +{chg_pct:.1f}% vs call entry ₹{entry:.2f}; chasing here has worse risk/reward.",
+                    **common)
+    if age_min is not None and age_min > 30:
+        return base("stale", "Stale call", "warn", True,
+                    f"Call is {age_min:.0f} min old; premium still ₹{ltp:.2f} but levels may have drifted.",
+                    **common)
+    change_txt = f"{chg_pct:+.1f}% vs entry" if chg_pct is not None else "near its entry plan"
+    return base("tradeable", "Valid now", "up", True,
+                f"Live premium ₹{ltp:.2f} ({change_txt}); inside the call's stop/target plan.",
+                **common)
+
+
+def enrich_persona_validity(
+    state: dict[str, Any] | None,
+    snap: dict[str, Any] | None,
+    now: datetime | None = None,
+) -> dict[str, Any]:
+    """Return a copy of persona state with fresh per-call validity attached."""
+    if not isinstance(state, dict):
+        return state or {}
+    out = dict(state)
+    hist = list(state.get("history") or [])
+    enriched_hist: list[dict[str, Any]] = []
+    last_v: dict[str, Any] | None = None
+    for entry in hist:
+        item = dict(entry)
+        v = assess_call_validity(
+            item.get("call"), ts=item.get("ts"),
+            expiry=item.get("option_expiry"),
+            snap=snap, now=now,
+        )
+        item["validity"] = v
+        if isinstance(item.get("call"), dict):
+            item["call"] = {**item["call"], "validity": v}
+        enriched_hist.append(item)
+        last_v = v
+    out["history"] = enriched_hist
+    if isinstance(state.get("call"), dict):
+        if last_v is None:
+            last_v = assess_call_validity(
+                state.get("call"), ts=state.get("last_updated"),
+                expiry=(enriched_hist[-1].get("option_expiry") if enriched_hist else None),
+                snap=snap, now=now,
+            )
+        out["call"] = {**state["call"], "validity": last_v}
+        out["call_validity"] = last_v
+    else:
+        out["call_validity"] = None
+    return out
 
 
 def get_persona_history(limit: int = 40) -> list[dict[str, Any]]:

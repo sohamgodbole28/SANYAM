@@ -49,6 +49,81 @@ class PersonaTest(unittest.TestCase):
         self.assertEqual(bad["conviction"], 100)
         self.assertEqual(len(bad["risks"]), 2)
 
+    def _validity_snap(self, *, ltp=41.0, spot=25900.0, expiry="2026-12-15"):
+        return {
+            "session": {"market_open": True},
+            "meta": {"feed_health": {"ok": True, "reason": ""}, "stale": False, "simulated": False},
+            "spot": {"price": spot},
+            "option_chain": {
+                "available": True, "expiry": expiry,
+                "strikes": [{
+                    "strike": 25900,
+                    "ce": {"ltp": ltp, "bid": max(0.05, ltp - 0.5), "ask": ltp + 0.5},
+                    "pe": {"ltp": 30.0, "bid": 29.5, "ask": 30.5},
+                }],
+            },
+        }
+
+    def test_persona_call_validity_statuses(self):
+        from datetime import datetime
+        from backend.market.calendar import IST
+        now = datetime(2026, 12, 15, 12, 0, tzinfo=IST)
+        ts = now.isoformat()
+        call = {
+            "call": "BUY_CE", "option_type": "CE", "strike": 25900,
+            "entry": 40.0, "stop": 30.0, "target": 55.0,
+            "watch_levels": {"support": 25885, "resistance": 25925},
+        }
+        risk = {"risk": {"scalp_sl_points": 8, "scalp_target_points": 10}}
+        with patch.object(persona_mod, "get_settings", return_value=risk):
+            ok = persona_mod.assess_call_validity(call, ts=ts, expiry="2026-12-15", snap=self._validity_snap(), now=now)
+            self.assertEqual(ok["status"], "tradeable")
+            self.assertTrue(ok["allow_trade"])
+            self.assertEqual(ok["suggested_sl"], 30.0)
+            self.assertEqual(ok["suggested_tp"], 55.0)
+
+            ran = persona_mod.assess_call_validity(call, ts=ts, expiry="2026-12-15", snap=self._validity_snap(ltp=48.0), now=now)
+            self.assertEqual(ran["status"], "ran_away")
+            self.assertTrue(ran["allow_trade"])
+
+            stopped = persona_mod.assess_call_validity(call, ts=ts, expiry="2026-12-15", snap=self._validity_snap(ltp=29.0), now=now)
+            self.assertEqual(stopped["status"], "invalid")
+            self.assertFalse(stopped["allow_trade"])
+
+            hit = persona_mod.assess_call_validity(call, ts=ts, expiry="2026-12-15", snap=self._validity_snap(ltp=56.0), now=now)
+            self.assertEqual(hit["status"], "target_hit")
+            self.assertFalse(hit["allow_trade"])
+
+            broke = persona_mod.assess_call_validity(call, ts=ts, expiry="2026-12-15", snap=self._validity_snap(spot=25880.0), now=now)
+            self.assertEqual(broke["status"], "invalid")
+            self.assertIn("support", broke["reason"].lower())
+
+            old_ts = datetime(2026, 12, 14, 14, 0, tzinfo=IST).isoformat()
+            old = persona_mod.assess_call_validity(call, ts=old_ts, expiry="2026-12-15", snap=self._validity_snap(), now=now)
+            self.assertEqual(old["status"], "expired")
+
+            wait = persona_mod.assess_call_validity({"call": "WAIT"}, ts=ts, snap=self._validity_snap(), now=now)
+            self.assertEqual(wait["status"], "wait")
+            self.assertFalse(wait["allow_trade"])
+
+    def test_persona_enrich_attaches_validity_without_mutating(self):
+        from datetime import datetime
+        from backend.market.calendar import IST
+        now = datetime(2026, 12, 15, 12, 0, tzinfo=IST)
+        call = {"call": "BUY_CE", "option_type": "CE", "strike": 25900,
+                "entry": 40.0, "stop": 30.0, "target": 55.0,
+                "watch_levels": {"support": 25885, "resistance": 25925}}
+        state = {"call": call, "last_updated": now.isoformat(),
+                 "history": [{"id": "p-1", "ts": now.isoformat(), "call": dict(call)}]}
+        risk = {"risk": {"scalp_sl_points": 8, "scalp_target_points": 10}}
+        with patch.object(persona_mod, "get_settings", return_value=risk):
+            out = persona_mod.enrich_persona_validity(state, self._validity_snap(), now=now)
+        self.assertEqual(out["call"]["validity"]["status"], "tradeable")
+        self.assertEqual(out["call_validity"]["status"], "tradeable")
+        self.assertEqual(out["history"][0]["validity"]["status"], "tradeable")
+        self.assertNotIn("validity", state["call"])
+        self.assertNotIn("validity", state["history"][0])
+
     def test_persona_mock_run_caches_state_and_usage(self):
         tmp = Path(tempfile.mkdtemp()) / "persona_state.json"
         cfg = {"enabled": True, "name": "Aarav", "provider": "mock", "model": "mock-persona",

@@ -597,6 +597,28 @@ export interface PersonaSettings {
   has_key?: boolean;
 }
 
+export interface PersonaValidity {
+  status: string;
+  label: string;
+  tone: string;
+  allow_trade: boolean;
+  reason: string;
+  entry?: number | null;
+  stop?: number | null;
+  target?: number | null;
+  ltp?: number | null;
+  bid?: number | null;
+  ask?: number | null;
+  change_pct?: number | null;
+  age_minutes?: number | null;
+  suggested_sl?: number | null;
+  suggested_tp?: number | null;
+  expiry?: string | null;
+  spot?: number | null;
+  spot_at_read?: number | null;
+  checked_at?: string | null;
+}
+
 export interface PersonaCall {
   call: "BUY_CE" | "BUY_PE" | "WAIT" | string;
   option_type?: "CE" | "PE" | null;
@@ -612,6 +634,8 @@ export interface PersonaCall {
   invalidation?: string;
   watch_levels?: { support?: number | null; resistance?: number | null };
   spot_at_read?: number | null;
+  expiry?: string | null;
+  validity?: PersonaValidity | null;
 }
 
 export interface PersonaHistoryEntry {
@@ -619,6 +643,8 @@ export interface PersonaHistoryEntry {
   ts?: string;
   origin?: string;
   call?: PersonaCall;
+  option_expiry?: string | null;
+  validity?: PersonaValidity | null;
   model?: string | null;
   provider?: string | null;
   tokens?: number;
@@ -642,6 +668,7 @@ export interface PersonaState {
   last_updated?: string | null;
   next_update_at?: string | null;
   call?: PersonaCall | null;
+  call_validity?: PersonaValidity | null;
   history?: PersonaHistoryEntry[];
   usage?: { calls_today?: number; tokens_today?: number; last_tokens?: number; last_latency_ms?: number | null };
   calls_cap?: number;

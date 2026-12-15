@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowDownRight, ArrowUpRight, RefreshCw, Settings2, ShieldCheck, X } from "lucide-react";
+import { ArrowDownRight, ArrowUpRight, Loader2, RefreshCw, Settings2, ShieldCheck, ShoppingCart, X } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
@@ -67,9 +67,10 @@ const STATE_TONE: Record<string, any> = {
 };
 
 export default function PersonaCard() {
-  const { persona, personaLoading, runPersona, openSettingsTab } = useStore();
+  const { persona, personaLoading, runPersona, openSettingsTab, placePaperOrder } = useStore();
   const [pane, setPane] = useState<"latest" | "history">("latest");
   const [selected, setSelected] = useState<any | null>(null);
+  const [tradingId, setTradingId] = useState<string | null>(null);
   const p: any = persona;
   const call: any = p?.call;
   const history: any[] = Array.isArray(p?.history)
@@ -87,6 +88,40 @@ export default function PersonaCard() {
   const callText = textOf(call);
   const usage = p?.usage || {};
   const stamp = (iso?: string) => iso ? String(iso).replace("T", " ").slice(5, 19) : "—";
+  const latestEntry: any = history[0] || (call ? { id: `p-latest-${String(p?.last_updated || "").slice(-6)}`, ts: p?.last_updated, call } : null);
+  const validity: any = call?.validity || p?.call_validity || latestEntry?.validity || null;
+  const validityTone = (v: any): "up" | "down" | "warn" | "muted" =>
+    v?.status === "tradeable" ? "up"
+      : ["ran_away", "stale"].includes(v?.status) ? "warn"
+      : ["invalid", "target_hit", "expired"].includes(v?.status) ? "down" : "muted";
+  const canTradeCall = (c: any, v: any) =>
+    !!(c?.strike && c?.option_type && c?.call !== "WAIT" && (v ? v.allow_trade : true));
+  const tradeLabel = (v: any, busy: boolean) =>
+    busy ? "Buying…" : (v?.status === "ran_away" || v?.status === "stale") ? "Trade anyway" : "Paper Trade";
+  const tradePersonaCall = async (entry: any, c: any, v: any) => {
+    const useV = v || c?.validity || entry?.validity;
+    if (!c?.strike || !c?.option_type || c?.call === "WAIT") return;
+    const id = String(entry?.id || p?.last_updated || "latest");
+    setTradingId(id);
+    const sl = Number(useV?.suggested_sl ?? c.stop);
+    const tp = Number(useV?.suggested_tp ?? c.target);
+    try {
+      const res = await placePaperOrder({
+        side: "BUY", qty: 65, strike: Number(c.strike), option_type: c.option_type,
+        order_type: "MARKET",
+        sl: Number.isFinite(sl) && sl > 0 ? sl : undefined,
+        tp: Number.isFinite(tp) && tp > 0 ? tp : undefined,
+        source: "persona",
+        persona_call_id: id,
+        persona_ts: entry?.ts || p?.last_updated || "",
+        persona_setup: c.setup || "",
+      });
+      if (res) setSelected(null);
+    } finally {
+      setTradingId(null);
+    }
+  };
+  const vTone = validityTone(validity);
 
   return (
     <>
@@ -142,6 +177,53 @@ export default function PersonaCard() {
                     <div className="rounded bg-[#0b0b0e] border border-[var(--color-line)] px-1.5 py-1"><span className="text-[var(--color-dim)]">TARGET </span>{call.target ? `₹${fmt.num(call.target, 2)}` : "—"}</div>
                   </div>
                 )}
+                {call && validity && (
+                  <div className={clsx(
+                    "mt-2 rounded-md border px-2 py-1.5 flex items-center justify-between gap-2 flex-wrap",
+                    vTone === "up" ? "border-[#245233] bg-[#0e1a12]"
+                      : vTone === "warn" ? "border-[#5a3a22] bg-[#1a1712]"
+                      : vTone === "down" ? "border-[#5a2a2e] bg-[#2a1416]"
+                      : "border-[var(--color-line)] bg-[#0b0b0e]",
+                  )}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Chip tone={vTone}>{validity.label}</Chip>
+                        {validity.ltp != null && (
+                          <span className={clsx("text-[11px] font-bold num", vTone === "up" ? "text-[var(--color-up)]" : vTone === "down" ? "text-[var(--color-down)]" : "text-[var(--color-fg)]")}>
+                            Live ₹{fmt.num(validity.ltp, 2)}
+                          </span>
+                        )}
+                        {validity.change_pct != null && (
+                          <span className={clsx("text-[9.5px] num", Number(validity.change_pct) >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                            {Number(validity.change_pct) >= 0 ? "+" : ""}{fmt.num(validity.change_pct, 1)}% vs entry
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[9.5px] text-[var(--color-dim)] mt-0.5 leading-snug">{validity.reason}</div>
+                    </div>
+                    {(call.call === "BUY_CE" || call.call === "BUY_PE") && call.strike && (
+                      <Tip text={validity.allow_trade
+                        ? `Buy 1 lot (65 qty) of ${call.strike} ${call.option_type} in the paper book at live ask. Suggested SL ₹${validity.suggested_sl ?? call.stop ?? "—"} / TP ₹${validity.suggested_tp ?? call.target ?? "—"}. Auto-monitored for SL/TP/reversal.`
+                        : `Direct paper trade disabled: ${validity.reason}`} side="left">
+                        <button
+                          type="button"
+                          className={clsx(
+                            "btn !px-2 !py-1 !text-[10.5px] gap-1 shrink-0",
+                            !canTradeCall(call, validity) ? "btn-ghost opacity-50"
+                              : vTone === "up" ? "btn-primary" : "btn-ghost border-[#5a3a22] !text-[var(--color-warn)]",
+                          )}
+                          disabled={!canTradeCall(call, validity) || tradingId === String(latestEntry?.id)}
+                          onClick={(e) => { e.stopPropagation(); tradePersonaCall(latestEntry, call, validity); }}
+                        >
+                          {tradingId === String(latestEntry?.id)
+                            ? <Loader2 size={11} className="animate-spin" />
+                            : <ShoppingCart size={11} />}
+                          {tradeLabel(validity, tradingId === String(latestEntry?.id))}
+                        </button>
+                      </Tip>
+                    )}
+                  </div>
+                )}
                 {call && (call.invalidation || (call.risks || []).length > 0 || call.watch_levels) && (
                   <div className="mt-1.5 flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-[var(--color-dim)]">
                     {call.watch_levels && (call.watch_levels.support || call.watch_levels.resistance) && (
@@ -164,27 +246,63 @@ export default function PersonaCard() {
                 {history.slice(0, 30).map((h: any, idx: number) => {
                   const c = h.call || {};
                   const t = toneOf(c);
+                  const v = c.validity || h.validity;
+                  const vt = validityTone(v);
+                  const busy = tradingId === String(h.id);
                   return (
-                    <button
+                    <div
                       key={h.id || idx}
-                      type="button"
-                      onClick={() => setSelected(h)}
-                      className="w-full text-left rounded-md border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22] px-2 py-1.5"
+                      className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] hover:border-[#5a3a22]"
                     >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="flex items-center gap-1.5 min-w-0">
-                          <span className={clsx("text-[10.5px] font-bold", t === "up" ? "text-[var(--color-up)]" : t === "down" ? "text-[var(--color-down)]" : "text-[var(--color-warn)]")}>{textOf(c)}</span>
-                          {c.strike ? <span className="num text-[9.5px] text-[var(--color-muted)]">{c.strike} {c.option_type}</span> : null}
-                          {c.conviction != null && <span className="num text-[9.5px] text-[var(--color-dim)]">{c.conviction}/100</span>}
-                        </span>
-                        <span className="num text-[9.5px] text-[var(--color-dim)] shrink-0">{stamp(h.ts)}</span>
+                      <div className="flex items-start gap-2 px-2 py-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setSelected(h)}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className={clsx("text-[10.5px] font-bold", t === "up" ? "text-[var(--color-up)]" : t === "down" ? "text-[var(--color-down)]" : "text-[var(--color-warn)]")}>{textOf(c)}</span>
+                            {c.strike ? <span className="num text-[9.5px] text-[var(--color-muted)]">{c.strike} {c.option_type}</span> : null}
+                            {c.conviction != null && <span className="num text-[9.5px] text-[var(--color-dim)]">{c.conviction}/100</span>}
+                            <span className="num text-[9px] text-[var(--color-dim)]">{stamp(h.ts)}</span>
+                          </div>
+                          <div className="text-[10px] text-[var(--color-muted)] truncate mt-0.5">{c.setup || "—"} · {c.advice || "No advice text"}</div>
+                          <div className="text-[9px] text-[var(--color-dim)] mt-0.5 flex items-center gap-1.5 flex-wrap">
+                            <span>{h.model || p?.model || "—"} · {h.tokens ? `${h.tokens} tok` : "—"}</span>
+                            <span className="text-[var(--color-gold)]">Trace →</span>
+                          </div>
+                        </button>
+                        <div className="flex flex-col items-end gap-1 shrink-0">
+                          {v && <Chip tone={vt}>{v.label}</Chip>}
+                          {v?.ltp != null && (
+                            <span className={clsx("text-[9.5px] font-semibold num", vt === "up" ? "text-[var(--color-up)]" : vt === "down" ? "text-[var(--color-down)]" : "text-[var(--color-muted)]")}>
+                              ₹{fmt.num(v.ltp, 2)}{v.change_pct != null ? ` (${Number(v.change_pct) >= 0 ? "+" : ""}${fmt.num(v.change_pct, 1)}%)` : ""}
+                            </span>
+                          )}
+                          {(c.call === "BUY_CE" || c.call === "BUY_PE") && c.strike && (
+                            <button
+                              type="button"
+                              className={clsx(
+                                "btn !px-1.5 !py-0.5 !text-[9.5px] gap-1",
+                                !canTradeCall(c, v) ? "btn-ghost opacity-50"
+                                  : vt === "up" ? "btn-primary" : "btn-ghost border-[#5a3a22] !text-[var(--color-warn)]",
+                              )}
+                              disabled={!canTradeCall(c, v) || busy}
+                              title={v ? `${v.reason} Suggested SL ₹${v.suggested_sl ?? c.stop ?? "—"} / TP ₹${v.suggested_tp ?? c.target ?? "—"}` : "Trade this call in paper"}
+                              onClick={(e) => { e.stopPropagation(); tradePersonaCall(h, c, v); }}
+                            >
+                              {busy ? <Loader2 size={9} className="animate-spin" /> : <ShoppingCart size={9} />}
+                              {tradeLabel(v, busy)}
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-[10px] text-[var(--color-muted)] truncate mt-0.5">{c.setup || "—"} · {c.advice || "No advice text"}</div>
-                      <div className="flex items-center justify-between mt-0.5 text-[9px] text-[var(--color-dim)]">
-                        <span>{h.model || p?.model || "—"} · {h.tokens ? `${h.tokens} tok` : "—"}</span>
-                        <span className="text-[var(--color-gold)]">Trace →</span>
-                      </div>
-                    </button>
+                      {v?.reason && (
+                        <div className="px-2 pb-1.5 text-[9px] leading-snug text-[var(--color-dim)]">
+                          {v.reason} {v.suggested_sl != null && v.suggested_tp != null ? `· Plan SL ₹${fmt.num(v.suggested_sl, 2)} / TP ₹${fmt.num(v.suggested_tp, 2)}` : ""}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
               </div>
@@ -213,6 +331,9 @@ export default function PersonaCard() {
       {selected && (() => {
         const c = selected.call || {};
         const t = toneOf(c);
+        const v = c.validity || selected.validity;
+        const vt = validityTone(v);
+        const busy = tradingId === String(selected.id);
         return (
           <div className="fixed inset-0 z-[150] flex items-start justify-center bg-black/80 backdrop-blur-sm p-3 md:p-8 overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) setSelected(null); }}>
             <div className="w-full max-w-[640px] rounded-xl border border-[var(--color-line2)] bg-[#111114] shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
@@ -237,6 +358,46 @@ export default function PersonaCard() {
                   <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2"><div className="text-[9px] uppercase text-[var(--color-dim)]">Entry / Stop</div><div className="mt-0.5 text-[var(--color-muted)]">{c.entry ? `₹${fmt.num(c.entry, 2)} / ₹${fmt.num(c.stop, 2)}` : "—"}</div></div>
                   <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2"><div className="text-[9px] uppercase text-[var(--color-dim)]">Target</div><div className="mt-0.5 text-[var(--color-muted)]">{c.target ? `₹${fmt.num(c.target, 2)}` : "—"}</div></div>
                 </div>
+                {v && (
+                  <div className={clsx(
+                    "rounded-md border p-2.5 flex items-center justify-between gap-3 flex-wrap",
+                    vt === "up" ? "border-[#245233] bg-[#0e1a12]"
+                      : vt === "warn" ? "border-[#5a3a22] bg-[#1a1712]"
+                      : vt === "down" ? "border-[#5a2a2e] bg-[#2a1416]"
+                      : "border-[var(--color-line)] bg-[#0b0b0e]",
+                  )}>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <Chip tone={vt}>{v.label}</Chip>
+                        {v.ltp != null && <span className="num text-[12px] font-bold">Live ₹{fmt.num(v.ltp, 2)}</span>}
+                        {v.change_pct != null && (
+                          <span className={clsx("num text-[10px]", Number(v.change_pct) >= 0 ? "text-[var(--color-up)]" : "text-[var(--color-down)]")}>
+                            {Number(v.change_pct) >= 0 ? "+" : ""}{fmt.num(v.change_pct, 1)}% vs call entry
+                          </span>
+                        )}
+                      </div>
+                      <div className="text-[10px] text-[var(--color-dim)] mt-1 leading-snug">{v.reason}</div>
+                      {v.suggested_sl != null && v.suggested_tp != null && (
+                        <div className="text-[9.5px] text-[var(--color-muted)] mt-1 num">Suggested paper SL ₹{fmt.num(v.suggested_sl, 2)} / TP ₹{fmt.num(v.suggested_tp, 2)} · 1 lot (65 qty) at live ask</div>
+                      )}
+                    </div>
+                    {(c.call === "BUY_CE" || c.call === "BUY_PE") && c.strike && (
+                      <button
+                        type="button"
+                        className={clsx(
+                          "btn !px-3 !py-1.5 !text-[11px] gap-1.5 shrink-0",
+                          !canTradeCall(c, v) ? "btn-ghost opacity-50"
+                            : vt === "up" ? "btn-primary" : "btn-ghost border-[#5a3a22] !text-[var(--color-warn)]",
+                        )}
+                        disabled={!canTradeCall(c, v) || busy}
+                        onClick={() => tradePersonaCall(selected, c, v)}
+                      >
+                        {busy ? <Loader2 size={12} className="animate-spin" /> : <ShoppingCart size={12} />}
+                        {tradeLabel(v, busy)}
+                      </button>
+                    )}
+                  </div>
+                )}
                 {c.advice && <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2.5 leading-relaxed text-[var(--color-muted)]"><b>Advice:</b> {c.advice}</div>}
                 {!!(c.risks || []).length && <div className="rounded-md border border-[#5a3a22] bg-[#1a1712] p-2 text-[var(--color-warn)]"><b>Risks:</b> {(c.risks || []).join(" · ")}</div>}
                 {c.invalidation && <div className="rounded-md border border-[#5a2a2e] bg-[#2a1416] p-2 text-[#f87171]"><b>Invalidation:</b> {c.invalidation}</div>}
@@ -250,7 +411,7 @@ export default function PersonaCard() {
                   <div className="rounded border border-[var(--color-line)] px-2 py-1.5">Feed <span className="text-[var(--color-fg)]">{selected.market?.feed_ok === false ? "STALE" : "OK"}</span></div>
                   <div className="rounded border border-[var(--color-line)] px-2 py-1.5">Session <span className="text-[var(--color-fg)]">{selected.market?.session || "—"}</span></div>
                 </div>
-                <div className="text-[9.5px] text-[var(--color-dim)]">Advisory persona trace only — this call never places orders or affects deterministic signals/alerts/autonomous trades.</div>
+                <div className="text-[9.5px] text-[var(--color-dim)]">Advisory persona trace only — the persona itself never places orders. A direct Paper Trade is manual, logged as origin=persona, and only fills in the paper book when the live validity check allows it.</div>
               </div>
             </div>
           </div>

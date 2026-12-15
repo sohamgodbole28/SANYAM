@@ -21,7 +21,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from backend.ai.providers import PROVIDER_INFO, list_models, test_connection
-from backend.ai.persona import get_persona_history, get_persona_state, persona_loop, run_persona
+from backend.ai.persona import enrich_persona_validity, get_persona_history, get_persona_state, persona_loop, run_persona
 from backend.services.auto_profile import auto_profile_loop
 from backend.market.calendar import IST, nifty_expiries, session_phase
 from backend.market.news import fetch_news
@@ -228,7 +228,7 @@ async def state(
             "paper_trade_history": paper.get("trade_history") or [],
             "paper_session": session_summary(paper.get("account")),
             "latest_decision": get_latest(20),
-            "persona": get_persona_state(),
+            "persona": enrich_persona_validity(get_persona_state(), snap),
             "daily": lock,
             "settings": get_settings(redact=True),
             "expiries": nifty_expiries(datetime.now(IST).date(), 6),
@@ -372,6 +372,17 @@ async def paper_place_order(payload: dict[str, Any] = Body(...)) -> dict[str, An
     if not q:
         raise HTTPException(400, "No quote for that strike/type.")
     expiry = (snap.get("option_chain") or {}).get("expiry") or (snap.get("expiry") or {}).get("date")
+    source = str(payload.get("source") or "").lower()
+    persona_call_id = str(payload.get("persona_call_id") or "").strip()[:80] or None
+    persona_trade = source == "persona" and bool(persona_call_id)
+    meta = {"paper": True, "manual": True}
+    if persona_trade:
+        meta.update({
+            "source": "persona", "persona_call_id": persona_call_id,
+            "persona_ts": str(payload.get("persona_ts") or "")[:64] or None,
+            "persona_setup": str(payload.get("persona_setup") or "")[:120] or None,
+        })
+    reason = "PERSONA_PAPER" if persona_trade else "MANUAL_ORDER"
     res = await asyncio.to_thread(
         broker.place_order,
         side=side, qty=qty, quote=q, now=datetime.now(IST).isoformat(),
@@ -380,7 +391,7 @@ async def paper_place_order(payload: dict[str, Any] = Body(...)) -> dict[str, An
         limit_price=float(payload["limit_price"]) if payload.get("limit_price") is not None else None,
         sl=float(payload["sl"]) if payload.get("sl") is not None else None,
         tp=float(payload["tp"]) if payload.get("tp") is not None else None,
-        tag="MANUAL", meta={"paper": True, "manual": True}, reason="MANUAL_ORDER",
+        tag="MANUAL", meta=meta, reason=reason,
     )
     if not res.get("ok"):
         raise HTTPException(400, res.get("error") or "Paper order rejected")
@@ -389,11 +400,15 @@ async def paper_place_order(payload: dict[str, Any] = Body(...)) -> dict[str, An
         label = f"NIFTY {expiry or ''} {int(float(strike))} {opt}".strip()
         await asyncio.to_thread(
             paper_sessions.log_order, side, label, qty, res.get("fill_price"),
-            (res.get("charges") or {}).get("total"), "MANUAL_ORDER", res.get("position_id"),
-            None, "manual", None,
+            (res.get("charges") or {}).get("total"), reason, res.get("position_id"),
+            None, "persona" if persona_trade else "manual", None,
         )
-        await asyncio.to_thread(paper_sessions.log_event, "manual_paper_order", f"{label} · {qty} qty",
-                                position_id=res.get("position_id"))
+        await asyncio.to_thread(
+            paper_sessions.log_event,
+            "persona_paper_order" if persona_trade else "manual_paper_order",
+            f"{label} · {qty} qty" + (f" · {persona_call_id}" if persona_trade else ""),
+            position_id=res.get("position_id"), persona_id=persona_call_id,
+        )
     except Exception:
         pass
     return res
@@ -672,12 +687,23 @@ async def list_models_endpoint(payload: dict[str, Any] = Body(default={})) -> di
 
 @app.get("/api/persona")
 async def persona_status() -> dict[str, Any]:
-    return get_persona_state()
+    state = get_persona_state()
+    try:
+        snap = await asyncio.to_thread(current_snapshot, False, False)
+        return enrich_persona_validity(state, snap)
+    except Exception:
+        return state
 
 
 @app.get("/api/persona/history")
 async def persona_history(limit: int = Query(40, ge=1, le=100)) -> dict[str, Any]:
-    return {"history": get_persona_history(limit)}
+    rows = get_persona_history(limit)
+    try:
+        snap = await asyncio.to_thread(current_snapshot, False, False)
+        rows = [enrich_persona_validity({"history": [r]}, snap)["history"][0] for r in rows]
+    except Exception:
+        pass
+    return {"history": rows}
 
 
 @app.post("/api/persona/run")
