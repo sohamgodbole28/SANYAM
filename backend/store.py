@@ -189,6 +189,18 @@ DEFAULT_SETTINGS: dict[str, Any] = {
 SECRET_FIELDS = {"api_key", "api_secret", "access_token"}
 
 
+def clean_secret(value: Any) -> str:
+    """Strip UI mask bullets, whitespace and an accidental Bearer prefix."""
+    s = str(value or "").strip()
+    if not s:
+        return ""
+    s = "".join(ch for ch in s if ch not in "\u2022\u00b7\u2023\u25e6\u25cf\u25aa")
+    s = s.strip()
+    if s.lower().startswith("bearer "):
+        s = s[7:].strip()
+    return s.strip().strip('"').strip("'").strip()
+
+
 @contextmanager
 def get_db() -> Iterator[sqlite3.Connection]:
     """Open a short-lived connection and always close it.
@@ -331,6 +343,11 @@ def get_settings(redact: bool = True) -> dict[str, Any]:
         except Exception:
             pass
     merged = _merge(DEFAULT_SETTINGS, stored)
+    # Defensive cleanup: the UI shows broker secrets as bullet masks; never let
+    # a mask prefix (e.g. "••••eyJ...") reach an HTTP header.
+    for f in ("api_key", "api_secret", "access_token"):
+        if isinstance(merged.get("broker"), dict) and merged["broker"].get(f):
+            merged["broker"][f] = clean_secret(merged["broker"].get(f))
     # Environment fallbacks for keys (UI value wins).
     import os
     ai = merged["ai"]
@@ -439,12 +456,23 @@ def save_settings(patch: dict[str, Any]) -> dict[str, Any]:
     p_incoming = (patch.get("persona") or {}).get("api_key") if isinstance(patch.get("persona"), dict) else None
     if p_incoming in ("", "••••", None) or (isinstance(p_incoming, str) and "..." in p_incoming and len(p_incoming) < 24):
         merged["persona"]["api_key"] = (current.get("persona") or {}).get("api_key", "")
-    incoming_token = patch.get("broker", {}).get("access_token")
+    broker_patch = patch.get("broker") if isinstance(patch.get("broker"), dict) else {}
+    current_broker = current.get("broker") or {}
+    incoming_token = clean_secret(broker_patch.get("access_token"))
     for f in ("api_key", "api_secret", "access_token"):
-        val = patch.get("broker", {}).get(f)
-        if val in ("", "••••", None) or (isinstance(val, str) and "..." in val and len(val) < 24):
-            merged["broker"][f] = current["broker"].get(f, "")
-    if isinstance(incoming_token, str) and incoming_token and incoming_token not in ("••••",) and "..." not in incoming_token:
+        val = broker_patch.get(f)
+        cleaned = clean_secret(val)
+        masked_placeholder = (
+            val is None
+            or cleaned == ""
+            or (isinstance(val, str) and "..." in val and len(val) < 32)
+            or cleaned in {"••••", "****"}
+        )
+        if masked_placeholder:
+            merged["broker"][f] = clean_secret(current_broker.get(f, ""))
+        else:
+            merged["broker"][f] = cleaned
+    if incoming_token and not (isinstance(broker_patch.get("access_token"), str) and "..." in str(broker_patch.get("access_token")) and len(str(broker_patch.get("access_token"))) < 32):
         try:
             from datetime import timedelta as _td
             from backend.market.calendar import IST as _IST

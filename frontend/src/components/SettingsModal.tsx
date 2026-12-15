@@ -340,10 +340,10 @@ export default function SettingsModal() {
                   Upstox supplies Nifty/Nifty-futures candles, India VIX and the option chain. Tokens expire at 3:30 AM IST; reconnect or paste a fresh token before the open.
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-2 mt-2">
-                  <div><label className="label">API key / client ID</label><input className="input mt-1" type="password" value={draft.broker?.api_key || ""} onChange={(e) => setDraft({ ...draft, broker: { ...draft.broker, provider: "upstox", api_key: e.target.value } })} placeholder="stored locally, masked" /></div>
-                  <div><label className="label">API secret</label><input className="input mt-1" type="password" value={draft.broker?.api_secret || ""} onChange={(e) => setDraft({ ...draft, broker: { ...draft.broker, api_secret: e.target.value } })} placeholder="stored locally, masked" /></div>
+                  <div><label className="label">API key / client ID</label><input className="input mt-1" type="password" value={String(draft.broker?.api_key || "").replaceAll("•", "")} onChange={(e) => setDraft({ ...draft, broker: { ...draft.broker, provider: "upstox", api_key: e.target.value } })} placeholder="stored locally, masked" /></div>
+                  <div><label className="label">API secret</label><input className="input mt-1" type="password" value={String(draft.broker?.api_secret || "").replaceAll("•", "")} onChange={(e) => setDraft({ ...draft, broker: { ...draft.broker, api_secret: e.target.value } })} placeholder="stored locally, masked" /></div>
                   <div><label className="label">Redirect URI</label><input className="input num mt-1" value={draft.broker?.redirect_uri || ""} onChange={(e) => setDraft({ ...draft, broker: { ...draft.broker, redirect_uri: e.target.value } })} /></div>
-                  <div><label className="label">Access token</label><input className="input mt-1" type="password" value={draft.broker?.access_token || ""} onChange={(e) => setDraft({ ...draft, broker: { ...draft.broker, access_token: e.target.value } })} placeholder="paste fresh token or use Connect" /></div>
+                  <div><label className="label">Access token</label><input className="input mt-1" type="password" value={String(draft.broker?.access_token || "").replaceAll("•", "")} onChange={(e) => setDraft({ ...draft, broker: { ...draft.broker, access_token: e.target.value } })} placeholder="paste fresh token or use Connect" /></div>
                 </div>
                 <div className="flex items-center gap-2 mt-2 flex-wrap">
                   <Chip tone={draft.broker?.access_token ? "up" : "warn"}>{draft.broker?.access_token ? "TOKEN SAVED" : "TOKEN MISSING"}</Chip>

@@ -36,13 +36,21 @@ def _settings() -> dict[str, Any]:
         return {}
 
 
+def _clean(v: Any) -> str:
+    s = str(v or "").strip()
+    s = "".join(ch for ch in s if ch not in "\u2022\u00b7\u2023\u25e6\u25cf\u25aa").strip()
+    if s.lower().startswith("bearer "):
+        s = s[7:].strip()
+    return s.strip().strip('"').strip("'").strip()
+
+
 def config() -> dict[str, Any]:
     broker = (_settings().get("broker") or {})
-    token = broker.get("access_token") or os.getenv("UPSTOX_ACCESS_TOKEN") or ""
+    token = _clean(broker.get("access_token") or os.getenv("UPSTOX_ACCESS_TOKEN") or "")
     return {
         "token": token,
-        "client_id": broker.get("api_key") or os.getenv("UPSTOX_API_KEY", ""),
-        "client_secret": broker.get("api_secret") or os.getenv("UPSTOX_API_SECRET", ""),
+        "client_id": _clean(broker.get("api_key") or os.getenv("UPSTOX_API_KEY", "")),
+        "client_secret": _clean(broker.get("api_secret") or os.getenv("UPSTOX_API_SECRET", "")),
         "redirect_uri": broker.get("redirect_uri") or os.getenv("UPSTOX_REDIRECT_URI", "http://localhost:8010/api/broker/upstox/callback"),
         "provider": broker.get("provider") or "none",
     }
