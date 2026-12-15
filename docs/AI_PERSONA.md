@@ -67,3 +67,18 @@ The full prompt defines:
 `paper_service.py`, order endpoints or alerts. Its output exists only in
 `state["persona"]` → `PersonaCard`. It cannot change deterministic confidence,
 place paper trades, or trigger CallAlert/sound.
+
+## Decision-bias tuning (15 Dec)
+
+After live test feedback, the persona prompt was tuned to act like an
+experienced discretionary desk rather than defaulting to WAIT:
+- default to an actionable **BUY_CE / BUY_PE** on live fresh data; WAIT only for
+  stale/closed feed, RED event risk, or no definable level/invalidation;
+- in range/chop, give the range plan with a trigger and defined risk instead of
+  a generic "no clean edge";
+- conviction bands: 60–75 normal tradeable discretionary scalp, 75–90 high
+  conviction, 50–59 speculative actionable; avoid low-conviction WAIT noise;
+- `entry/stop/target` are **option premium levels** from `near_strikes`, not
+  spot levels; spot triggers/invalidation go in advice and watch levels;
+- temperature set to `0.35` for the live lab persona.
+The verified-data rules and advisory-only isolation are unchanged.
