@@ -430,8 +430,7 @@ export const useStore = create<State>()((set, get) => ({
           const hid = String(h?.id || "");
           if (!hid || seenPersonaCallIds.has(hid)) continue;
           seenPersonaCallIds.add(hid);
-          const offer = offerFromPersonaEntry(h);
-          if (offer) get().pushCallOffer(offer);
+          // Persona trade-call notifications are intentionally disabled.
         }
       }
 
@@ -655,13 +654,15 @@ export const useStore = create<State>()((set, get) => ({
     const personaTrade = body?.source === "persona";
     try {
       const res = await api.paperOrder(body);
-      toast.success(personaTrade ? "Persona paper fill" : "Manual paper fill", {
-        description: `${body.option_type} ${body.strike} · ${res.qty || body.qty} qty @ ₹${res.fill_price ?? "—"} · SL ₹${body.sl ?? "—"} · TP ₹${body.tp ?? "—"}${body.persona_setup ? ` · ${body.persona_setup}` : ""}`,
-      });
+      if (!personaTrade) {
+        toast.success("Manual paper fill", {
+          description: `${body.option_type} ${body.strike} · ${res.qty || body.qty} qty @ ₹${res.fill_price ?? "—"} · SL ₹${body.sl ?? "—"} · TP ₹${body.tp ?? "—"}`,
+        });
+      }
       await get().fetchState({ silent: true });
       return res;
     } catch (e: any) {
-      toast.error(personaTrade ? "Persona paper order rejected" : "Manual paper order rejected", { description: String(e?.message || e) });
+      if (!personaTrade) toast.error("Manual paper order rejected", { description: String(e?.message || e) });
       return null;
     }
   },
@@ -1141,8 +1142,7 @@ export const useStore = create<State>()((set, get) => ({
           const hid = String(h?.id || "");
           if (!hid || prevIds.has(hid) || seenPersonaCallIds.has(hid)) continue;
           seenPersonaCallIds.add(hid);
-          const offer = offerFromPersonaEntry(h);
-          if (offer) get().pushCallOffer(offer);
+          // Persona trade-call notifications are intentionally disabled.
         }
       }
       // Persona toast notifications intentionally disabled.
