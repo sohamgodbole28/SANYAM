@@ -1145,10 +1145,9 @@ export const useStore = create<State>()((set, get) => ({
           if (offer) get().pushCallOffer(offer);
         }
       }
-      if (st?.state === "error") toast.error("Persona call failed", { description: st.last_error || "Provider error" });
-      else toast.success("Persona refreshed", { description: st?.usage?.last_tokens ? `${st.usage.last_tokens} tokens` : undefined });
-    } catch (e: any) {
-      toast.error("Persona unavailable", { description: String(e?.message || e) });
+      // Persona toast notifications intentionally disabled.
+    } catch {
+      // Persona toast notifications intentionally disabled.
     } finally {
       set({ personaLoading: false });
     }
