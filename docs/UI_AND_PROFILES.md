@@ -327,8 +327,9 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
     Ignition (advisory), VWAP Reclaim, Midday Box.
   - Filters: `min_confidence=50`, `advisory_min_confidence=25`,
     `scalp_min_adx=14`, `scalp_min_atr=10`, RSI 55/45, EMA sep 1,
-    `scalp_htf_filter=false`, all-day window 09:25–15:20 (pullback 10:00–11:30
-    & 13:45–15:20).
+    `scalp_htf_filter=false`, all-day enforced window 09:25–15:20 (the stored
+    pullback preference times 10:00–11:30 and 13:45–15:20 are legacy metadata
+    and are not enforced by the engine).
   - Risk guards: `max_open_positions=2`, `max_trades_per_day=50`,
     `max_consecutive_losses=5`, `daily_max_loss=4000`,
     `auto_profile_switch=false`, decision cadence 5m/instant 5s.

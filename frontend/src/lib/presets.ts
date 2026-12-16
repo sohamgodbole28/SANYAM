@@ -108,6 +108,8 @@ const PULLBACK_ONLY_LOOSE: Record<string, any> = {
   scalp_ema_sep_min: 1,
   scalp_htf_filter: false,
   scalp_windows: [["09:25", "15:20"]],
+  // Legacy metadata only: the engine's hard window is scalp_windows (09:25–15:20),
+  // not these narrower Pullback preference times.
   scalp_pullback_windows: [["10:00", "11:30"], ["13:45", "15:20"]],
   scalp_pullback_enabled: true,
   scalp_breakout_enabled: false,

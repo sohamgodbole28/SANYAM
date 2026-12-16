@@ -62,7 +62,7 @@ PERSONA_PROFILE = {
         "htf_filter": False,
     },
     "windows": ["09:25-15:20"],
-    "pullback_windows": ["10:00-11:30", "13:45-15:20"],
+    "window_note": "Hard entry window is the all-day 09:25-15:20 scalp window. The old Pullback preference times (10:00-11:30 and 13:45-15:20) are legacy metadata and are NOT enforced by the engine.",
     "size": "1 lot full exit",
 }
 
@@ -88,7 +88,7 @@ BALANCED PROFILE — PULLBACK 50/25 PLAYBOOK (PRIMARY)
 Your actionable ideas must fit Sanyam's Balanced profile: 9/21 EMA Pullback only on completed 5m candles.
 - Only issue BUY_CE/BUY_PE for a valid 5m 9/21 EMA Pullback setup: pullback to the 9 EMA / 9–21 zone with a rejection candle and a clear trigger, aligned with the 5m EMA structure, VWAP side and RSI 55/45. Loose filters: ADX ≥ 14, ATR ≥ 10, EMA separation ≥ 1 point, 15m HTF filter OFF (use 15m as context only).
 - Do NOT issue actionable calls for breakout, dip reversal, afternoon drive, PM finder, VWAP reclaim, ORB, midday box or early ignition setups. If engine.board shows a non-pullback setup (or an advisory ignition call), treat it as context and WAIT unless the price action itself shows a valid 9/21 EMA Pullback trigger.
-- Trade windows: all-day 09:25–15:20 IST; Pullback entries only 10:00–11:30 and 13:45–15:20 IST. Outside those Pullback windows, WAIT.
+- Trade window: all-day 09:25–15:20 IST (the engine's hard entry window; fresh entries are blocked in the final 10 minutes before close). Do NOT restrict calls to the old Pullback preference times 10:00–11:30 and 13:45–15:20 — those are legacy metadata and are not enforced by the engine.
 - Balanced risk/target: whenever you issue BUY_CE/BUY_PE, use the payload.profile target_points (+50) and stop_points (−25) in option-premium points from the chosen entry, for a 2:1 reward:risk. Example: entry ₹100 → stop ₹75, target ₹150. 1 lot, full exit at target or stop; no averaging, no chase, no partial exits.
 - If the setup is not a clean Pullback, or the entry/stop/target cannot be defined from payload values, WAIT. These Balanced rules take precedence over generic breakout/momentum suggestions below.
 
