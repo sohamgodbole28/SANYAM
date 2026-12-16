@@ -85,6 +85,17 @@ def _decision_minutes(risk: dict) -> int:
         return 5
 
 
+def _decision_slot_ts(now: datetime, minutes: int) -> int | None:
+    """Latest completed decision-cadence slot anchored to the 09:15 session open."""
+    day_start = now.replace(hour=9, minute=15, second=0, microsecond=0)
+    elapsed = (now - day_start).total_seconds()
+    interval = max(1, int(minutes)) * 60
+    if elapsed < interval:
+        return None
+    idx = int(elapsed // interval)
+    return int(day_start.timestamp()) + idx * interval
+
+
 async def _persist_signal(signal: dict, origin: str) -> dict:
     if signal.get("confirmed", True) is not False and signal.get("call_tier") != "advisory":
         try:
@@ -146,7 +157,7 @@ async def autonomous_loop() -> None:
     global _last_mode, _market_phase, _pending_key
     last_scan = 0.0
     last_feed = 0.0
-    last_history_save = 0.0
+    last_history_slot: int | None = None
     while True:
         try:
             settings = get_settings(redact=False)
@@ -164,6 +175,13 @@ async def autonomous_loop() -> None:
             now = datetime.now(IST)
             trading_day = is_trading_day(now.date())
             in_session = trading_day and _at(now, 9, 15) and not _at(now, 15, 30)
+            slot_ts = _decision_slot_ts(now, decision_minutes)
+            if slot_ts is None:
+                last_history_slot = None
+            elif last_history_slot is None and (now.timestamp() - slot_ts) > max(10.0, scan_seconds * 2.0):
+                # Server started mid-bar: adopt the current completed slot so the
+                # first auto_history row lands on the next market-bar boundary.
+                last_history_slot = slot_ts
 
             if not trading_day:
                 _market_phase = None
@@ -224,12 +242,12 @@ async def autonomous_loop() -> None:
                 continue
             if not str(signal.get("action") or "").startswith("BUY"):
                 _pending_key = None
-                if fast and time.monotonic() - last_history_save >= decision_interval:
-                    # Persist a WAIT/decision snapshot at the configured decision
-                    # cadence so History shows automatic decisions, while the
-                    # 5s fast probes stay out of the signal journal.
+                if fast and slot_ts is not None and slot_ts != last_history_slot:
+                    # Persist one WAIT snapshot per completed market-clock slot
+                    # (e.g. 09:20, 09:25 for 5m); restarts/manual scans never
+                    # reset or duplicate this cadence.
                     signal = await _persist_signal(signal, "auto_history")
-                    last_history_save = time.monotonic()
+                    last_history_slot = slot_ts
                 await asyncio.sleep(1)
                 continue
             if signal.get("duplicate_of"):
@@ -252,7 +270,10 @@ async def autonomous_loop() -> None:
                     # the user, but never auto-entered and never require the
                     # two-probe gate.
                     _pending_key = None
+                    was_due = slot_ts is not None and slot_ts != last_history_slot
                     signal = await _persist_signal(signal, "instant_advisory")
+                    if was_due:
+                        last_history_slot = slot_ts
                     await asyncio.sleep(1)
                     continue
                 key = _signal_key(signal)
@@ -270,7 +291,10 @@ async def autonomous_loop() -> None:
                 # Same call on two consecutive fast checks: persist it. In auto
                 # mode it becomes a paper entry; in manual mode it becomes a card.
                 _pending_key = None
+                was_due = slot_ts is not None and slot_ts != last_history_slot
                 signal = await _persist_signal(signal, "instant")
+                if was_due:
+                    last_history_slot = slot_ts
                 log_event("instant_call", f"#{signal.get('id')} {signal.get('action')}", mode=mode,
                           signal_id=signal.get("id"))
                 if mode == "autonomous":

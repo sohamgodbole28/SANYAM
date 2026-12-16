@@ -42,6 +42,14 @@ function nearestCandle(candles: any[], ts: number | null): any | null {
   return best && bestDiff <= 900 ? best : null;
 }
 
+/** Format the chart's IST-shifted epoch seconds as HH:MM market time. */
+function chartClock(ts: any): string {
+  const n = Number(ts);
+  if (!Number.isFinite(n)) return "";
+  const d = new Date(n * 1000);
+  return `${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")}`;
+}
+
 function shortReason(reason?: string | null): string {
   const r = String(reason || "").toUpperCase();
   if (r.includes("TARGET")) return "TGT";
@@ -172,7 +180,12 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         horzLines: { color: "rgba(58,50,37,0.42)", style: LineStyle.Dotted },
       },
       rightPriceScale: { borderColor: "#2a2a32", scaleMargins: { top: 0.08, bottom: 0.12 } },
-      timeScale: { borderColor: "#2a2a32", timeVisible: true, secondsVisible: false, rightOffset: 4, barSpacing: 7 },
+      localization: { timeFormatter: (t: any) => `${chartClock(t)} IST` },
+      timeScale: {
+        borderColor: "#2a2a32", timeVisible: true, secondsVisible: false,
+        rightOffset: 4, barSpacing: 7,
+        tickMarkFormatter: (time: any) => chartClock(time),
+      },
       crosshair: {
         mode: CrosshairMode.Normal,
         vertLine: { color: "#4a4a55", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#2a2a32" },
