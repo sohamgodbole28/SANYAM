@@ -50,7 +50,7 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         ids = {b["strategy_id"] for b in board}
         self.assertEqual(ids, {"scalp_pullback", "scalp_breakout", "scalp_orb30", "scalp_h2", "scalp_ignition"})
         for b in board:
-            self.assertIn(b["state"], {"ACTIVE", "BLOCKED", "IDLE"})
+            self.assertIn(b["state"], {"ACTIVE", "BLOCKED", "IDLE", "FORMING"})
             self.assertIn("reason", b)
         # Every candidate must be represented on the board.
         for c in cands:
@@ -66,6 +66,23 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
             self.assertEqual(chosen[0]["strategy_id"], sig["setup"]["setup_id"])
             active = sig.get("active_strategy") or {}
             self.assertEqual(active.get("strategy_id"), sig["setup"]["setup_id"])
+
+    def test_pullback_formation_exposes_progress_and_missing_stage(self):
+        snap = ReplaySession("2026-12-11", "simulator").snapshot(180)
+        _, board = evaluate_scalp_detailed(snap, DEFAULT_CONSTRAINTS)
+        pull = next(b for b in board if b["strategy_id"] == "scalp_pullback")
+        fm = pull.get("formation")
+        self.assertIsNotNone(fm)
+        self.assertEqual(fm["setup_id"], "scalp_pullback")
+        self.assertEqual(fm["total"], len(fm["stages"]))
+        self.assertEqual(fm["formed"], sum(1 for st in fm["stages"] if st["ok"]))
+        self.assertTrue(0 <= fm["progress"] <= 100)
+        self.assertTrue(fm["missing_stage"])
+        self.assertTrue(fm["missing"])
+        self.assertTrue(all({"key", "label", "ok", "detail"} <= set(st) for st in fm["stages"]))
+        if pull["state"] == "FORMING":
+            self.assertGreater(fm["formed"], 0)
+            self.assertLess(fm["formed"], fm["total"])
 
     def test_forming_bar_marker_is_present(self):
         snap = ReplaySession("2026-12-11", "simulator").snapshot(180)

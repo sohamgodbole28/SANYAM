@@ -736,6 +736,247 @@ def _breakout_candidate(view: dict[str, Any], side: str, constraints: dict[str, 
     )
 
 
+def _pullback_formation(view: dict[str, Any], constraints: dict[str, Any],
+                        base_blocked: list[str], prefer_side: str | None = None) -> dict[str, Any] | None:
+    """Human-readable Pullback formation progress, even before a candidate fires.
+
+    Mirrors the Pullback gates (trend stack, 9 EMA pullback, 21 EMA hold,
+    rejection candle, RSI hook, trigger break, entry filters) so the UI can show
+    how much of the setup is formed and the exact missing piece while IDLE.
+    """
+    bars = view["work"]
+    e9s, e21s = view.get("e9_series"), view.get("e21_series")
+    if len(bars) < 30 or len(view.get("bars") or []) < 3 or e9s is None or e21s is None:
+        return None
+    idx = len(bars) - 1
+    atr = view["atr"] or 0.0
+    tol = max(atr * 0.18, 3.0)
+    hold_tol = max(atr * 0.35, 5.0)
+    sep_min = _f(constraints.get("scalp_ema_sep_min"), 1.5)
+    rsi_bull_th = _f(constraints.get("scalp_rsi_bull"), 60.0)
+    rsi_bear_th = _f(constraints.get("scalp_rsi_bear"), 40.0)
+    spot = view["spot"]
+    vwap = view["vwap"]
+    vp = view["vwap_price"]
+    e9_now = float(e9s[idx])
+    e21_now = float(e21s[idx])
+    gap_now = e9_now - e21_now
+
+    def build(side: str) -> dict[str, Any]:
+        stages: list[dict[str, Any]] = []
+        opt = _SIDE_OPTION[side]
+        word = "bullish" if side == "bullish" else "bearish"
+
+        def add(key: str, label: str, ok: bool, detail: str) -> None:
+            stages.append({"key": key, "label": label, "ok": bool(ok), "detail": detail})
+
+        # 1) Trend stack: EMA 9/21 alignment + separation + VWAP side.
+        ema_ok = (gap_now >= sep_min) if side == "bullish" else (gap_now <= -sep_min)
+        vwap_ok = True
+        if vwap:
+            vwap_ok = (vp > vwap) if side == "bullish" else (vp < vwap)
+        if ema_ok and vwap_ok:
+            trend_detail = (
+                f"EMA9 {e9_now:.1f} {'above' if side == 'bullish' else 'below'} EMA21 {e21_now:.1f} "
+                f"(gap {gap_now:+.1f}); price {vp:.1f} {'above' if vp > (vwap or vp) else 'below'} VWAP {vwap:.1f}."
+            )
+        elif not ema_ok:
+            trend_detail = (
+                f"EMA 9/21 not {word} yet (EMA9 {e9_now:.1f} vs EMA21 {e21_now:.1f}, gap {gap_now:+.1f}; "
+                f"needs {'≥' if side == 'bullish' else '≤'} {sep_min if side == 'bullish' else -sep_min:+.1f})."
+            )
+        else:
+            trend_detail = f"Price {vp:.1f} is still on the wrong side of VWAP {vwap:.1f}."
+        add("trend", "Trend stack", ema_ok and vwap_ok, trend_detail)
+
+        # Find the most recent rejection candle (current or previous closed bar),
+        # matching the candidate's two-bar rejection check.
+        rej_idx = None
+        pat = None
+        for ci in (idx, idx - 1):
+            if ci < 0:
+                continue
+            ok_r, p_r = _rejection_candle(bars, ci, side, float(e9s[ci]), float(e21s[ci]))
+            if ok_r:
+                rej_idx, pat = ci, p_r
+                break
+
+        if rej_idx is not None:
+            window = list(range(max(0, rej_idx - 5), rej_idx))
+            seq_end = rej_idx
+        else:
+            window = list(range(max(0, idx - 5), idx + 1))
+            seq_end = idx
+
+        # 2) Pullback touch of the 9 EMA.
+        if side == "bullish":
+            touches = [j for j in window if float(bars[j]["l"]) <= float(e9s[j]) + tol]
+        else:
+            touches = [j for j in window if float(bars[j]["h"]) >= float(e9s[j]) - tol]
+        touch_i = touches[-1] if touches else None
+        if touch_i is not None:
+            tb = bars[touch_i]
+            pull_detail = (
+                f"Price pulled back to 9 EMA {float(e9s[touch_i]):.1f} at {tb.get('time')} "
+                f"(bar {'low' if side == 'bullish' else 'high'} {float(tb['l'] if side == 'bullish' else tb['h']):.1f})."
+            )
+        else:
+            pull_detail = (
+                f"No pullback to 9 EMA {e9_now:.1f} yet in the last {max(len(window), 1)} bars "
+                f"(spot {spot:.1f})."
+            )
+        add("pullback", "Pullback to 9 EMA", touch_i is not None, pull_detail)
+
+        # 3) Pullback held on the trend side of the 21 EMA.
+        if touch_i is not None:
+            seq = list(range(touch_i, seq_end)) or [touch_i]
+            if rej_idx is not None and rej_idx not in seq:
+                seq.append(rej_idx)
+            if side == "bullish":
+                held = all(float(bars[j]["c"]) >= float(e21s[j]) - hold_tol for j in seq)
+            else:
+                held = all(float(bars[j]["c"]) <= float(e21s[j]) + hold_tol for j in seq)
+            hold_detail = (
+                f"Pullback {'held above' if side == 'bullish' else 'held below'} 21 EMA "
+                f"{e21_now:.1f}." if held else
+                f"Pullback closed through 21 EMA {e21_now:.1f} (needs to hold the trend side)."
+            )
+        else:
+            held = False
+            hold_detail = "Waiting for the pullback to start before checking the 21 EMA hold."
+        add("hold21", "Held 21 EMA", held, hold_detail)
+
+        # 4) Rejection candle at the 9 EMA.
+        if rej_idx is not None:
+            b = bars[rej_idx]
+            rng = max(float(b["h"]) - float(b["l"]), 1e-9)
+            body = abs(float(b["c"]) - float(b["o"]))
+            if side == "bullish":
+                wick_ok = (float(b["h"]) - max(float(b["o"]), float(b["c"]))) <= 0.35 * rng
+                strong_body = float(b["c"]) > float(b["o"]) and wick_ok and body / rng >= 0.35
+            else:
+                wick_ok = (min(float(b["o"]), float(b["c"])) - float(b["l"])) <= 0.35 * rng
+                strong_body = float(b["c"]) < float(b["o"]) and wick_ok and body / rng >= 0.35
+            rej_ok = bool(pat and pat.get("strength", 0) >= 2) or strong_body
+            rej_detail = (
+                f"{pat.get('name') if pat and pat.get('strength', 0) >= 2 else 'Strong rejection candle'} "
+                f"at {b.get('time')} closed {'above' if side == 'bullish' else 'below'} 9 EMA {float(e9s[rej_idx]):.1f}."
+                if rej_ok else
+                f"Candle at {b.get('time')} is not a strong {word} rejection candle at the 9 EMA."
+            )
+        else:
+            rej_ok = False
+            rej_detail = (
+                f"No {word} rejection candle at the 9 EMA yet "
+                f"(last close {float(bars[idx]['c']):.1f} vs EMA9 {e9_now:.1f})."
+            )
+        add("rejection", "Rejection candle", rej_ok, rej_detail)
+
+        # 5) RSI hook (dip-and-recover for bullish, pop-and-fade for bearish).
+        rsi_now = view["rsi"]
+        rsi_vals: list[float] = []
+        if rej_idx is not None:
+            for j in range(max(0, rej_idx - 5), rej_idx + 1):
+                v = rsi_fn(bars[: j + 1], 14)
+                if v is not None:
+                    rsi_vals.append(v)
+        if rej_idx is None:
+            hook_ok = False
+            hook_detail = "Waiting for the rejection candle before checking the RSI hook."
+        elif rsi_now is None or not rsi_vals:
+            hook_ok = True
+            hook_detail = "RSI warm-up; hook not evaluated."
+        elif side == "bullish":
+            hook_ok = min(rsi_vals) <= rsi_bull_th and rsi_now >= rsi_bull_th
+            hook_detail = (
+                f"RSI dipped to {min(rsi_vals):.1f} and recovered to {rsi_now:.1f} (threshold {rsi_bull_th:.0f})."
+                if hook_ok else
+                f"RSI hook missing (dip {min(rsi_vals):.1f}, now {rsi_now:.1f}; needs dip ≤ {rsi_bull_th:.0f} then back ≥ {rsi_bull_th:.0f})."
+            )
+        else:
+            hook_ok = max(rsi_vals) >= rsi_bear_th and rsi_now <= rsi_bear_th
+            hook_detail = (
+                f"RSI bounced to {max(rsi_vals):.1f} and faded to {rsi_now:.1f} (threshold {rsi_bear_th:.0f})."
+                if hook_ok else
+                f"RSI hook missing (bounce {max(rsi_vals):.1f}, now {rsi_now:.1f}; needs bounce ≥ {rsi_bear_th:.0f} then back ≤ {rsi_bear_th:.0f})."
+            )
+        add("rsi_hook", "Momentum hook", hook_ok, hook_detail)
+
+        # 6) Trigger break of the rejection candle high/low.
+        trigger = None
+        if rej_idx is not None:
+            trigger = float(bars[rej_idx]["h"] if side == "bullish" else bars[rej_idx]["l"])
+            if rej_idx == idx:
+                broken = (spot > trigger) if side == "bullish" else (spot < trigger)
+            else:
+                broken = (
+                    float(bars[idx]["h"]) > trigger if side == "bullish"
+                    else float(bars[idx]["l"]) < trigger
+                )
+            if broken:
+                trig_detail = (
+                    f"Trigger break confirmed {'above' if side == 'bullish' else 'below'} "
+                    f"{trigger:.2f} (spot {spot:.2f})."
+                )
+            else:
+                dist = max((trigger - spot) if side == "bullish" else (spot - trigger), 0.0)
+                trig_detail = (
+                    f"Needs break {'above' if side == 'bullish' else 'below'} rejection "
+                    f"{'high' if side == 'bullish' else 'low'} {trigger:.2f} "
+                    f"(spot {spot:.2f}; {dist:.2f} pts away)."
+                )
+        else:
+            broken = False
+            trig_detail = "Waiting for the rejection candle before arming the trigger."
+        add("trigger", "Trigger break", broken, trig_detail)
+
+        # 7) Entry filters / global blockers.
+        gate_blocked = list(base_blocked) + _common_gates(view, side, constraints)
+        filters_ok = not gate_blocked
+        filter_detail = gate_blocked[0] if gate_blocked else "ADX, ATR, RSI and session filters aligned."
+        add("filters", "Entry filters", filters_ok, filter_detail)
+
+        formed = sum(1 for st in stages if st["ok"])
+        total = len(stages)
+        missing_stage = next((st for st in stages if not st["ok"]), None)
+        if missing_stage:
+            missing_label = missing_stage["label"]
+            missing_detail = missing_stage["detail"]
+        else:
+            missing_label = "Confirmation"
+            missing_detail = "All Pullback stages are formed; waiting for confirmation/qualification."
+        return {
+            "setup_id": "scalp_pullback",
+            "setup_name": "9/21 EMA Pullback",
+            "label": "Pullback forming",
+            "side": side,
+            "option_type": opt,
+            "formed": formed,
+            "total": total,
+            "progress": int(round(formed / max(total, 1) * 100)),
+            "stages": stages,
+            "missing_stage": missing_label,
+            "missing": missing_detail,
+            "trigger": (
+                {"name": "REJECTION HIGH" if side == "bullish" else "REJECTION LOW", "price": round(trigger, 2)}
+                if trigger is not None else None
+            ),
+            "bar_time": (view["last"] or {}).get("time"),
+        }
+
+    options = [build(side) for side in ("bullish", "bearish")]
+    if prefer_side in {"bullish", "bearish"}:
+        chosen = next(o for o in options if o["side"] == prefer_side)
+    else:
+        def rank(f: dict[str, Any]) -> tuple[int, int, int, float]:
+            side = f["side"]
+            trend_ok = 1 if f["stages"][0]["ok"] else 0
+            sign_ok = 1 if ((side == "bullish" and gap_now >= 0) or (side == "bearish" and gap_now <= 0)) else 0
+            return (int(f["formed"]), trend_ok, sign_ok, abs(gap_now))
+        chosen = max(options, key=rank)
+    return chosen
+
+
 def _pullback_candidate(view: dict[str, Any], side: str, constraints: dict[str, Any],
                         base_blocked: list[str], ctx: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any] | None:
     bars = view["work"]
@@ -1573,10 +1814,37 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
             continue
         cands = per.get(sid) or []
         if not cands:
-            board.append({"strategy_id": sid, "name": name, "state": "IDLE", "score": 0,
-                          "reason": "no pattern on this bar", "sides": []})
+            formation = (
+                _pullback_formation(view, constraints, base_blocked)
+                if sid == "scalp_pullback" else None
+            )
+            if formation and formation.get("formed", 0) > 0:
+                state = "FORMING"
+                reason = (
+                    f"Forming {formation['formed']}/{formation['total']} · "
+                    f"{formation['missing_stage']}: {formation['missing']}"
+                )
+            else:
+                state = "IDLE"
+                reason = "no pattern on this bar"
+            row: dict[str, Any] = {
+                "strategy_id": sid, "name": name, "state": state, "score": 0,
+                "reason": reason, "sides": [],
+            }
+            if formation:
+                row["formation"] = formation
+                if state == "FORMING":
+                    row["side"] = formation.get("side")
+                    row["sides"] = [formation.get("side")] if formation.get("side") else []
+                    if formation.get("trigger"):
+                        row["trigger"] = formation["trigger"]
+            board.append(row)
             continue
         best = max(cands, key=lambda c: (c.get("raw_score", c["score"]), c["score"]))
+        formation = (
+            _pullback_formation(view, constraints, base_blocked, prefer_side=best.get("side"))
+            if sid == "scalp_pullback" else None
+        )
         blocked = best.get("blocked_reasons") or []
         if not blocked and best["score"] >= floor:
             state, reason = "ACTIVE", "setup valid"
@@ -1598,7 +1866,7 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
                 min_quality=_f(constraints.get("advisory_auto_min_quality"), DEFAULT_ADVISORY_AUTO_MIN_QUALITY),
                 label="Confirmed setup" if state == "ACTIVE" else "Advisory",
             )
-        board.append({
+        board_row = {
             "strategy_id": sid, "name": name, "state": state,
             "side": best["side"], "score": best["score"], "reason": reason,
             "raw_score": best.get("raw_score", best["score"]),
@@ -1611,7 +1879,10 @@ def evaluate_scalp_detailed(snap: dict[str, Any], constraints: dict[str, Any], d
             "auto_eligible": bool(state in {"ACTIVE", "ADVISORY"} and board_auto_ok),
             "setup_name": best["name"], "setup_id": best["setup_id"],
             "trigger": best.get("trigger_level"), "sides": sorted({c["side"] for c in cands}),
-        })
+        }
+        if formation:
+            board_row["formation"] = formation
+        board.append(board_row)
     return out, board
 
 
@@ -2121,6 +2392,15 @@ def generate_scalp_signal(
                     f"strategies ({', '.join(enabled_names)}). Filters: EMA gap ≥ {sep_now:.1f}, "
                     f"ADX ≥ {adx_min_now:.0f}, RSI {rsi_b_now:.0f}/{rsi_s_now:.0f}, ATR ≥ {atr_min_now:.0f}."
                 )
+                for b in board:
+                    fm = b.get("formation")
+                    if b.get("state") != "FORMING" or not fm:
+                        continue
+                    side_txt = "CE" if fm.get("side") == "bullish" else "PE"
+                    no_trade_reasons.append(
+                        f"{b.get('name')} ({side_txt}) forming {fm.get('formed')}/{fm.get('total')}: "
+                        f"{fm.get('missing_stage')} — {fm.get('missing')}"
+                    )
         for c in candidates[:4]:
             if c["blocked_reasons"]:
                 no_trade_reasons.append(f"{c['name']} ({c['timeframe']}): {c['blocked_reasons'][0]}")

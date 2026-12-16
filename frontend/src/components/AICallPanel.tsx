@@ -347,23 +347,58 @@ export default function AICallPanel() {
                   <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Strategy monitor</span>
                   <span className="text-[9.5px] text-[var(--color-dim)]">all enabled · every scan</span>
                 </div>
-                <div className="space-y-1">
-                  {board.map((b: any) => (
-                    <div key={b.strategy_id} title={b.reason} className={clsx("flex items-center justify-between gap-2 rounded px-2 py-1.5 text-[11px]", b.chosen ? "border border-[#245233] bg-[#12251a]" : "border border-transparent bg-[#0e0e12]")}>
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <span className={clsx("w-1.5 h-1.5 rounded-full shrink-0", b.state === "ACTIVE" ? "bg-[var(--color-up)]" : b.state === "ADVISORY" || b.state === "BLOCKED" ? "bg-[var(--color-warn)]" : "bg-[#3a3a44]")} />
-                        <span className="truncate">{b.name}</span>
-                        {b.side && <span className="text-[9.5px] text-[var(--color-dim)]">{b.side === "bullish" ? "CE" : "PE"}</span>}
+                <div className="space-y-1.5">
+                  {board.map((b: any) => {
+                    const fm = b.formation;
+                    const missingStages = fm ? (fm.stages || []).filter((st: any) => !st.ok) : [];
+                    const tone = b.state === "ACTIVE" ? "text-[var(--color-up)]" : b.state === "ADVISORY" || b.state === "BLOCKED" || b.state === "FORMING" ? "text-[var(--color-warn)]" : "text-[var(--color-dim)]";
+                    return (
+                      <div key={b.strategy_id} title={b.reason} className={clsx("rounded px-2 py-1.5 text-[11px]", b.chosen ? "border border-[#245233] bg-[#12251a]" : "border border-transparent bg-[#0e0e12]")}>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className={clsx("w-1.5 h-1.5 rounded-full shrink-0", b.state === "ACTIVE" ? "bg-[var(--color-up)]" : b.state === "ADVISORY" || b.state === "BLOCKED" || b.state === "FORMING" ? "bg-[var(--color-warn)]" : "bg-[#3a3a44]")} />
+                            <span className="truncate">{b.name}</span>
+                            {(b.side || fm?.side) && <span className="text-[9.5px] text-[var(--color-dim)]">{(b.side || fm?.side) === "bullish" ? "CE" : "PE"}</span>}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {b.chosen && <span className="text-[9.5px] font-semibold text-[var(--color-up)]">CALL</span>}
+                            <span className={clsx("text-[9.5px] font-semibold", tone)}>{b.state}</span>
+                            {fm ? <span className="num text-[9.5px] text-[var(--color-dim)]">{fm.formed}/{fm.total}</span> : b.score ? <span className="num text-[10px] text-[var(--color-dim)]">{b.score}</span> : null}
+                          </div>
+                        </div>
+                        {fm && (
+                          <div className="mt-1.5 space-y-1.5">
+                            <div className="h-1 rounded-full bg-[#22222a] overflow-hidden">
+                              <div className={clsx("h-full rounded-full transition-all", b.state === "ACTIVE" ? "bg-[var(--color-up)]" : "bg-[var(--color-warn)]")} style={{ width: `${Math.max(0, Math.min(100, Number(fm.progress || 0)))}%` }} />
+                            </div>
+                            <div className="grid grid-cols-2 gap-x-2 gap-y-1">
+                              {(fm.stages || []).map((st: any) => (
+                                <div key={st.key} className="flex items-center gap-1 min-w-0 text-[9.5px]" title={st.detail}>
+                                  {st.ok ? <Check size={10} className="text-[var(--color-up)] shrink-0" /> : <span className="w-2 h-2 rounded-full border border-[var(--color-dim)] shrink-0" />}
+                                  <span className={clsx("truncate", st.ok ? "text-[var(--color-muted)]" : "text-[var(--color-dim)]")}>{st.label}</span>
+                                </div>
+                              ))}
+                            </div>
+                            {b.state !== "ACTIVE" && !!missingStages.length && (
+                              <div className="rounded border border-[#5a3a22] bg-[#1a1712] p-1.5 space-y-1">
+                                <div className="text-[9px] uppercase tracking-[0.12em] text-[var(--color-warn)]">Missing for activation</div>
+                                {missingStages.map((st: any) => (
+                                  <div key={st.key} className="text-[9.5px] leading-snug text-[var(--color-muted)]">
+                                    <b className="font-semibold text-[var(--color-warn)]">{st.label}:</b> {st.detail}
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                            {b.state === "ACTIVE" && (
+                              <div className="text-[9.5px] leading-snug text-[var(--color-up)]">All setup stages formed. Strategy is active and can set the call.</div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {b.chosen && <span className="text-[9.5px] font-semibold text-[var(--color-up)]">CALL</span>}
-                        <span className={clsx("text-[9.5px] font-semibold", b.state === "ACTIVE" ? "text-[var(--color-up)]" : b.state === "ADVISORY" || b.state === "BLOCKED" ? "text-[var(--color-warn)]" : "text-[var(--color-dim)]")}>{b.state}</span>
-                        {b.score ? <span className="num text-[10px] text-[var(--color-dim)]">{b.score}</span> : null}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
-                <div className="mt-1.5 text-[9.5px] leading-snug text-[var(--color-dim)]">The active strategy sets the call; when it stops qualifying, the next valid strategy can take over on any scan.</div>
+                <div className="mt-1.5 text-[9.5px] leading-snug text-[var(--color-dim)]">The active strategy sets the call; when it stops qualifying, the next valid strategy can take over on any scan. FORMING shows completed setup stages and the exact remaining blockers before ACTIVE.</div>
               </div>
             )}
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px] text-[var(--color-muted)]">
