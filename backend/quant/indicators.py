@@ -72,6 +72,24 @@ def rsi_series(candles: list[dict], period: int = 14) -> list[float | None]:
         out.append(rsi(candles[: i + 1], period))
     return out
 
+def cci(candles: list[dict], period: int = 20) -> float | None:
+    """Commodity Channel Index using typical price and mean deviation.
+
+    CCI = (TP - SMA(TP)) / (0.015 * mean absolute deviation).
+    Returns None until a full lookback of candles is available.
+    """
+    if period <= 0 or len(candles) < period:
+        return None
+    taps = [
+        (float(c["h"]) + float(c["l"]) + float(c["c"])) / 3.0
+        for c in candles[-period:]
+    ]
+    sma = sum(taps) / period
+    mean_dev = sum(abs(v - sma) for v in taps) / period
+    if mean_dev == 0:
+        return 0.0
+    return round((taps[-1] - sma) / (0.015 * mean_dev), 2)
+
 
 def macd(candles: list[dict], fast: int = 12, slow: int = 26, signal: int = 9) -> dict[str, float] | None:
     if len(candles) < slow + signal:

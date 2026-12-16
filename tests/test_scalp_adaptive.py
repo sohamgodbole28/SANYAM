@@ -479,6 +479,37 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertEqual(current_schedule(datetime(2026, 12, 15, 14, 0)), "pm_finder")
         self.assertIsNone(current_schedule(datetime(2026, 12, 13, 12, 30)))  # Sunday
 
+    def test_pullback_requires_cci_20_confirmation(self):
+        try:
+            from backend.datasets.store import list_datasets
+            from backend.replay.dataset_session import DatasetSession
+        except Exception:
+            self.skipTest("dataset store unavailable")
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-12-14" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-12-14 Upstox dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "12:05"), None)
+        self.assertIsNotNone(idx)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp", "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_target_points": 20, "scalp_sl_points": 12,
+            "scalp_htf_filter": True, "min_confidence": 62,
+        }
+        snap = sess.snapshot(idx)
+        sig = generate_signal(snap, constraints, daily_locked=False)
+        self.assertEqual(sig["action"], "BUY_PE")
+        self.assertIsNotNone((sig.get("context") or {}).get("scalp", {}).get("cci"))
+        blocked = generate_signal(snap, {**constraints, "scalp_cci_bear_max": -9999}, daily_locked=False)
+        self.assertEqual(blocked["action"], "NO_TRADE")
+        pull = next(b for b in blocked["strategy_board"] if b["strategy_id"] == "scalp_pullback")
+        self.assertNotIn(pull["state"], {"ACTIVE", "ADVISORY"})
+        fm = pull.get("formation") or {}
+        self.assertTrue(any(st.get("key") == "cci" for st in fm.get("stages") or []))
+
     def test_today_replay_takes_the_midday_pullback(self):
         """Regression: 14 Dec 2026 must arm the 12:05 PE pullback when the
         full Upstox session is present (the old pullback window + strict HTF
