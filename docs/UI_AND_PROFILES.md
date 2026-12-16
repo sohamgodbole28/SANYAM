@@ -335,3 +335,23 @@ Decision rows now preserve `strategy_board`, `active_strategy`,
 - Both `backend/store.py` DEFAULT_SETTINGS and `backend/quant/scalping.py`
   SCALP_DEFAULTS were updated; current live saved settings were patched to the
   same values. Tests updated for the new defaults (147 pass).
+
+## 16 Dec — three global wide-target Pullback presets
+
+- Added three global profiles in `PRESETS` (available in the header Profile
+  picker, Settings, Paper, Data and Replay Studio), all using Pullback-only +
+  loose filters + Small-target OFF:
+  - `pb_70_40_max_days` — **Pullback 70/40 · Max Days**: 30-session evidence
+    18/30 profitable days, net +₹58,215, PF 1.72, DD ₹9,630; Dec negative.
+  - `pb_75_35_max_net` — **Pullback 75/35 · Max Net**: 17/30 profitable days,
+    net +₹70,944, avg +₹2,365/day, PF 1.93, DD ₹13,680, 13-loss streak.
+  - `pb_50_25_balanced` — **Pullback 50/25 · Balanced**: positive both months
+    (Nov +₹34,930 / Dec +₹7,193), 16/30 profitable days, net +₹42,123, PF 1.46,
+    DD ₹14,156.
+- Replay Studio preset selection now respects a preset's `small_target_enabled`
+  field (these three force Small-target OFF even if the live switch is on);
+  the Custom/live option still inherits the live switch.
+- Yesterday 15 Dec 2026 replay:
+  - 70/40 and 75/35 each: 2W/2L, net **+₹1,583.26**, 4 trades.
+  - 50/25: 3W/1L, net **+₹4,471.65**, PF 3.11.
+    All taken trades were A/B auto-eligible; C-tier advisories were skipped.

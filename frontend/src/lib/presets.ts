@@ -97,6 +97,46 @@ const BASE: Record<string, any> = {
   max_spread_pct: 1.5,
 };
 
+// Loose Pullback-only base used by the wide-target global presets validated on
+// the 30-session Nov–Dec 2026 sample (1 lot, full charges, A/B-only auto gate).
+const PULLBACK_ONLY_LOOSE: Record<string, any> = {
+  ...BASE,
+  scalp_min_adx: 14,
+  scalp_min_atr: 10,
+  scalp_rsi_bull: 55,
+  scalp_rsi_bear: 45,
+  scalp_ema_sep_min: 1,
+  scalp_htf_filter: false,
+  scalp_windows: [["09:25", "15:20"]],
+  scalp_pullback_windows: [["10:00", "11:30"], ["13:45", "15:20"]],
+  scalp_pullback_enabled: true,
+  scalp_breakout_enabled: false,
+  scalp_orb_enabled: false,
+  scalp_orb30_enabled: false,
+  scalp_h2_enabled: false,
+  scalp_dip_enabled: false,
+  scalp_drive_enabled: false,
+  scalp_pm_enabled: false,
+  scalp_vwap_enabled: false,
+  scalp_midday_box_enabled: false,
+  scalp_ignition_enabled: false,
+  min_confidence: 50,
+  advisory_min_confidence: 25,
+  advisory_auto_min_quality: 55,
+  advisory_high_quality_min: 80,
+  daily_max_loss: 4000,
+  max_loss_per_trade: 3000,
+  max_open_positions: 2,
+  max_trades_per_day: 50,
+  max_consecutive_losses: 5,
+  decision_mode: "5m",
+  decision_minutes: 5,
+  decision_trigger: "instant",
+  decision_scan_seconds: 5,
+  auto_profile_switch: false,
+  small_target_enabled: false,
+};
+
 export const PRESETS: Preset[] = [
   {
     id: "lab_best",
@@ -161,6 +201,42 @@ export const PRESETS: Preset[] = [
     },
     evidence: { sessions: 78, trades: 49, win: 30.6, net: -2364, pf: 0.86, dd: 6829 },
     caveat: "The scalping document's baseline. Negative on 78 sessions; kept as a comparison reference only.",
+  },
+  {
+    id: "pb_70_40_max_days",
+    name: "Pullback 70/40 · Max Days",
+    tagline: "Pullback only · loose filters · +70 / −40 · most profitable days",
+    patch: {
+      ...PULLBACK_ONLY_LOOSE,
+      scalp_target_points: 70,
+      scalp_sl_points: 40,
+    },
+    evidence: { sessions: 30, trades: 90, win: 41.1, net: 58215, pf: 1.72, dd: 9630 },
+    caveat: "Nov–Dec 2026 30-session screen: 18/30 profitable days, net +₹58,215, but November +₹60,808 and December −₹2,593. Paper only; not a guarantee.",
+  },
+  {
+    id: "pb_75_35_max_net",
+    name: "Pullback 75/35 · Max Net",
+    tagline: "Pullback only · loose filters · +75 / −35 · highest net & average",
+    patch: {
+      ...PULLBACK_ONLY_LOOSE,
+      scalp_target_points: 75,
+      scalp_sl_points: 35,
+    },
+    evidence: { sessions: 30, trades: 91, win: 41.8, net: 70944, pf: 1.93, dd: 13680 },
+    caveat: "Nov–Dec 2026 30-session screen: 17/30 profitable days, net +₹70,944, but max drawdown ₹13,680 and 13-trade losing streak. Aggressive; paper only.",
+  },
+  {
+    id: "pb_50_25_balanced",
+    name: "Pullback 50/25 · Balanced",
+    tagline: "Pullback only · loose filters · +50 / −25 · positive both months",
+    patch: {
+      ...PULLBACK_ONLY_LOOSE,
+      scalp_target_points: 50,
+      scalp_sl_points: 25,
+    },
+    evidence: { sessions: 30, trades: 119, win: 39.5, net: 42123, pf: 1.46, dd: 14156 },
+    caveat: "Nov–Dec 2026 30-session screen: positive in both months (Nov +₹34,930, Dec +₹7,193), 16/30 profitable days, but high drawdown. Paper only.",
   },
 ];
 

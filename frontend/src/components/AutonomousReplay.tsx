@@ -136,12 +136,14 @@ export default function AutonomousReplay() {
       daily_max_loss: dl,
       decision_mode: decisionMode,
       decision_minutes: decisionMinutes,
-      small_target_enabled: smallTargetOn,
-      small_target_net_profit: smallTargetNet,
-      small_target_max_loss: smallTargetLoss,
-      small_target_max_spread_ratio: Number(liveRisk.small_target_max_spread_ratio ?? 0.6),
-      small_target_min_stop_points: Number(liveRisk.small_target_min_stop_points ?? 0.1),
-      small_target_cooldown_minutes: Number(liveRisk.small_target_cooldown_minutes ?? 3),
+      small_target_enabled: presetId === LIVE_PROFILE
+        ? smallTargetOn
+        : Boolean(selectedPatch.small_target_enabled ?? smallTargetOn),
+      small_target_net_profit: Number(selectedPatch.small_target_net_profit ?? smallTargetNet),
+      small_target_max_loss: Number(selectedPatch.small_target_max_loss ?? smallTargetLoss),
+      small_target_max_spread_ratio: Number(selectedPatch.small_target_max_spread_ratio ?? liveRisk.small_target_max_spread_ratio ?? 0.6),
+      small_target_min_stop_points: Number(selectedPatch.small_target_min_stop_points ?? liveRisk.small_target_min_stop_points ?? 0.1),
+      small_target_cooldown_minutes: Number(selectedPatch.small_target_cooldown_minutes ?? liveRisk.small_target_cooldown_minutes ?? 3),
     };
     const result = await runDatasetPractice([ds.id], constraints, cap, aiAudit);
     if (!result) {
