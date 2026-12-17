@@ -779,6 +779,35 @@ def _pullback_formation(view: dict[str, Any], constraints: dict[str, Any],
         def add(key: str, label: str, ok: bool, detail: str) -> None:
             stages.append({"key": key, "label": label, "ok": bool(ok), "detail": detail})
 
+        def finish(trigger: float | None) -> dict[str, Any]:
+            formed = sum(1 for st in stages if st["ok"])
+            total = len(stages)
+            missing_stage = next((st for st in stages if not st["ok"]), None)
+            if missing_stage:
+                missing_label = missing_stage["label"]
+                missing_detail = missing_stage["detail"]
+            else:
+                missing_label = "Confirmation"
+                missing_detail = "All Pullback stages are formed; waiting for confirmation/qualification."
+            return {
+                "setup_id": "scalp_pullback",
+                "setup_name": "9/21 EMA Pullback",
+                "label": "Pullback forming",
+                "side": side,
+                "option_type": opt,
+                "formed": formed,
+                "total": total,
+                "progress": int(round(formed / max(total, 1) * 100)),
+                "stages": stages,
+                "missing_stage": missing_label,
+                "missing": missing_detail,
+                "trigger": (
+                    {"name": "REJECTION HIGH" if side == "bullish" else "REJECTION LOW", "price": round(trigger, 2)}
+                    if trigger is not None else None
+                ),
+                "bar_time": (view["last"] or {}).get("time"),
+            }
+
         # 1) Trend stack: EMA 9/21 alignment + separation + VWAP side.
         ema_ok = (gap_now >= sep_min) if side == "bullish" else (gap_now <= -sep_min)
         vwap_ok = True
@@ -818,6 +847,26 @@ def _pullback_formation(view: dict[str, Any], constraints: dict[str, Any],
                 f"({'≥' if side == 'bullish' else '≤'} {cci_thresh:.0f})."
             )
         add("cci", "CCI(20) confirmation", cci_ok, cci_detail)
+
+        # The candidate requires at least 7 five-minute bars from today's
+        # session. Without this gate, an early-session lookback can borrow
+        # yesterday's bars and falsely show a fully formed Pullback.
+        today_bars = len(view.get("bars") or [])
+        session_ok = today_bars >= 7
+        add(
+            "session_bars", "Session history", session_ok,
+            f"{today_bars}/7 five-minute bars today"
+            + ("" if session_ok else " — Pullback structure waits for at least 7 bars today (around 09:45 IST)."),
+        )
+        if not session_ok:
+            for key, label in (
+                ("pullback", "Pullback to 9 EMA"), ("hold21", "Held 21 EMA"),
+                ("rejection", "Rejection candle"), ("rsi_hook", "Momentum hook"),
+                ("trigger", "Trigger break"), ("filters", "Entry filters"),
+            ):
+                add(key, label, False,
+                    f"Waiting for session history: {today_bars}/7 five-minute bars today.")
+            return finish(None)
 
         # Find the most recent rejection candle (current or previous closed bar),
         # matching the candidate's two-bar rejection check.
@@ -965,34 +1014,7 @@ def _pullback_formation(view: dict[str, Any], constraints: dict[str, Any],
         filters_ok = not gate_blocked
         filter_detail = gate_blocked[0] if gate_blocked else "ADX, ATR, RSI and session filters aligned."
         add("filters", "Entry filters", filters_ok, filter_detail)
-
-        formed = sum(1 for st in stages if st["ok"])
-        total = len(stages)
-        missing_stage = next((st for st in stages if not st["ok"]), None)
-        if missing_stage:
-            missing_label = missing_stage["label"]
-            missing_detail = missing_stage["detail"]
-        else:
-            missing_label = "Confirmation"
-            missing_detail = "All Pullback stages are formed; waiting for confirmation/qualification."
-        return {
-            "setup_id": "scalp_pullback",
-            "setup_name": "9/21 EMA Pullback",
-            "label": "Pullback forming",
-            "side": side,
-            "option_type": opt,
-            "formed": formed,
-            "total": total,
-            "progress": int(round(formed / max(total, 1) * 100)),
-            "stages": stages,
-            "missing_stage": missing_label,
-            "missing": missing_detail,
-            "trigger": (
-                {"name": "REJECTION HIGH" if side == "bullish" else "REJECTION LOW", "price": round(trigger, 2)}
-                if trigger is not None else None
-            ),
-            "bar_time": (view["last"] or {}).get("time"),
-        }
+        return finish(trigger)
 
     options = [build(side) for side in ("bullish", "bearish")]
     if prefer_side in {"bullish", "bearish"}:

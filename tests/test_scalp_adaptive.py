@@ -479,6 +479,34 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertEqual(current_schedule(datetime(2026, 12, 15, 14, 0)), "pm_finder")
         self.assertIsNone(current_schedule(datetime(2026, 12, 13, 12, 30)))  # Sunday
 
+    def test_pullback_formation_blocks_before_seven_session_bars(self):
+        try:
+            from backend.datasets.store import list_datasets
+            from backend.replay.dataset_session import DatasetSession
+        except Exception:
+            self.skipTest("dataset store unavailable")
+        ds = next((x for x in list_datasets()
+                   if str(x.get("date")) == "2026-12-14" and x.get("source") == "upstox_1m"), None)
+        if not ds:
+            self.skipTest("2026-12-14 Upstox dataset not imported")
+        sess = DatasetSession(ds["id"])
+        idx = next((i for i, b in enumerate(sess.candles) if b["time"] == "09:25"), None)
+        self.assertIsNotNone(idx)
+        constraints = {
+            **DEFAULT_CONSTRAINTS,
+            "strategy_mode": "scalp", "scalp_timeframe": "5m",
+            "scalp_windows": [["09:25", "15:00"]],
+            "scalp_target_points": 20, "scalp_sl_points": 12,
+            "scalp_htf_filter": True, "min_confidence": 62,
+        }
+        _, board = evaluate_scalp_detailed(sess.snapshot(idx), constraints)
+        pull = next(b for b in board if b["strategy_id"] == "scalp_pullback")
+        fm = pull.get("formation") or {}
+        stage = next(st for st in fm.get("stages") or [] if st.get("key") == "session_bars")
+        self.assertFalse(stage["ok"])
+        self.assertIn("3/7 five-minute bars today", stage["detail"])
+        self.assertLess(fm["formed"], fm["total"])
+
     def test_pullback_requires_cci_20_confirmation(self):
         try:
             from backend.datasets.store import list_datasets
