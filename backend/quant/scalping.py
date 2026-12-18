@@ -29,7 +29,6 @@ from backend.market.calendar import IST
 from backend.quant import candles as patterns
 from backend.quant.indicators import adx as adx_fn
 from backend.quant.indicators import atr as atr_fn
-from backend.quant.indicators import cci as cci_fn
 from backend.quant.indicators import ema_series
 from backend.quant.indicators import rsi as rsi_fn
 from backend.quant.microstructure import charge_gate, expiry_gate
@@ -56,9 +55,6 @@ SCALP_DEFAULTS: dict[str, Any] = {
     "scalp_min_atr": 10.0,
     "scalp_rsi_bull": 55.0,
     "scalp_rsi_bear": 45.0,
-    "scalp_cci_period": 20,
-    "scalp_cci_bull_min": 100.0,
-    "scalp_cci_bear_max": -100.0,
     "scalp_ema_sep_min": 1.0,      # points; smaller gap = flat/intertwined
     "scalp_tight_range": 40.0,     # document: skip ranges under 40-50 pts
     "scalp_cons_min": 20.0,        # consolidation floor (points)
@@ -267,8 +263,6 @@ def _view(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
     atr_now = atr_fn(work, 14) if len(work) >= 16 else None
     if atr_now is None:
         atr_now = _f(ind.get("atr14"))
-    cci_period = max(2, int(_f(constraints.get("scalp_cci_period"), 20.0)))
-    cci_now = cci_fn(work, cci_period) if len(work) >= cci_period else None
 
     # VWAP: futures (real volume) when available, otherwise the spot proxy.
     fut_vwap = _f((fut_ind.get("vwap") or {}).get("vwap")) if fut_ind else 0.0
@@ -346,7 +340,6 @@ def _view(snap: dict[str, Any], constraints: dict[str, Any]) -> dict[str, Any]:
         "adx_rising": (adx_now is not None and adx_prev is not None and adx_now > adx_prev)
         or (adx_now is not None and adx_prev is None and adx_now >= 22),
         "adx_data": adx_data or {},
-        "cci": cci_now, "cci_period": cci_period,
         "atr": atr_now,
         "vwap": vwap_val, "vwap_source": vwap_source, "vwap_price": vwap_price,
         "volume_ratio": volume_ratio, "last_volume": last_volume, "avg_volume": avg_volume,
@@ -481,8 +474,6 @@ def _context_for(side: str, view: dict[str, Any], constraints: dict[str, Any], c
             "adx": round(view["adx"], 1) if view["adx"] is not None else None,
             "adx_rising": view["adx_rising"],
             "rsi": round(view["rsi"], 1) if view["rsi"] is not None else None,
-            "cci": round(view["cci"], 2) if view.get("cci") is not None else None,
-            "cci_period": view.get("cci_period", 20),
             "atr": round(view["atr"], 1) if view["atr"] is not None else None,
             "volume_ratio": round(view["volume_ratio"], 2) if view["volume_ratio"] is not None else None,
             "range20": view["range20"],
@@ -827,27 +818,6 @@ def _pullback_formation(view: dict[str, Any], constraints: dict[str, Any],
             trend_detail = f"Price {vp:.1f} is still on the wrong side of VWAP {vwap:.1f}."
         add("trend", "Trend stack", ema_ok and vwap_ok, trend_detail)
 
-        # 2) CCI(20) directional momentum confirmation.
-        cci_now_fm = view.get("cci")
-        cci_period_fm = int(_f(constraints.get("scalp_cci_period"), 20.0))
-        cci_bull_min_fm = _f(constraints.get("scalp_cci_bull_min"), 100.0)
-        cci_bear_max_fm = _f(constraints.get("scalp_cci_bear_max"), -100.0)
-        cci_thresh = cci_bull_min_fm if side == "bullish" else cci_bear_max_fm
-        if cci_now_fm is None:
-            cci_ok = False
-            cci_detail = f"CCI({cci_period_fm}) warm-up."
-        else:
-            cci_val_fm = _f(cci_now_fm)
-            cci_ok = cci_val_fm >= cci_thresh if side == "bullish" else cci_val_fm <= cci_thresh
-            cci_detail = (
-                f"CCI({cci_period_fm}) {cci_val_fm:.1f}; needs "
-                f"{'≥' if side == 'bullish' else '≤'} {cci_thresh:.0f} for a {opt} pullback."
-                if not cci_ok else
-                f"CCI({cci_period_fm}) {cci_val_fm:.1f} confirms {word} momentum "
-                f"({'≥' if side == 'bullish' else '≤'} {cci_thresh:.0f})."
-            )
-        add("cci", "CCI(20) confirmation", cci_ok, cci_detail)
-
         # The candidate requires at least 7 five-minute bars from today's
         # session. Without this gate, an early-session lookback can borrow
         # yesterday's bars and falsely show a fully formed Pullback.
@@ -1033,17 +1003,6 @@ def _pullback_candidate(view: dict[str, Any], side: str, constraints: dict[str, 
                         base_blocked: list[str], ctx: dict[str, Any], snap: dict[str, Any]) -> dict[str, Any] | None:
     bars = view["work"]
     if len(bars) < 30 or len(view["bars"]) < 3 or view["e9_series"] is None:
-        return None
-    # CCI(20) trend-strength confirmation: CE needs >= +100, PE needs <= -100.
-    cci_now = view.get("cci")
-    cci_period = int(_f(constraints.get("scalp_cci_period"), 20.0))
-    cci_bull_min = _f(constraints.get("scalp_cci_bull_min"), 100.0)
-    cci_bear_max = _f(constraints.get("scalp_cci_bear_max"), -100.0)
-    if cci_now is None:
-        return None
-    if side == "bullish" and _f(cci_now) < cci_bull_min:
-        return None
-    if side == "bearish" and _f(cci_now) > cci_bear_max:
         return None
     e9s, e21s = view["e9_series"], view["e21_series"]
     atr = view["atr"] or 0

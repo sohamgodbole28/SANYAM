@@ -507,7 +507,7 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         self.assertIn("3/7 five-minute bars today", stage["detail"])
         self.assertLess(fm["formed"], fm["total"])
 
-    def test_pullback_requires_cci_20_confirmation(self):
+    def test_pullback_does_not_require_cci(self):
         try:
             from backend.datasets.store import list_datasets
             from backend.replay.dataset_session import DatasetSession
@@ -530,13 +530,10 @@ class AdaptiveStrategyBoardTest(unittest.TestCase):
         snap = sess.snapshot(idx)
         sig = generate_signal(snap, constraints, daily_locked=False)
         self.assertEqual(sig["action"], "BUY_PE")
-        self.assertIsNotNone((sig.get("context") or {}).get("scalp", {}).get("cci"))
-        blocked = generate_signal(snap, {**constraints, "scalp_cci_bear_max": -9999}, daily_locked=False)
-        self.assertEqual(blocked["action"], "NO_TRADE")
-        pull = next(b for b in blocked["strategy_board"] if b["strategy_id"] == "scalp_pullback")
-        self.assertNotIn(pull["state"], {"ACTIVE", "ADVISORY"})
+        self.assertNotIn("cci", (sig.get("context") or {}).get("scalp", {}))
+        pull = next(b for b in sig["strategy_board"] if b["strategy_id"] == "scalp_pullback")
         fm = pull.get("formation") or {}
-        self.assertTrue(any(st.get("key") == "cci" for st in fm.get("stages") or []))
+        self.assertFalse(any(st.get("key") == "cci" for st in fm.get("stages") or []))
 
     def test_today_replay_takes_the_midday_pullback(self):
         """Regression: 14 Dec 2026 must arm the 12:05 PE pullback when the
