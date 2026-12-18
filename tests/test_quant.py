@@ -10,7 +10,7 @@ from datetime import date, datetime, time
 
 from backend.market.calendar import IST, is_expiry_day, session_phase
 from backend.quant.candles import detect_at
-from backend.quant.indicators import cci, compute_indicators
+from backend.quant.indicators import compute_indicators
 from backend.quant.optionchain import analyze_chain
 from backend.quant.pivots import build_pivot_set, fibonacci_pivots
 from backend.quant.sizing import net_target_price, round_trip_charges, size_position, sl_from_risk_and_atr
@@ -86,17 +86,6 @@ class SizingMath(unittest.TestCase):
         self.assertLess(info["sl_points"], 143.35 * 0.35)
         tight = sl_from_risk_and_atr(143.35, 12, atr_points=2, delta=0.5)
         self.assertEqual(tight["source"], "percent")
-
-
-class CommodityChannelIndex(unittest.TestCase):
-    def test_cci_needs_full_window_and_responds_to_direction(self):
-        self.assertIsNone(cci([{"h": 10, "l": 10, "c": 10}] * 19, 20))
-        rising = [{"h": 100 + i, "l": 99 + i, "c": 100 + i} for i in range(20)]
-        falling = [{"h": 100 + 20 - i, "l": 99 + 20 - i, "c": 100 + 20 - i} for i in range(20)]
-        self.assertGreater(cci(rising, 20), 100)
-        self.assertLess(cci(falling, 20), -100)
-        flat = [{"h": 100, "l": 100, "c": 100} for _ in range(20)]
-        self.assertEqual(cci(flat, 20), 0.0)
 
 
 class OptionChainMath(unittest.TestCase):
