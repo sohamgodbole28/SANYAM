@@ -13,6 +13,55 @@ from backend.quant.pivots import aggregate_week, build_pivot_set
 from backend.replay.session import CausalOptionSurface, ReplaySession, _bs, _tick, _time_to_expiry
 
 
+def reprice_archived_leg(
+    leg: dict[str, Any],
+    snapshot_spot: float,
+    spot: float,
+    bar_dt: datetime,
+    expiry_date: date,
+    strike: float,
+    option_type: str,
+) -> dict[str, Any]:
+    """Causally reprice an archived chain leg to the current minute's spot.
+
+    Chain archive snapshots are captured every few minutes. Reusing the
+    snapshot's premium later would be stale; repricing with the snapshot's
+    delta/gamma from its captured spot preserves the observed premium level
+    while making the quote point-in-time at the current bar close.
+    """
+    out = dict(leg or {})
+    ltp = float(out.get("ltp") or 0)
+    if not out or ltp <= 0:
+        return out
+    snap_spot = float(snapshot_spot or 0)
+    spot = float(spot or 0)
+    move = spot - snap_spot if snap_spot > 0 and spot > 0 else 0.0
+    delta = float(out.get("delta") or 0)
+    gamma = float(out.get("gamma") or 0)
+    shift = delta * move + 0.5 * gamma * move * move
+    new_ltp = max(0.05, round(ltp + shift, 2))
+    bid = float(out.get("bid") or max(ltp - 0.05, 0.05))
+    ask = float(out.get("ask") or ltp + 0.05)
+    new_bid = max(0.05, round(bid + shift, 2))
+    new_ask = max(new_bid + 0.05, round(ask + shift, 2))
+    out["ltp"] = new_ltp
+    out["bid"] = new_bid
+    out["ask"] = new_ask
+    out["mid"] = round((new_bid + new_ask) / 2, 2)
+    out["spread_pct"] = round((new_ask - new_bid) / out["mid"] * 100, 3) if out["mid"] else 999.0
+    iv = float(out.get("iv") or 0)
+    if iv > 0 and spot > 0 and strike > 0:
+        try:
+            days = _time_to_expiry(bar_dt, expiry_date)
+            _, greeks = _bs(spot, strike, iv, days, option_type)
+            out["delta"] = greeks.get("delta", out.get("delta"))
+            out["gamma"] = greeks.get("gamma", out.get("gamma"))
+            out["theta"] = greeks.get("theta", out.get("theta"))
+        except Exception:
+            pass
+    return out
+
+
 class DatasetSession(ReplaySession):
     """A ReplaySession whose candles and (optionally) chain come from a file.
 
@@ -119,18 +168,42 @@ class DatasetSession(ReplaySession):
                 continue
         points.sort(key=lambda x: x[0])
         state: dict[float, dict[str, Any]] = {}
+        snapshot_spot = 0.0
         ptr = 0
         for i, bar in enumerate(self.candles):
             while ptr < len(points) and points[ptr][0] <= int(bar["t"]):
                 record = points[ptr][1]
+                snapshot_spot = float(record.get("spot") or 0)
                 state = {}
                 for row in record.get("strikes") or []:
                     strike = float(row.get("strike") or 0)
                     if strike <= 0:
                         continue
-                    state[strike] = {"strike": strike, "ce": row.get("ce") or {}, "pe": row.get("pe") or {}}
+                    state[strike] = {
+                        "strike": strike,
+                        "ce": dict(row.get("ce") or {}),
+                        "pe": dict(row.get("pe") or {}),
+                    }
                 ptr += 1
-            self.chains[i] = state
+            if not state:
+                self.chains[i] = {}
+                continue
+            spot = float(bar["c"])
+            bar_dt = datetime.fromtimestamp(bar["t"], IST)
+            repriced: dict[float, dict[str, Any]] = {}
+            for strike, row in state.items():
+                repriced[strike] = {
+                    "strike": strike,
+                    "ce": reprice_archived_leg(
+                        row.get("ce") or {}, snapshot_spot, spot, bar_dt,
+                        self.expiry_date, strike, "CE",
+                    ),
+                    "pe": reprice_archived_leg(
+                        row.get("pe") or {}, snapshot_spot, spot, bar_dt,
+                        self.expiry_date, strike, "PE",
+                    ),
+                }
+            self.chains[i] = repriced
         self._snapshot_meta = {
             "snapshots": len(points),
             "first": datetime.fromtimestamp(points[0][0], IST).isoformat() if points else None,
