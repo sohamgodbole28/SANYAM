@@ -189,12 +189,12 @@ Backend + terminal running, then:
 API:
 
 ```bash
-curl -X POST http://127.0.0.1:8010/api/practice/run \
+curl -X POST http://127.0.0.1:8011/api/practice/run \
   -H 'content-type: application/json' \
   -d '{"source":"real","days":5,"starting_cash":100000}'
 
-curl http://127.0.0.1:8010/api/practice/latest
-curl http://127.0.0.1:8010/api/paper/account
+curl http://127.0.0.1:8011/api/practice/latest
+curl http://127.0.0.1:8011/api/paper/account
 ```
 
 ## 5. Verdict

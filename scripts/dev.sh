@@ -28,8 +28,8 @@ if [ ! -d "frontend/node_modules" ]; then
   (cd frontend && npm install --no-audit --no-fund)
 fi
 
-BACKEND_PORT="${BACKEND_PORT:-8010}"
-FRONTEND_PORT="${FRONTEND_PORT:-3010}"
+BACKEND_PORT="${BACKEND_PORT:-8011}"
+FRONTEND_PORT="${FRONTEND_PORT:-3011}"
 SIM="${NIFTY_SIM:-1}"
 
 cleanup() {
@@ -41,11 +41,13 @@ cleanup() {
 trap cleanup INT TERM
 
 echo "Backend  → http://127.0.0.1:${BACKEND_PORT}  (sim=${SIM})"
+API_PROXY="http://127.0.0.1:${BACKEND_PORT}"
+export API_PROXY
 NIFTY_SIM="$SIM" .venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port "$BACKEND_PORT" &
 BACK_PID=$!
 
 echo "Frontend → http://localhost:${FRONTEND_PORT}"
-(cd frontend && API_PROXY="http://127.0.0.1:${BACKEND_PORT}" PORT="$FRONTEND_PORT" npm run dev) &
+(cd frontend && NEXT_PUBLIC_API_BASE="http://127.0.0.1:${BACKEND_PORT}" API_PROXY="http://127.0.0.1:${BACKEND_PORT}" PORT="$FRONTEND_PORT" npm run dev) &
 FRONT_PID=$!
 
 wait

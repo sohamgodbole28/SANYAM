@@ -13,14 +13,15 @@ A human-in-the-loop decision-support terminal for intraday Nifty 50 options. It 
 ## Quick start (one click)
 
 **Prerequisites:** Python **3.10+**. Node.js **20+** is used by the frontend; if it is not
-installed, `setup.sh` / `run.sh` download the current official LTS build into
-`.runtime/node` automatically (Linux, no sudo needed). Git is only needed if you
-want to clone/update the repo.
+installed, `setup.sh` / `setup.bat` download the current official LTS build into
+`.runtime/node` automatically (Linux and Windows, no sudo/admin needed). Git is only
+needed if you want to clone/update the repo. The Experimental branch runs on ports
+**8011** (API) and **3011** (UI).
 
 ### Windows
 
-1. Double-click **`setup.bat`** once. It creates `.venv`, installs Python and frontend dependencies, builds the UI, and creates `.env`.
-2. Double-click **`run.bat`**. It starts the API and UI in two windows and opens `http://127.0.0.1:3010` in your default browser.
+1. Double-click **`setup.bat`** once. It creates `.venv`, installs Python and frontend dependencies, ensures Node.js 20+ (portable download if needed), creates/wires `.env`, and builds the UI.
+2. Double-click **`run.bat`**. It runs setup automatically if dependencies/build are missing, starts the API and UI in two windows, waits for health, and opens `http://127.0.0.1:3011` in your default browser.
 3. Close the **Sanyam API** and **Sanyam UI** windows to stop the servers.
 
 ### Linux
@@ -35,14 +36,14 @@ Then:
 - Double-click **`Sanyam.desktop`** (created by setup), or
 - run **`./run.sh`**
 
-`setup.sh` installs everything and builds the UI. `run.sh` starts both servers, waits for them, and opens the default browser. Press **Ctrl+C** or close the terminal to stop both.
+`setup.sh` installs everything, creates/wires `.env`, and builds the UI. `run.sh` runs setup automatically if dependencies/build are missing, starts both servers, waits for them, and opens the default browser. Press **Ctrl+C** or close the terminal to stop both.
 
 ### Defaults
 
 | Item | Value |
 |---|---|
-| Backend | `http://127.0.0.1:8010` |
-| Frontend | `http://127.0.0.1:3010` |
+| Backend | `http://127.0.0.1:8011` |
+| Frontend | `http://127.0.0.1:3011` |
 | Live data | `NIFTY_SIM=0` by default |
 | Logs | `logs/backend.log`, `logs/frontend.log` |
 | Local state | `data/` (SQLite, datasets, chain archive — never committed) |
@@ -55,14 +56,14 @@ Regenerate the **Upstox token after 3:30 AM IST** on each trading day. Without a
 ```bash
 # Linux
 source .venv/bin/activate
-uvicorn backend.app:app --host 127.0.0.1 --port 8010
+uvicorn backend.app:app --host 127.0.0.1 --port 8011
 cd frontend && npm run dev
 ```
 
 ```bat
 REM Windows
 .venv\Scripts\activate
-uvicorn backend.app:app --host 127.0.0.1 --port 8010
+uvicorn backend.app:app --host 127.0.0.1 --port 8011
 cd frontend && npm run dev
 ```
 
@@ -166,7 +167,7 @@ Next.js 16 + React 19 + Tailwind 4 + `lightweight-charts` v5 + Zustand + Sonner.
 cd /home/soham/Projects/NiftySignal
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8010
+.venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8011
 ```
 
 ### 2. Frontend
@@ -174,7 +175,7 @@ python3 -m venv .venv
 ```bash
 cd frontend
 npm install
-PORT=3010 npm run dev    # http://localhost:3010 (localhost only)
+PORT=3011 npm run dev    # http://localhost:3011 (localhost only)
 ```
 
 On this workspace Node 22 is available at `/tmp/opencode/node/node22/bin`; `scripts/dev.sh` detects it automatically.
@@ -187,15 +188,15 @@ On this workspace Node 22 is available at `/tmp/opencode/node/node22/bin`; `scri
 
 `dev.sh` starts the deterministic simulator by default. Use `NIFTY_SIM=0 ./scripts/dev.sh` for live-first data.
 
-- Backend: `http://127.0.0.1:8010` (docs at `/docs`)
-- Frontend: `http://localhost:3010`
+- Backend: `http://127.0.0.1:8011` (docs at `/docs`)
+- Frontend: `http://localhost:3011`
 
 ### Demo / offline mode
 
 The simulator is deterministic and fully exercises every button. It is **always labelled `SIM FEED`**.
 
 ```bash
-NIFTY_SIM=1 .venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8010
+NIFTY_SIM=1 .venv/bin/uvicorn backend.app:app --host 127.0.0.1 --port 8011
 ```
 
 Inside **Settings → Simulator & Alerts** choose:
@@ -239,7 +240,7 @@ used, well inside Upstox's limits (2 connections, 2,000 full-mode keys).
 ### Upstox read-only data setup
 
 1. Create an app at [Upstox Developer Apps](https://account.upstox.com/developer/apps).
-2. Set the redirect URI to `http://localhost:8010/api/broker/upstox/callback` (or update the field in Settings to match your app).
+2. Set the redirect URI to `http://localhost:8011/api/broker/upstox/callback` (or update the field in Settings to match your app).
 3. In **Settings → Data & Broker**, choose **Upstox (read-only)**, paste the API key, secret and redirect URI, then click **Connect / Regenerate token**. Complete the Upstox login in the new tab.
 4. Or paste a manually generated access token. Tokens expire at **3:30 AM IST**; Upstox does not issue refresh tokens, so reconnect daily.
 5. Click **Test Upstox**. When it is green, restart with `NIFTY_SIM=0` to use live Upstox data.
@@ -510,7 +511,7 @@ its provenance; nothing is presented as a real option tick replay.
 Run it from **PAPER PRACTICE** in the bottom drawer, or:
 
 ```bash
-curl -X POST http://127.0.0.1:8010/api/practice/run \
+curl -X POST http://127.0.0.1:8011/api/practice/run \
   -H 'content-type: application/json' \
   -d '{"source":"real","days":5,"starting_cash":100000}'
 ```

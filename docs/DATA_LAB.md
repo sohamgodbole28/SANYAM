@@ -83,10 +83,10 @@ with live or simulator results.
 
 ```bash
 # list
-curl http://127.0.0.1:8010/api/datasets
+curl http://127.0.0.1:8011/api/datasets
 
 # upload (base64 content)
-curl -X POST http://127.0.0.1:8010/api/datasets/import \
+curl -X POST http://127.0.0.1:8011/api/datasets/import \
   -H 'content-type: application/json' \
   -d '{"name":"Nifty 11 Dec","date":"2026-12-11",
        "filename":"nifty.csv","content_base64":"...",
@@ -94,22 +94,22 @@ curl -X POST http://127.0.0.1:8010/api/datasets/import \
        "vix":13.73}'
 
 # direct URL
-curl -X POST http://127.0.0.1:8010/api/datasets/import-url \
+curl -X POST http://127.0.0.1:8011/api/datasets/import-url \
   -H 'content-type: application/json' \
   -d '{"url":"https://example.com/nifty.csv","date":"2026-12-11","name":"Nifty"}'
 
 # free Yahoo Nifty 1m (last ~7 sessions)
-curl -X POST http://127.0.0.1:8010/api/datasets/fetch-yahoo \
+curl -X POST http://127.0.0.1:8011/api/datasets/fetch-yahoo \
   -H 'content-type: application/json' -d '{"date":"2026-12-10"}'
 
 # chart / practice
-curl "http://127.0.0.1:8010/api/replay?dataset_id=<id>&tf=5m"
-curl -X POST http://127.0.0.1:8010/api/practice/run \
+curl "http://127.0.0.1:8011/api/replay?dataset_id=<id>&tf=5m"
+curl -X POST http://127.0.0.1:8011/api/practice/run \
   -H 'content-type: application/json' \
   -d '{"dataset_ids":["<id>"],"starting_cash":100000}'
 
 # research profile: multi-timeframe confluence + 25% target / 10% stop
-curl -X POST http://127.0.0.1:8010/api/practice/run \
+curl -X POST http://127.0.0.1:8011/api/practice/run \
   -H 'content-type: application/json' \
   -d '{"dataset_ids":["<id>"],"starting_cash":100000,
        "constraints":{"context_mode":true,"min_confluence":8,"sl_pct":10,"target_pct":25}}'

@@ -125,12 +125,12 @@ The system is designed for a discretionary trader who wants a repeatable process
 1. Double-click **`setup.bat`**.
 2. Wait for dependencies, frontend build and configuration to finish.
 3. Double-click **`run.bat`**.
-4. Sanyam opens at `http://127.0.0.1:3010`.
+4. Sanyam opens at `http://127.0.0.1:3011`.
 
 `run.bat` starts:
 
-- **Sanyam API** in one window (backend, port `8010`)
-- **Sanyam UI** in another window (frontend, port `3010`)
+- **Sanyam API** in one window (backend, port `8011`)
+- **Sanyam UI** in another window (frontend, port `3011`)
 
 Close both windows to stop the system.
 
@@ -164,8 +164,8 @@ Then either:
 
 | Service | URL |
 |---|---|
-| Backend API | `http://127.0.0.1:8010` |
-| Frontend | `http://127.0.0.1:3010` |
+| Backend API | `http://127.0.0.1:8011` |
+| Frontend | `http://127.0.0.1:3011` |
 
 Change ports with environment variables:
 
@@ -178,14 +178,14 @@ BACKEND_PORT=8011 FRONTEND_PORT=3011 ./run.sh
 ```bash
 # Linux
 source .venv/bin/activate
-uvicorn backend.app:app --host 127.0.0.1 --port 8010
+uvicorn backend.app:app --host 127.0.0.1 --port 8011
 cd frontend && npm run dev
 ```
 
 ```bat
 REM Windows
 .venv\Scripts\activate
-uvicorn backend.app:app --host 127.0.0.1 --port 8010
+uvicorn backend.app:app --host 127.0.0.1 --port 8011
 cd frontend && npm run dev
 ```
 
@@ -195,7 +195,7 @@ cd frontend && npm run dev
 
 Do these once after setup:
 
-- [ ] Open `http://127.0.0.1:3010`.
+- [ ] Open `http://127.0.0.1:3011`.
 - [ ] Confirm the header says **LIVE** or **UPSTOX**, not **SIM**.
 - [ ] Open **Settings → Data & Broker**.
 - [ ] Choose **Upstox** as the provider.
@@ -1448,9 +1448,9 @@ The current sample is small. More sessions are needed before calling the edge du
 ### The page does not open
 
 - Confirm `run.sh` / `run.bat` is still running.
-- Open `http://127.0.0.1:3010` manually.
+- Open `http://127.0.0.1:3011` manually.
 - Check `logs/frontend.log`.
-- If port 3010 is busy, stop the old process or change `FRONTEND_PORT`.
+- If port 3011 is busy, stop the old process or change `FRONTEND_PORT`.
 
 ### The backend does not start
 
@@ -1528,7 +1528,7 @@ WAIT is a valid decision.
 ### Windows port already in use
 
 ```bat
-netstat -ano | findstr :8010
+netstat -ano | findstr :8011
 taskkill /PID <pid> /F
 ```
 

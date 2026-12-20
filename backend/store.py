@@ -174,7 +174,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "broker": {
         "provider": "none",
         "api_key": "", "api_secret": "", "access_token": "",
-        "redirect_uri": "http://localhost:8010/api/broker/upstox/callback",
+        "redirect_uri": "http://localhost:8011/api/broker/upstox/callback",
         "token_updated_at": "", "token_expires_at": "",
         "read_only": True, "status": "not_configured",
     },

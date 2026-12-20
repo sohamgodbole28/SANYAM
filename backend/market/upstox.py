@@ -51,7 +51,7 @@ def config() -> dict[str, Any]:
         "token": token,
         "client_id": _clean(broker.get("api_key") or os.getenv("UPSTOX_API_KEY", "")),
         "client_secret": _clean(broker.get("api_secret") or os.getenv("UPSTOX_API_SECRET", "")),
-        "redirect_uri": broker.get("redirect_uri") or os.getenv("UPSTOX_REDIRECT_URI", "http://localhost:8010/api/broker/upstox/callback"),
+        "redirect_uri": broker.get("redirect_uri") or os.getenv("UPSTOX_REDIRECT_URI", "http://localhost:8011/api/broker/upstox/callback"),
         "provider": broker.get("provider") or "none",
     }
 
