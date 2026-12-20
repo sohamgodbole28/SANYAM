@@ -51,6 +51,10 @@ Then:
 
 Regenerate the **Upstox token after 3:30 AM IST** on each trading day. Without a fresh token the app shows the last real snapshot as **STALE** and suppresses live buy signals.
 
+### Settings defaults migration
+
+On startup, a versioned one-time migration (`settings_defaults_version` in `app_meta`) brings older local databases onto the current defaults: **50/25 Balanced**, **₹20,000 capital/budget**, **₹3,000 max loss/trade**, **₹4,000 daily max loss**, protection values, autonomous ₹20k paper settings, 2m auto-scan, and the current DeepSeek provider/model configuration. It preserves each machine's API keys, Upstox credentials/token state, daily lock dates and all paper/data history. After the marker is recorded, later user edits are never overwritten.
+
 ### In-app update (Settings → App Update)
 
 The Experimental app has a local-only **App Update** tab in Settings. It checks `origin/experimental`, shows incoming commits, and can fast-forward, install dependencies, rebuild the UI and restart both servers.

@@ -151,29 +151,31 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "enabled": True,
         "fallback_to_fast": True,
         "fast": {
-            "provider": "openai", "model": "gpt-4o-mini", "base_url": "",
+            "provider": "openai_compatible", "model": "deepseek-v4.1-flash",
+            "base_url": "https://opencode.ai/inference/go/openai/v1",
             "api_key": "", "temperature": 0.1, "max_tokens": 400,
         },
         "deep": {
-            "provider": "openai", "model": "gpt-4o", "base_url": "",
+            "provider": "openai_compatible", "model": "deepseek-v4.1-flash",
+            "base_url": "https://opencode.ai/inference/go/openai/v1",
             "api_key": "", "temperature": 0.2, "max_tokens": 900,
         },
     },
     "persona": {
-        "enabled": False,
+        "enabled": True,
         "name": "Aarav",
-        "provider": "openai",
-        "model": "gpt-4o-mini",
-        "base_url": "",
+        "provider": "openai_compatible",
+        "model": "deepseek-v4.1-flash",
+        "base_url": "https://opencode.ai/inference/go/openai/v1",
         "api_key": "",
-        "temperature": 0.25,
+        "temperature": 0.2,
         "max_tokens": 420,
-        "interval_seconds": 120,
+        "interval_seconds": 60,
         "max_calls_per_day": 120,
         "only_market_hours": True,
     },
     "broker": {
-        "provider": "none",
+        "provider": "upstox",
         "api_key": "", "api_secret": "", "access_token": "",
         "redirect_uri": "http://localhost:8011/api/broker/upstox/callback",
         "token_updated_at": "", "token_expires_at": "",
@@ -245,6 +247,101 @@ def get_db() -> Iterator[sqlite3.Connection]:
         conn.commit()
     finally:
         conn.close()
+
+
+# Bump this when a new one-time settings migration should run once per DB.
+SETTINGS_DEFAULTS_VERSION = 2
+_BROKER_PRESERVE_KEYS = (
+    "api_key", "api_secret", "access_token",
+    "token_updated_at", "token_expires_at", "status",
+    "token_present", "token_expired", "token_expiry_unknown",
+    "token_refresh_needed", "token_hours_left",
+)
+
+
+def _copy_default(section: str) -> dict[str, Any]:
+    return json.loads(json.dumps(DEFAULT_SETTINGS.get(section) or {}))
+
+
+def _apply_settings_migrations() -> None:
+    """Apply versioned one-time settings defaults without touching secrets/state.
+
+    Version 2 migrates existing installations to the current Experimental
+    defaults: 50/25 Pullback profile, ₹20k capital/budget, protection values,
+    autonomous ₹20k paper settings, 2m auto-scan and DeepSeek provider config.
+    Each machine's API keys, broker tokens, daily lock state and all paper
+    history remain intact.
+    """
+    with _lock, get_db() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        row = conn.execute("SELECT value FROM app_meta WHERE key='settings_defaults_version'").fetchone()
+        try:
+            version = int(row["value"]) if row else 0
+        except Exception:
+            version = 0
+        if version >= SETTINGS_DEFAULTS_VERSION:
+            return
+
+        stored: dict[str, Any] = {}
+        for r in conn.execute("SELECT key, value FROM settings").fetchall():
+            try:
+                stored[r["key"]] = json.loads(r["value"])
+            except Exception:
+                pass
+
+        now = datetime.now().isoformat()
+        def put(key: str, value: Any) -> None:
+            conn.execute(
+                "INSERT INTO settings(key, value, updated_at) VALUES(?,?,?) "
+                "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+                (key, json.dumps(value), now),
+            )
+
+        # Trading, paper and UI settings: set exactly to the current defaults.
+        for section in ("risk", "paper", "ui"):
+            put(section, _copy_default(section))
+
+        # AI provider/model config: migrate non-secrets, preserve local API keys.
+        old_ai = stored.get("ai") if isinstance(stored.get("ai"), dict) else {}
+        ai = _copy_default("ai")
+        for role in ("fast", "deep"):
+            old_role = old_ai.get(role) if isinstance(old_ai.get(role), dict) else {}
+            key = clean_secret(old_role.get("api_key"))
+            if key:
+                ai[role]["api_key"] = key
+        put("ai", ai)
+
+        # Persona config: migrate non-secrets, preserve local API key.
+        old_persona = stored.get("persona") if isinstance(stored.get("persona"), dict) else {}
+        persona = _copy_default("persona")
+        p_key = clean_secret(old_persona.get("api_key"))
+        if p_key:
+            persona["api_key"] = p_key
+        put("persona", persona)
+
+        # Broker: set provider/redirect/read-only, preserve each machine's
+        # credentials and token/connection state.
+        old_broker = stored.get("broker") if isinstance(stored.get("broker"), dict) else {}
+        broker = _copy_default("broker")
+        for key in _BROKER_PRESERVE_KEYS:
+            if key in old_broker:
+                broker[key] = old_broker[key]
+        if broker.get("api_key"):
+            broker["api_key"] = clean_secret(broker.get("api_key"))
+        if broker.get("api_secret"):
+            broker["api_secret"] = clean_secret(broker.get("api_secret"))
+        if broker.get("access_token"):
+            broker["access_token"] = clean_secret(broker.get("access_token"))
+        put("broker", broker)
+
+        # Daily lock dates and all paper/data tables are intentionally untouched.
+        conn.execute(
+            "INSERT INTO app_meta(key, value, updated_at) VALUES('settings_defaults_version',?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (str(SETTINGS_DEFAULTS_VERSION), now),
+        )
 
 
 def ensure_db() -> None:
@@ -336,6 +433,7 @@ def ensure_db() -> None:
             );
             """
         )
+    _apply_settings_migrations()
 
 
 def _merge(default: dict, stored: dict) -> dict:
