@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
+import { api } from "@/lib/api";
 import { activePreset, PRESETS } from "@/lib/presets";
 import { Chip, SectionTitle, Spinner, Tip } from "./ui/Bits";
 
@@ -63,7 +64,7 @@ export default function SettingsModal() {
     resetDaily, upstoxLoginUrl, testUpstox, chainArchive, fetchChainArchive, captureChain, applyPreset,
     providers, fetchProviders, testAI, listModels, settingsTab, setSettingsTab,
   } = useStore();
-  const [tab, setTabState] = useState<"strategy" | "data" | "persona" | "paper">("strategy");
+  const [tab, setTabState] = useState<"strategy" | "data" | "persona" | "paper" | "update">("strategy");
   const setTab = (t: any) => { setTabState(t); setSettingsTab(t); };
   const [draft, setDraft] = useState<any>(null);
   const [saving, setSaving] = useState(false);
@@ -74,6 +75,12 @@ export default function SettingsModal() {
   const [personaTesting, setPersonaTesting] = useState(false);
   const [personaResult, setPersonaResult] = useState<any>(null);
   const [personaModels, setPersonaModels] = useState<string[]>([]);
+  const [updateInfo, setUpdateInfo] = useState<any>(null);
+  const [updateChecking, setUpdateChecking] = useState(false);
+  const [updateStarting, setUpdateStarting] = useState(false);
+  const [updateError, setUpdateError] = useState("");
+  const [updateTransient, setUpdateTransient] = useState("");
+  const updateReloadedRef = useRef(false);
   const draftInitialized = useRef(false);
 
   useEffect(() => {
@@ -98,6 +105,76 @@ export default function SettingsModal() {
     if (settingsOpen && tab === "data") fetchChainArchive();
     if (settingsOpen && tab === "persona" && Object.keys(providers || {}).length === 0) fetchProviders();
   }, [settingsOpen, tab, fetchChainArchive, fetchProviders, providers]);
+
+  useEffect(() => {
+    if (!settingsOpen || tab !== "update") return;
+    let cancelled = false;
+    updateReloadedRef.current = false;
+    setUpdateChecking(true);
+    setUpdateError("");
+    setUpdateTransient("");
+    api.updateStatus(true)
+      .then((res) => { if (!cancelled) setUpdateInfo(res); })
+      .catch((e: any) => { if (!cancelled) setUpdateError(String(e?.message || e)); })
+      .finally(() => { if (!cancelled) setUpdateChecking(false); });
+    return () => { cancelled = true; };
+  }, [settingsOpen, tab]);
+
+  const updateJobState = String(updateInfo?.job?.state || "");
+  const updateJobActive = ["queued", "running", "restarting"].includes(updateJobState);
+
+  useEffect(() => {
+    if (!settingsOpen || tab !== "update" || !updateJobActive) return;
+    const id = window.setInterval(async () => {
+      try {
+        const res = await api.updateStatus(false);
+        setUpdateInfo(res);
+        setUpdateTransient("");
+        if (res?.job?.state === "complete" && !updateReloadedRef.current) {
+          updateReloadedRef.current = true;
+          window.clearInterval(id);
+          window.setTimeout(() => window.location.reload(), 1400);
+        }
+      } catch {
+        setUpdateTransient("Server is restarting — waiting for it to come back…");
+      }
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [settingsOpen, tab, updateJobActive]);
+
+  async function checkUpdate(remote = true) {
+    setUpdateChecking(true);
+    setUpdateError("");
+    try {
+      const res = await api.updateStatus(remote);
+      setUpdateInfo(res);
+      setUpdateTransient("");
+    } catch (e: any) {
+      setUpdateError(String(e?.message || e));
+    } finally {
+      setUpdateChecking(false);
+    }
+  }
+
+  async function startAppUpdate() {
+    if (!updateInfo?.can_update) return;
+    const ok = window.confirm(
+      `Update ${updateInfo.branch} to ${updateInfo.remote_commit || "the latest commit"}?\n\n` +
+      "This pulls from GitHub, installs dependencies, rebuilds the UI and restarts the app. " +
+      "Your local data, .env and paper history are preserved."
+    );
+    if (!ok) return;
+    setUpdateStarting(true);
+    setUpdateError("");
+    try {
+      const res = await api.startUpdate();
+      setUpdateInfo((prev: any) => ({ ...(prev || {}), ...res, job: res.job || prev?.job }));
+    } catch (e: any) {
+      setUpdateError(String(e?.message || e));
+    } finally {
+      setUpdateStarting(false);
+    }
+  }
 
   if (!settingsOpen || !draft) return null;
 
@@ -195,6 +272,7 @@ export default function SettingsModal() {
             { id: "data", label: "Data & Feed", icon: <Database size={12} /> },
             { id: "persona", label: "Persona", icon: <Bot size={12} /> },
             { id: "paper", label: "Paper & Alerts", icon: <KeyRound size={12} /> },
+            { id: "update", label: "App Update", icon: <RefreshCw size={12} /> },
           ].map((t) => (
             <button key={t.id} onClick={() => setTab(t.id as any)} className={clsx("px-3 py-2 text-[11.5px] font-semibold flex items-center gap-1.5 border-b-2", tab === t.id ? "text-[var(--color-fg)] border-[var(--color-gold)]" : "text-[var(--color-dim)] border-transparent")}>
               {t.icon}{t.label}
@@ -526,6 +604,166 @@ export default function SettingsModal() {
               </div>
               <div className="rounded-lg border border-[var(--color-line)] bg-[#17171b] p-3 text-[11px] text-[var(--color-muted)] leading-relaxed">
                 Every scan — including WAIT probes — is written to <span className="num">data/sessions/&lt;date&gt;/decisions.jsonl</span>, with orders, feed and events in the same folder. Nothing is deleted when you change a profile.
+              </div>
+            </div>
+          )}
+          {tab === "update" && (
+            <div className="space-y-3">
+              <div className="rounded-lg border border-[var(--color-line)] bg-[#17171b] p-3">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div>
+                    <div className="text-[12px] font-semibold flex items-center gap-1.5">
+                      <RefreshCw size={13} className="text-[var(--color-gold)]" /> App Update
+                    </div>
+                    <p className="text-[11px] text-[var(--color-dim)] mt-1 leading-relaxed max-w-[560px]">
+                      Fetches the latest commits from GitHub for the configured branch, installs dependencies, rebuilds the UI and restarts the API + frontend. Local-only; <b>.env</b>, <b>data/</b> and paper history stay untouched.
+                    </p>
+                  </div>
+                  <button className="btn !py-1.5 !text-[11px]" onClick={() => checkUpdate(true)} disabled={updateChecking || updateStarting || updateJobActive}>
+                    {updateChecking ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />} Check for updates
+                  </button>
+                </div>
+
+                {(updateError || updateTransient) && (
+                  <div className={clsx(
+                    "mt-2 rounded-md border p-2 text-[10.5px] leading-snug",
+                    updateError ? "border-[#5a2a2e] bg-[#2a1416] text-[var(--color-down)]" : "border-[#5a3a22] bg-[#1a1712] text-[var(--color-warn)]",
+                  )}>
+                    {updateError || updateTransient}
+                  </div>
+                )}
+
+                {!updateInfo ? (
+                  <div className="mt-3 flex items-center gap-2 text-[11px] text-[var(--color-dim)]">
+                    {updateChecking && <Loader2 size={11} className="animate-spin" />} Reading repository status…
+                  </div>
+                ) : (
+                  <>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3">
+                      <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2">
+                        <div className="text-[9.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Branch</div>
+                        <div className={clsx("text-[12px] font-semibold mt-0.5 num", updateInfo.current_branch === updateInfo.branch ? "text-[var(--color-up)]" : "text-[var(--color-warn)]")}>
+                          {updateInfo.current_branch || "—"} {updateInfo.current_branch === updateInfo.branch ? "✓" : `→ needs ${updateInfo.branch}`}
+                        </div>
+                      </div>
+                      <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2">
+                        <div className="text-[9.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Current commit</div>
+                        <div className="text-[12px] font-semibold mt-0.5 num">{updateInfo.head_short || "—"}</div>
+                      </div>
+                      <div className="rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2">
+                        <div className="text-[9.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">Remote commit</div>
+                        <div className={clsx("text-[12px] font-semibold mt-0.5 num", updateInfo.behind > 0 ? "text-[var(--color-gold)]" : "text-[var(--color-muted)]")}>{updateInfo.remote_commit || "—"}</div>
+                      </div>
+                    </div>
+
+                    <div className={clsx(
+                      "mt-3 rounded-md border p-2.5 text-[11px] leading-snug flex items-start gap-2",
+                      updateInfo.update_available
+                        ? "border-[#5a3a22] bg-[#1a1712] text-[var(--color-warn)]"
+                        : updateInfo.ok && updateInfo.clean && updateInfo.current_branch === updateInfo.branch
+                          ? "border-[#245233] bg-[#12251a] text-[var(--color-up)]"
+                          : "border-[#5a2a2e] bg-[#2a1416] text-[var(--color-down)]",
+                    )}>
+                      {updateInfo.update_available ? <AlertTriangle size={13} className="mt-0.5 shrink-0" /> : <Check size={13} className="mt-0.5 shrink-0" />}
+                      <div>
+                        {updateInfo.update_available
+                          ? <b>{updateInfo.behind} new commit{updateInfo.behind === 1 ? "" : "s"} available on origin/{updateInfo.branch}</b>
+                          : <b>{updateInfo.reason || "No update available."}</b>}
+                        {updateInfo.update_available && !updateInfo.can_update && updateInfo.reason && (
+                          <div className="text-[10.5px] mt-1 text-[var(--color-down)]">{updateInfo.reason}</div>
+                        )}
+                        {updateInfo.fetch_error && <div className="text-[10.5px] mt-1 text-[var(--color-down)]">Fetch error: {updateInfo.fetch_error}</div>}
+                      </div>
+                    </div>
+
+                    {!!(updateInfo.commits || []).length && (
+                      <div className="mt-2 rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2">
+                        <div className="text-[9.5px] uppercase tracking-[0.12em] text-[var(--color-dim)] mb-1">Incoming commits</div>
+                        <div className="space-y-0.5 max-h-[150px] overflow-y-auto">
+                          {(updateInfo.commits || []).map((line: string, i: number) => (
+                            <div key={i} className="text-[10.5px] text-[var(--color-muted)] leading-snug flex gap-1.5">
+                              <span className="text-[var(--color-gold)]">•</span><span className="num break-all">{line}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {updateInfo.remote_url && (
+                      <div className="mt-2 text-[10px] text-[var(--color-dim)] truncate num">origin: {updateInfo.remote_url}</div>
+                    )}
+
+                    <div className="mt-3 flex items-center gap-2 flex-wrap">
+                      <button
+                        className="btn btn-primary !py-1.5 !text-[11px]"
+                        onClick={startAppUpdate}
+                        disabled={!updateInfo.can_update || updateChecking || updateStarting || updateJobActive}
+                      >
+                        {updateStarting || updateJobActive
+                          ? <Loader2 size={11} className="animate-spin" />
+                          : !updateInfo.can_update && updateJobState === "complete"
+                            ? <Check size={11} />
+                            : <RefreshCw size={11} />}
+                        {updateStarting || updateJobActive
+                          ? "Updating…"
+                          : updateInfo.can_update
+                            ? "Update & Restart"
+                            : updateInfo.update_available
+                              ? "Update blocked"
+                              : updateJobState === "complete"
+                                ? "Updated"
+                                : "Up to date"}
+                      </button>
+                      <span className="text-[10px] text-[var(--color-dim)] leading-snug max-w-[430px]">
+                        Fast-forward only. Requires a clean tracked tree on <b>{updateInfo.branch || "experimental"}</b>. If the build fails, the updater reports the error and does not restart.
+                      </span>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              {updateInfo?.job && (
+                <div className="rounded-lg border border-[var(--color-line)] bg-[#17171b] p-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="text-[11.5px] font-semibold flex items-center gap-2">
+                      {updateJobActive && <Loader2 size={12} className="animate-spin text-[var(--color-gold)]" />}
+                      {updateJobState === "complete" && <Check size={12} className="text-[var(--color-up)]" />}
+                      {updateJobState === "failed" && <AlertTriangle size={12} className="text-[var(--color-down)]" />}
+                      Update job {updateInfo.job.job_id ? `#${updateInfo.job.job_id}` : ""}
+                    </div>
+                    <Chip tone={updateJobState === "complete" ? "up" : updateJobState === "failed" ? "down" : "warn"}>
+                      {String(updateJobState || "idle").toUpperCase()}
+                    </Chip>
+                  </div>
+                  <div className="text-[10.5px] text-[var(--color-muted)] mt-1 leading-snug">
+                    <b className="num">{updateInfo.job.stage || "—"}</b> · {updateInfo.job.message || "—"}
+                  </div>
+                  {updateInfo.job.before_commit && (
+                    <div className="text-[10px] text-[var(--color-dim)] mt-0.5 num">
+                      {updateInfo.job.before_commit} → {updateInfo.job.target_commit || updateInfo.job.current_commit || "—"}
+                      {updateInfo.job.started_at ? ` · started ${updateInfo.job.started_at}` : ""}
+                      {updateInfo.job.finished_at ? ` · finished ${updateInfo.job.finished_at}` : ""}
+                    </div>
+                  )}
+                  {updateInfo.job.error && (
+                    <div className="mt-2 rounded-md border border-[#5a2a2e] bg-[#2a1416] p-2 text-[10.5px] text-[var(--color-down)] leading-snug">
+                      {updateInfo.job.error}
+                    </div>
+                  )}
+                  <div className="mt-2">
+                    <div className="text-[9.5px] uppercase tracking-[0.12em] text-[var(--color-dim)] mb-1">Updater log (tail)</div>
+                    <pre className="max-h-[190px] overflow-auto rounded-md border border-[var(--color-line)] bg-[#0b0b0e] p-2 text-[9.5px] leading-relaxed text-[var(--color-muted)] whitespace-pre-wrap break-words">
+                      {(updateInfo.log_tail || []).length ? (updateInfo.log_tail || []).join("\n") : "No updater log yet."}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              <div className="rounded-lg border border-[var(--color-line)] bg-[#17171b] p-3 text-[10.5px] text-[var(--color-dim)] leading-relaxed flex items-start gap-2">
+                <ShieldCheck size={13} className="mt-0.5 shrink-0 text-[var(--color-up)]" />
+                <span>
+                  Safety: endpoint is localhost-only, requires a confirmation header, refuses dirty tracked files or diverged branches, and never touches ignored local data (<b>.env</b>, <b>data/</b>, databases, logs). Page reloads automatically after the restarted server becomes healthy.
+                </span>
               </div>
             </div>
           )}

@@ -99,7 +99,7 @@ interface State {
   importingDataset: boolean;
   daily: DailyState | null;
   settings: Settings | null;
-  settingsTab: "strategy" | "data" | "persona" | "paper";
+  settingsTab: "strategy" | "data" | "persona" | "paper" | "update";
   providers: Record<string, ProviderInfo>;
   persona: PersonaState | null;
   personaLoading: boolean;
@@ -198,8 +198,8 @@ interface State {
   setScenario: (v: string) => void;
   setSimTime: (v: string) => void;
   setSettingsOpen: (v: boolean) => void;
-  setSettingsTab: (tab: "strategy" | "data" | "persona" | "paper") => void;
-  openSettingsTab: (tab: "strategy" | "data" | "persona" | "paper") => void;
+  setSettingsTab: (tab: "strategy" | "data" | "persona" | "paper" | "update") => void;
+  openSettingsTab: (tab: "strategy" | "data" | "persona" | "paper" | "update") => void;
   setRiskOpen: (v: boolean) => void;
   setView: (v: "signals" | "replay" | "paper") => void;
   setDecisionMode: (mode: "5m" | "1m" | "hybrid") => Promise<void>;

@@ -46,6 +46,10 @@ set "PATH=%NODE_BIN%;%PATH%"
 if not exist "logs" mkdir "logs"
 if not exist "data" mkdir "data"
 
+REM Stop stale listeners on this instance's ports so restart/update is deterministic.
+powershell -NoProfile -ExecutionPolicy Bypass -Command "foreach($p in @(%BACKEND_PORT%,%FRONTEND_PORT%)){ try { Get-NetTCPConnection -LocalPort $p -State Listen -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue } } catch {} }"
+ping -n 2 127.0.0.1 >nul
+
 echo Backend  : http://127.0.0.1:%BACKEND_PORT%  ^(NIFTY_SIM=%NIFTY_SIM%^)
 echo Frontend : http://127.0.0.1:%FRONTEND_PORT%
 echo Logs     : %~dp0logs
@@ -61,11 +65,11 @@ if exist "frontend\.next\BUILD_ID" (
 echo Waiting for Sanyam Experimental to become ready...
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$u='http://127.0.0.1:%BACKEND_PORT%/api/health'; for($i=0;$i -lt 60;$i++){ try { Invoke-WebRequest -UseBasicParsing -TimeoutSec 2 $u | Out-Null; exit 0 } catch { Start-Sleep -Seconds 1 } }; exit 1"
 if errorlevel 1 echo WARNING: API is not responding yet - check the Sanyam API window.
-start "" "http://127.0.0.1:%FRONTEND_PORT%"
+if not defined SANYAM_NO_BROWSER start "" "http://127.0.0.1:%FRONTEND_PORT%"
 
 echo.
 echo Sanyam Experimental is running in the API and UI windows.
 echo Close those windows to stop the servers.
 echo.
-timeout /t 3 /nobreak >nul
+if /I not "%SANYAM_NO_BROWSER%"=="1" timeout /t 3 /nobreak >nul
 endlocal

@@ -95,7 +95,9 @@ wait_for "http://127.0.0.1:${BACKEND_PORT}/api/health" "Backend" || true
 wait_for "http://127.0.0.1:${FRONTEND_PORT}" "Frontend" || true
 
 URL="http://127.0.0.1:${FRONTEND_PORT}"
-if command -v xdg-open >/dev/null 2>&1; then
+if [ "${SANYAM_NO_BROWSER:-0}" = "1" ]; then
+  echo "Browser auto-open skipped (SANYAM_NO_BROWSER=1). Open: $URL"
+elif command -v xdg-open >/dev/null 2>&1; then
   xdg-open "$URL" >/dev/null 2>&1 &
 elif command -v gio >/dev/null 2>&1; then
   gio open "$URL" >/dev/null 2>&1 &

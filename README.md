@@ -51,6 +51,18 @@ Then:
 
 Regenerate the **Upstox token after 3:30 AM IST** on each trading day. Without a fresh token the app shows the last real snapshot as **STALE** and suppresses live buy signals.
 
+### In-app update (Settings → App Update)
+
+The Experimental app has a local-only **App Update** tab in Settings. It checks `origin/experimental`, shows incoming commits, and can fast-forward, install dependencies, rebuild the UI and restart both servers.
+
+- Requires Git and a **clean tracked working tree** on the `experimental` branch
+- Refuses diverged branches or local tracked edits instead of overwriting them
+- Preserves `.env`, `data/`, SQLite databases, datasets, logs and paper history
+- Runs the updater detached so it survives the API restart; the UI polls progress/logs and reloads when healthy
+- If the build fails, the error is shown and the servers are not restarted
+
+See [docs/SELF_UPDATE.md](docs/SELF_UPDATE.md).
+
 ### Manual start
 
 ```bash

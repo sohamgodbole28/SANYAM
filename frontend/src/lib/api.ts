@@ -89,6 +89,14 @@ export const api = {
   fetchUpstoxDataset: (body: any) =>
     request<any>("/api/datasets/fetch-upstox", { method: "POST", body: JSON.stringify(body) }),
   shadow: () => request<any>("/api/shadow-trades"),
+  updateStatus: (fetch = false) =>
+    request<any>(`/api/system/update/status${query({ fetch: fetch ? "true" : undefined })}`),
+  startUpdate: () =>
+    request<any>("/api/system/update", {
+      method: "POST",
+      headers: { "X-Sanyam-Update": "1" },
+      body: JSON.stringify({ confirm: true }),
+    }),
 };
 
 export function query(params: Record<string, any>): string {

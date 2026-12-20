@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from typing import Any
 
-from fastapi import Body, FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi import Body, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, JSONResponse
 
@@ -73,6 +73,14 @@ from backend.store import (
     save_settings,
 )
 from backend.ws import manager
+from backend.system_update import (
+    UPDATE_HEADER,
+    UpdateError,
+    is_local_host,
+    is_local_origin,
+    start_update_job,
+    status_payload as system_update_status_payload,
+)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("niftysignal")
@@ -173,6 +181,36 @@ async def health() -> dict[str, Any]:
         "ai_configured": bool(settings["ai"]["deep"].get("has_key") or settings["ai"]["fast"].get("has_key")),
         "sim_forced": os.getenv("NIFTY_SIM", "").lower() in {"1", "true", "yes"},
     }
+
+
+# ---------------------------------------------------------------------------
+# Local-only self-update (Settings -> App Update)
+# ---------------------------------------------------------------------------
+def _require_local_update(request: Request) -> None:
+    host = request.client.host if request.client else None
+    if not is_local_host(host):
+        raise HTTPException(403, "App update controls are only available on localhost.")
+    if not is_local_origin(request.headers.get("origin")):
+        raise HTTPException(403, "App update controls only accept local browser origins.")
+
+
+@app.get("/api/system/update/status")
+async def system_update_status(request: Request, fetch: bool = Query(False)) -> dict[str, Any]:
+    _require_local_update(request)
+    return await asyncio.to_thread(system_update_status_payload, None, None, fetch=bool(fetch))
+
+
+@app.post("/api/system/update")
+async def system_update_start(request: Request, payload: dict[str, Any] = Body(default={})) -> dict[str, Any]:
+    _require_local_update(request)
+    if not is_local_origin(request.headers.get("origin")):
+        raise HTTPException(403, "App update controls only accept local browser origins.")
+    if str(request.headers.get(UPDATE_HEADER) or "") != "1":
+        raise HTTPException(403, "Missing local update confirmation header.")
+    try:
+        return await asyncio.to_thread(start_update_job)
+    except UpdateError as exc:
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.get("/api/state")
