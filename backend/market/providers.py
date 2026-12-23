@@ -415,12 +415,13 @@ def _basis_for(spot: float, expiry_iso: str) -> float:
         return round(spot * 0.0015, 2)
 
 
-def _source_label(source: str, chain: dict) -> str:
-    if source.startswith("upstox"):
+def _source_label(source: str | None, chain: dict) -> str:
+    src = str(source or "")
+    if src.startswith("upstox"):
         return "Upstox Live"
-    if source.startswith("nse"):
+    if src.startswith("nse"):
         return "NSE Live" + (" + synthetic chain" if chain.get("synthetic") else "")
-    if source.startswith("yahoo"):
+    if src.startswith("yahoo"):
         return "Yahoo (15m delayed) + synthetic chain"
     return "Simulated"
 

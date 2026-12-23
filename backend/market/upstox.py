@@ -15,13 +15,14 @@ from urllib.parse import quote, urlencode
 
 import httpx
 
-from backend.market.calendar import IST, previous_trading_day
+from backend.market.calendar import IST, nearest_expiry, previous_trading_day
 
 BASE = "https://api.upstox.com"
 NIFTY_KEY = "NSE_INDEX|Nifty 50"
 VIX_KEY = "NSE_INDEX|India VIX"
 TIMEOUT = 12.0
 _HIST_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_EXPIRY_CACHE: dict[str, Any] = {"ts": 0.0, "date": "", "expiries": []}
 
 
 class UpstoxError(RuntimeError):
@@ -259,43 +260,103 @@ def _leg(obj: dict[str, Any] | None) -> dict[str, Any]:
     }
 
 
-def fetch_option_chain(expiry: str = "current_week") -> dict[str, Any]:
-    data = _get("/v2/option/chain", params={
-        "instrument_key": NIFTY_KEY,
-        "expiry_date": expiry,
-    })
+def fetch_option_expiries(max_age_s: int = 1800) -> list[str]:
+    """Active NIFTY option expiries (YYYY-MM-DD), soonest first.
+
+    The option-contract endpoint is authoritative; Upstox's `current_week` /
+    `next_week` chain aliases can return an empty chain on expiry/holiday weeks.
+    """
+    now = _time.time()
+    today = datetime.now(IST).date().isoformat()
+    cached = _EXPIRY_CACHE.get("expiries") or []
+    if (
+        cached
+        and _EXPIRY_CACHE.get("date") == today
+        and now - float(_EXPIRY_CACHE.get("ts") or 0) < max_age_s
+    ):
+        return list(cached)
+    data = _get("/v2/option/contract", params={"instrument_key": NIFTY_KEY})
     rows = data.get("data") or []
-    if not rows and expiry == "current_week":
-        # On weekends/holidays Upstox may not resolve current_week; the next
-        # weekly expiry is the active contract.
-        data = _get("/v2/option/chain", params={
-            "instrument_key": NIFTY_KEY,
-            "expiry_date": "next_week",
-        })
-        rows = data.get("data") or []
-    if not rows:
-        raise UpstoxError("Upstox returned an empty option chain.")
-    strikes: dict[float, dict[str, Any]] = {}
-    spot = 0.0
-    exp = None
-    for row in rows:
-        strike = float(row.get("strike_price") or 0)
-        if strike <= 0:
+    exps = sorted({
+        str(r.get("expiry") or "")[:10]
+        for r in rows
+        if r.get("expiry")
+        and str(r.get("instrument_type") or "").upper() in {"CE", "PE"}
+        and float(r.get("strike_price") or 0) > 0
+    })
+    upcoming = [e for e in exps if e >= today]
+    if not upcoming:
+        upcoming = exps
+    if not upcoming:
+        raise UpstoxError("Upstox option-contract endpoint returned no NIFTY expiries.")
+    _EXPIRY_CACHE.update({"ts": now, "date": today, "expiries": upcoming})
+    return list(upcoming)
+
+
+def _option_expiry_candidates(expiry: str) -> list[str]:
+    requested = str(expiry or "current_week").strip()
+    if requested and len(requested) == 10 and requested[4] == "-":
+        return [requested]
+    try:
+        upcoming = fetch_option_expiries()
+    except Exception:
+        upcoming = []
+    if upcoming:
+        if requested == "next_week" and len(upcoming) > 1:
+            return upcoming[1:5] + upcoming[:1]
+        return upcoming[:4]
+    # If the contract endpoint itself failed, try calendar expiry + legacy aliases.
+    candidates: list[str] = []
+    try:
+        near = nearest_expiry(datetime.now(IST).date())
+        if near and near.get("date"):
+            candidates.append(str(near["date"])[:10])
+    except Exception:
+        pass
+    candidates.extend(["current_week", "next_week"])
+    return candidates
+
+
+def fetch_option_chain(expiry: str = "current_week") -> dict[str, Any]:
+    candidates = _option_expiry_candidates(expiry)
+    errors: list[str] = []
+    for exp_query in candidates:
+        try:
+            data = _get("/v2/option/chain", params={
+                "instrument_key": NIFTY_KEY,
+                "expiry_date": exp_query,
+            })
+        except Exception as exc:
+            errors.append(f"{exp_query}: {type(exc).__name__}: {exc}")
             continue
-        spot = spot or float(row.get("underlying_spot_price") or 0)
-        exp = exp or row.get("expiry")
-        item = strikes.setdefault(strike, {"strike": strike, "ce": None, "pe": None})
-        item["ce"] = _leg(row.get("call_options"))
-        item["pe"] = _leg(row.get("put_options"))
-    if len(strikes) < 5:
-        raise UpstoxError("Upstox option chain is incomplete.")
-    return {
-        "expiry": exp,
-        "expiries": [exp] if exp else [],
-        "spot": spot,
-        "strikes": sorted(strikes.values(), key=lambda s: s["strike"]),
-        "source": "upstox",
-    }
+        rows = data.get("data") or []
+        if not rows:
+            errors.append(f"{exp_query}: empty option chain")
+            continue
+        strikes: dict[float, dict[str, Any]] = {}
+        spot = 0.0
+        exp = None
+        for row in rows:
+            strike = float(row.get("strike_price") or 0)
+            if strike <= 0:
+                continue
+            spot = spot or float(row.get("underlying_spot_price") or 0)
+            exp = exp or row.get("expiry")
+            item = strikes.setdefault(strike, {"strike": strike, "ce": None, "pe": None})
+            item["ce"] = _leg(row.get("call_options"))
+            item["pe"] = _leg(row.get("put_options"))
+        if len(strikes) < 5:
+            errors.append(f"{exp_query}: incomplete option chain ({len(strikes)} strikes)")
+            continue
+        return {
+            "expiry": exp,
+            "expiries": [exp] if exp else [],
+            "spot": spot,
+            "strikes": sorted(strikes.values(), key=lambda s: s["strike"]),
+            "source": "upstox",
+        }
+    detail = "; ".join(errors[-4:]) or "no expiry candidates"
+    raise UpstoxError(f"Upstox returned an empty option chain ({detail}).")
 
 
 def _prior_and_week(daily: list[dict[str, Any]], d: date) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
