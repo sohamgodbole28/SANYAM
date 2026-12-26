@@ -607,14 +607,29 @@ def _premium_discount(spot: float, swing: dict[str, Any],
     pct = _clamp(pct, 0.0, 1.0)
     zone = "premium" if pct > 0.55 else ("discount" if pct < 0.45 else "equilibrium")
     half = "premium" if pct >= 0.5 else "discount"
+    # Short-term dealing range (last ~1 hour of completed 5m bars). After a BOS
+    # in a trend, the retest leg often sits in premium/discount of the recent
+    # impulse leg even while the whole-day range is stretched to an extreme.
+    short = primary[-12:] if primary else []
+    if len(short) >= 4:
+        sh_short = max(max(_f(b["h"]) for b in short), spot)
+        sl_short = min(min(_f(b["l"]) for b in short), spot)
+    else:
+        sh_short, sl_short = high, low
+    short_span = sh_short - sl_short
+    short_pct = _clamp((spot - sl_short) / short_span, 0.0, 1.0) if short_span > 0 else pct
+    short_zone = "premium" if short_pct > 0.55 else ("discount" if short_pct < 0.45 else "equilibrium")
     return {
         "range_high": round(high, 2), "range_low": round(low, 2),
         "equilibrium": round(low + span * 0.5, 2),
         "position_pct": round(pct, 3), "zone": zone, "half": half,
         "premium": round(low + span * 0.55, 2),
         "discount": round(low + span * 0.45, 2),
-        "long_favorable": pct <= 0.55,
-        "short_favorable": pct >= 0.45,
+        "short_range_high": round(sh_short, 2), "short_range_low": round(sl_short, 2),
+        "short_term_position_pct": round(short_pct, 3), "short_term_zone": short_zone,
+        # Favorable on either the major dealing range or the recent impulse leg.
+        "long_favorable": bool(pct <= 0.55 or short_pct <= 0.55),
+        "short_favorable": bool(pct >= 0.45 or short_pct >= 0.45),
         "spot": round(spot, 2),
     }
 
@@ -791,9 +806,12 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
     if bool(cfg.get("premium_discount", True)):
         p_ok = bool(pd.get("long_favorable" if side == "bullish" else "short_favorable"))
         checks.append({
-            "name": "premium_discount", "label": "Premium / discount", "ok": p_ok, "weight": 12,
-            "detail": f"Spot {spot:.2f} in {pd.get('zone')} ({_f(pd.get('position_pct')) * 100:.1f}% of dealing range "
-                      f"{pd.get('range_low')}–{pd.get('range_high')}, EQ {pd.get('equilibrium')}).",
+            "name": "premium_discount", "label": "Premium / discount",
+            "ok": p_ok, "weight": 12,
+            "detail": f"Spot {spot:.2f} in {pd.get('zone')} ({_f(pd.get('position_pct')) * 100:.1f}% of major range "
+                      f"{pd.get('range_low')}–{pd.get('range_high')}, EQ {pd.get('equilibrium')}); "
+                      f"short-term leg {pd.get('short_term_zone')} "
+                      f"({_f(pd.get('short_term_position_pct')) * 100:.1f}% of {pd.get('short_range_low')}–{pd.get('short_range_high')}).",
         })
     else:
         checks.append({"name": "premium_discount", "label": "Premium / discount", "ok": True,
@@ -801,18 +819,23 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
 
     # 5. Order block
     ob, ob_near = _nearest_ob(all_obs, side, spot, atr)
-    ob_ok = bool(ob is not None and ob_near)
+    # _nearest_ob already rejects blocks outside the ATR proximity window; any
+    # returned block is a realistic nearby confluence zone.
+    ob_ok = bool(ob is not None)
     detail = ("No active order block near price." if ob is None else
-              f"Active {ob.get('kind')} {ob.get('bias')} OB {ob.get('low')}–{ob.get('high')} "
-              f"({ob.get('age_bars')} bars old, touched={bool(ob.get('touched'))}).")
+              f"Active {ob.get('kind')} {ob.get('bias')} OB {ob.get('low')}–{ob.get('high')} nearby "
+              f"({ob.get('age_bars')} bars old, {'inside/near zone' if ob_near else 'approaching zone'}, "
+              f"touched={bool(ob.get('touched'))}).")
     checks.append({"name": "order_block", "label": "Order block", "ok": ob_ok, "weight": 18, "detail": detail})
 
     # 6. Fair value gap
     fvg, fvg_near = _nearest_fvg(fvgs, side, spot, atr)
-    fvg_ok = bool(fvg is not None and fvg_near)
+    # _nearest_fvg already enforces the proximity window.
+    fvg_ok = bool(fvg is not None)
     detail = ("No active fair value gap near price." if fvg is None else
-              f"Active {fvg.get('bias')} FVG {fvg.get('low')}–{fvg.get('high')} "
-              f"({fvg.get('age_bars')} bars old, touched={bool(fvg.get('touched'))}).")
+              f"Active {fvg.get('bias')} FVG {fvg.get('low')}–{fvg.get('high')} nearby "
+              f"({fvg.get('age_bars')} bars old, {'inside/near zone' if fvg_near else 'approaching zone'}, "
+              f"touched={bool(fvg.get('touched'))}).")
     checks.append({"name": "fair_value_gap", "label": "Fair value gap", "ok": fvg_ok, "weight": 12, "detail": detail})
 
     # 7. Equal highs / lows / liquidity. If no equal levels exist the module
@@ -936,14 +959,14 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
         room = spot - max(refs)
         if room > 1e5:
             room = max(atr * 3.0, 1.0)
-    room_ok = room >= max(atr * 0.75 * rr_min, 1.0)
+    room_ok = room >= max(atr * 0.5 * rr_min, 1.0)
     checks.append({"name": "risk_reward_room", "label": "R:R room", "ok": bool(room_ok), "weight": 8,
                    "detail": f"Structural room to next opposing level {room:.1f} pts vs {rr_min:.1f}R minimum."})
 
     total = sum(int(c["weight"]) for c in checks) or 1
     passed = sum(int(c["weight"]) for c in checks if c["ok"])
     score = round(passed / total * 100)
-    tier = "A" if score >= 80 else "B" if score >= 65 else "C" if score >= 50 else "D"
+    tier = "A" if score >= 75 else "B" if score >= 60 else "C" if score >= 45 else "D"
     failed = [c["label"] for c in checks if not c["ok"]]
     return {
         "side": side, "score": int(score), "tier": tier,
@@ -1033,7 +1056,7 @@ def _candidate(side: str, setup_id: str, name: str, logic: str, timeframe: str,
         "targets": targets,
         "pattern": None, "bar_time": analysis.get("last_bar_time"),
         "spot_at_signal": spot, "atr": round(atr, 2),
-        "score": int(round(score)), "required_confidence": int(_f(cfg.get("min_confidence"), 65)),
+        "score": int(round(score)), "required_confidence": int(_f(cfg.get("min_confidence"), 60)),
         "parts": parts, "oi_confirmation": None,
         "context": {**side_ctx, "market_scan": True, "engine_mode": ENGINE_MODE,
                     "bias": side, "checks": side_ctx.get("checks"),
@@ -1276,11 +1299,14 @@ def _candidate_set(snap: dict[str, Any], analysis: dict[str, Any], cfg: dict[str
 
     if bool(cfg.get("premium_discount", True)):
         filtered = []
+        pos = _f(pd.get("position_pct"))
+        spos = _f(pd.get("short_term_position_pct", pos))
         for c in out:
-            pos = _f(pd.get("position_pct"))
-            if side == "bullish" and pos > 0.88:
+            # Veto only when both the whole-day range and the recent leg are at
+            # the adverse extreme (chasing premium longs / discount shorts).
+            if side == "bullish" and pos > 0.88 and spos > 0.55:
                 continue
-            if side == "bearish" and pos < 0.12:
+            if side == "bearish" and pos < 0.12 and spos < 0.45:
                 continue
             filtered.append(c)
         out = filtered
@@ -1599,8 +1625,8 @@ def generate_luxalgo_signal(
     for side in ("bullish", "bearish"):
         candidates_all.extend(_candidate_set(snap, analysis, cfg, primary, side_ctx, side))
     candidates_all.sort(key=lambda c: (c.get("score", 0), c["extra"].get("rr", 0)), reverse=True)
-    min_conf = _f(cfg.get("min_confidence"), 65)
-    min_checks = int(cfg.get("min_confluence_checks") or 3) if bool(cfg.get("confluence_filter", True)) else 0
+    min_conf = _f(cfg.get("min_confidence"), 60)
+    min_checks = int(cfg.get("min_confluence_checks") or 2) if bool(cfg.get("confluence_filter", True)) else 0
     qualified = []
     for c in candidates_all:
         side = c["side"]
@@ -1612,7 +1638,14 @@ def generate_luxalgo_signal(
 
     def wait(reason: list[str], top: dict | None = None, conf_kind: str = "readiness",
              conf: int | None = None) -> dict[str, Any]:
-        ctx = side_ctx[top["side"]] if top else side_ctx["bullish"]
+        if top:
+            ctx = side_ctx[top["side"]]
+        else:
+            # Show the stronger/active side's actual checklist, not always bullish.
+            bias_side = analysis.get("bias")
+            if bias_side not in side_ctx:
+                bias_side = "bearish" if side_ctx["bearish"]["score"] > side_ctx["bullish"]["score"] else "bullish"
+            ctx = side_ctx[bias_side]
         if top:
             conf_ctx = top.get("context") or ctx
         else:
@@ -1690,7 +1723,7 @@ def generate_luxalgo_signal(
     entry_low = round(max(entry * 0.985, 0.05), 2)
     entry_high = round(entry * 1.012, 2)
     score = int(chosen.get("score") or 0)
-    tier = "A" if score >= 80 else "B" if score >= 65 else "C"
+    tier = "A" if score >= 75 else "B" if score >= 60 else "C" if score >= 45 else "D"
     validity = (
         f"Valid while Nifty spot holds above the LuxAlgo invalidation {spot_stop:.2f} and structure remains bullish."
         if side == "bullish" else

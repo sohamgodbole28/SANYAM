@@ -128,7 +128,7 @@ export default function LuxPanel() {
       {/* Call gate strip */}
       <div className="shrink-0 mt-2.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#2f6f55] bg-[#12241f] px-2.5 py-1.5">
         <span className="text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#6ee7b7]">Call gate</span>
-        {["Trigger", "≥ 3/9 checks", "Score ≥ 70", "2R internal · 3R swing"].map((step, i) => (
+        {["Trigger", "≥ 2/9 checks", "Score ≥ 60", "2R internal · 3R swing"].map((step, i) => (
           <span key={step} className="inline-flex items-center gap-1 rounded-full border border-[#30323a] bg-[#0e0f12] px-2 py-0.5 text-[10.5px] text-zinc-300">
             <span className="num text-[#6ee7b7]">{i + 1}</span>{step}
           </span>
@@ -256,7 +256,7 @@ export default function LuxPanel() {
                     {activeSide === "bullish" ? "Bullish" : "Bearish"} checks · {activeData.passed ?? 0}/{activeData.total ?? 0}
                   </span>
                 </div>
-                <span className="text-[10.5px] text-[#a3a7b3]">weighted 100 · min 3 pass</span>
+                <span className="text-[10.5px] text-[#a3a7b3]">weighted 100 · min 2 pass</span>
               </div>
               <div className="space-y-1.5">
                 {checks.map((chk: any) => (

@@ -104,6 +104,43 @@ class SettingsMigrationTest(unittest.TestCase):
                 after = store.get_settings(redact=False)
                 self.assertEqual(after["risk"]["capital"], 55555)
 
+    def test_lux_defaults_migration_updates_old_thresholds_once(self):
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "lux.db"
+            with patch.object(store, "DB_PATH", db_path):
+                with store.get_db() as conn:
+                    conn.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)")
+                    conn.execute("CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)")
+                    conn.execute(
+                        "INSERT INTO app_meta(key,value,updated_at) VALUES('settings_defaults_version','2','2026-12-26')"
+                    )
+                    engine = {
+                        "mode": "luxalgo",
+                        "luxalgo": {
+                            "min_confidence": 70.0,
+                            "min_confluence_checks": 3,
+                            "ob_atr_min": 0.4,  # custom value must be preserved
+                        },
+                    }
+                    conn.execute(
+                        "INSERT INTO settings(key,value,updated_at) VALUES('engine',?,'2026-12-26')",
+                        (json.dumps(engine),),
+                    )
+                store.ensure_db()
+                lux = store.get_settings(redact=False)["engine"]["luxalgo"]
+                self.assertEqual(lux["min_confidence"], 60.0)
+                self.assertEqual(lux["min_confluence_checks"], 2)
+                self.assertEqual(lux["ob_atr_min"], 0.4)
+                # User customization after migration is never overwritten again.
+                with store.get_db() as conn:
+                    row = conn.execute("SELECT value FROM settings WHERE key='engine'").fetchone()
+                    eng = json.loads(row["value"])
+                    eng["luxalgo"]["min_confidence"] = 66.0
+                    conn.execute("UPDATE settings SET value=? WHERE key='engine'", (json.dumps(eng),))
+                store.ensure_db()
+                self.assertEqual(store.get_settings(redact=False)["engine"]["luxalgo"]["min_confidence"], 66.0)
+
     def test_fresh_db_gets_current_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:
             with patch.object(store, "DB_PATH", Path(tmp) / "fresh.db"):

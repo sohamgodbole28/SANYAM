@@ -34,7 +34,7 @@ DEFAULT_LUXALGO_CONFIG = {
     "show_swing_bos": True,
     "show_swing_choch": True,
     "confluence_filter": True,
-    "min_confluence_checks": 3,
+    "min_confluence_checks": 2,
     # Order blocks
     "internal_order_blocks": True,
     "swing_order_blocks": True,
@@ -61,7 +61,8 @@ DEFAULT_LUXALGO_CONFIG = {
     "mode": "day",                    # day | swing
     "swing_min_rr": 3.0,
     "min_rr": 2.0,
-    "min_confidence": 70.0,
+    # Aligned with Sanyam's normal tier ladder: A >=75, B >=60, C >=45.
+    "min_confidence": 60.0,
     "max_stop_atr": 2.6,
     "min_stop_atr": 0.35,
     "event_recent_bars": 4,

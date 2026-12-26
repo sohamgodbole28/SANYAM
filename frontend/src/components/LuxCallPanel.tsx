@@ -230,7 +230,7 @@ export default function LuxCallPanel() {
                     </div>
                   </div>
                   {sig && (
-                    <Tip text="LuxAlgo SMC confluence score out of 100. Call needs ≥70 (tier A/B), ≥3/9 checks, valid SMC trigger and structural room for 2R/3R." side="left">
+                    <Tip text="LuxAlgo SMC confluence score out of 100. Call needs ≥60 (tier A/B), ≥2/9 checks, valid SMC trigger and structural room for 2R/3R." side="left">
                       <LuxScore value={Number(sig.confidence || 0)} tone={meta.tone} />
                     </Tip>
                   )}
@@ -320,7 +320,7 @@ export default function LuxCallPanel() {
               </div>
               <div className="flex items-center justify-between px-0.5">
                 <span className="text-[10.5px] text-[#a3a7b3]">Room to opposing level: {fmt.num(sides?.[viewSide]?.room, 1)} pts</span>
-                <span className="text-[10.5px] text-[#a3a7b3]">Min 3 pass · score ≥70</span>
+                <span className="text-[10.5px] text-[#a3a7b3]">Min 2 pass · score ≥60</span>
               </div>
               <div className="space-y-1">
                 {viewChecks.map((chk: any) => (
@@ -381,7 +381,7 @@ export default function LuxCallPanel() {
               <div className="rounded-lg border border-[#30323a] bg-[#15161a] p-2">
                 <div className="text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#6ee7b7]">Gate snapshot</div>
                 <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[11px]">
-                  <div className="flex justify-between"><span className="text-[#a3a7b3]">Score</span><span className="num text-white">{sig?.confidence ?? "—"} / min 70</span></div>
+                  <div className="flex justify-between"><span className="text-[#a3a7b3]">Score</span><span className="num text-white">{sig?.confidence ?? "—"} / min 60</span></div>
                   <div className="flex justify-between"><span className="text-[#a3a7b3]">Checks</span><span className="num text-white">{sides?.[activeBias]?.passed ?? 0}/{sides?.[activeBias]?.total ?? 0} / min 3</span></div>
                   <div className="flex justify-between"><span className="text-[#a3a7b3]">Net R:R</span><span className="num text-white">{c?.fair_rr != null ? `${fmt.num(c.fair_rr, 2)}R` : "2R / 3R"}</span></div>
                   <div className="flex justify-between"><span className="text-[#a3a7b3]">AI layer</span><span className="text-white">Disabled</span></div>

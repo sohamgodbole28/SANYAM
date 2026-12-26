@@ -24,7 +24,7 @@ The engine implements every LuxAlgo SMC concept from the video:
 | Coloured candles | `colored_trend` derived from swing/internal structure |
 | Internal structure: BOS + CHoCH | 5m internal structure (`internal_length: 2`) |
 | Swing structure: BOS + CHoCH | 15m swing structure (`swing_length: 3`) |
-| Confluence filter | 9-check weighted confluence score; needs ≥3 checks and score ≥70 to call (default) |
+| Confluence filter | 9-check weighted confluence score; needs ≥2 checks and score ≥60 to call (default) |
 | Internal + swing order blocks | Built from BOS/CHoCH origin candles; active + recently mitigated blocks tracked |
 | ATR order-block filter | Block range must be ≥0.35 × ATR (`ob_filter: "atr"`; cumulative mean range fallback supported in config) |
 | High/low mitigation | Bullish OB invalidated below low; bearish OB above high (`ob_mitigation: "high_low"`, `"close"` supported) |
@@ -54,8 +54,8 @@ swing structure (16), internal structure (14), coloured trend (6),
 premium/discount (12), order block (18), fair value gap (12),
 equal highs/lows (5), MTF highs/lows (9), structural R:R room (8) = 100.
 
-A candidate is confirmed when it has ≥3 passing checks and score ≥70.
-Tier mapping: A ≥80, B ≥65, C ≥50, D below. Only confirmed A/B calls are
+A candidate is confirmed when it has ≥2 passing checks and score ≥60.
+Tier mapping (matches Sanyam): A ≥75, B ≥60, C ≥45, D below. Only confirmed A/B calls are
 auto-eligible in autonomous paper mode.
 
 ## Independence guarantees
@@ -125,24 +125,24 @@ The engine returns **WAIT / NO_TRADE** unless every gate below passes.
 - Last completed 5m candle confirms the side (bullish candle/mid-close for CE; bearish for PE).
 - Structural risk between **0.35 ATR and 2.6 ATR** (stop beyond structure/OB/FVG/sweep).
 - Structural room to next opposing level ≥ **0.75 × required R:R × risk**.
-- Premium/discount veto: bullish rejected if range position > 88% (deep premium); bearish rejected if < 12% (deep discount).
+- Premium/discount veto: bullish rejected only if both major range > 88% and recent ~1-hour leg > 55% (premium); bearish rejected only if major < 12% and recent leg < 45% (discount).
 - Required reward:risk: internal setups **≥ 2.0R net**, swing setups **≥ 3.0R net** (after charges and slippage).
 
 ### 4. Confluence score gate (weighted 0–100)
-Needs at least **3 of 9 checks passing** AND final candidate score **≥ 70** (tier A/B):
-A ≥ 80, B ≥ 65. Candidate score = side confluence score + setup bonus (CHoCH/BOS/OB/FVG/sweep/MTF), capped 98, minus chase penalty.
+Needs at least **2 of 9 checks passing** AND final candidate score **≥ 60** (tier A/B):
+A ≥ 75, B ≥ 60. Candidate score = side confluence score + setup bonus (CHoCH/BOS/OB/FVG/sweep/MTF), capped 98, minus chase penalty.
 
 | # | Check | Weight | Pass condition |
 |---|---|---|---|
 | 1 | Swing structure | 16 | 15m/HFT trend aligned with the side, or recent swing BOS/CHoCH in that side |
 | 2 | Internal structure | 14 | 5m trend aligned, or recent internal BOS/CHoCH in that side |
 | 3 | Coloured trend | 6 | Structure-coloured candle trend agrees |
-| 4 | Premium / discount | 12 | Long in discount/equilibrium; short in premium/equilibrium |
-| 5 | Order block | 18 | Active side-aligned internal/swing OB near price (within ATR proximity) |
-| 6 | Fair value gap | 12 | Active side-aligned FVG near price |
+| 4 | Premium / discount | 12 | Long in discount/equilibrium or short in premium/equilibrium on the major range **or** the recent ~1-hour leg |
+| 5 | Order block | 18 | Active side-aligned internal/swing OB nearby (inside or within ATR proximity window) |
+| 6 | Fair value gap | 12 | Active side-aligned FVG nearby (inside or within ATR proximity window) |
 | 7 | Equal highs/lows | 5 | Supportive/swept/broken equal levels, or no opposing pool immediately overhead |
 | 8 | MTF highs/lows | 9 | Defended/broken daily/weekly/monthly level or clear room from opposing level |
-| 9 | R:R room | 8 | Structural room to next opposing level meets the R:R minimum |
+| 9 | R:R room | 8 | Structural room to next opposing level meets the R:R minimum (side check uses 0.5 × ATR reference risk; exact candidate gate uses actual structural stop) |
 
 ### 5. Contract / risk gates
 - Option chain real/live (synthetic chain blocked); expiry available.
@@ -158,7 +158,7 @@ In addition to the call gates above, an autonomous paper entry requires all of:
 
 1. **Paper mode = Autonomous** (`settings.paper.mode === "autonomous"`).
 2. A **confirmed LuxAlgo BUY call** (LuxAlgo never issues an auto-tradable advisory; WAIT is never traded).
-3. **Tier A or B** and quality score **> advisory_auto_min_quality** (default **55**; current Lux calls are ≥ 70 so they pass unless you raise that floor).
+3. **Tier A or B** and quality score **> advisory_auto_min_quality** (default **55**; current Lux calls are ≥ 60 so they pass unless you raise that floor).
 4. Engine mode still `luxalgo` when the entry executes, and Lux config/shared risk limits unchanged during the scan.
 5. Daily lock not active; market open; not at `max_open_positions` (default **2**); same contract not already open.
 6. Paper service quote gates: two-sided live bid/ask, spread ≤ 1.5%, ask inside the signal entry zone (does not chase > 1% above zone).
@@ -166,6 +166,12 @@ In addition to the call gates above, an autonomous paper entry requires all of:
 8. No AI approval is involved in LuxAlgo mode.
 
 Lux paper positions are tagged `luxalgo` and managed only by their own structural stop and 2R/3R target (plus session square-off); Sanyam trailing/breakeven/profit-ratchet/momentum exits do not touch them.
+
+## Targets & stops (vs Sanyam 50/25)
+
+- **Sanyam normal mode** uses the selected premium-points plan, e.g. **+50 / −25 premium points** (or Small-target rupee mode). Those controls are hidden in Lux mode.
+- **LuxAlgo mode** does not use a fixed 50/25 point target. It computes a **structural stop** from the SMC invalidation (spot stop distance × option delta, capped at 60 premium points) and solves the target until **net R:R after charges is ≥ 2.0R for internal setups or ≥ 3.0R for swing setups**.
+- The resulting option **Entry / Stop / Target** premiums are shown on each Lux call. Fixed 50/25 points are Sanyam-only and do not influence Lux decisions.
 
 ## Replay / practice with LuxAlgo SMC
 

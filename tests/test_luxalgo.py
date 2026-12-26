@@ -118,7 +118,7 @@ class LuxAlgoAnalysisTest(unittest.TestCase):
         self.assertEqual(sig["action"], "BUY_PE")
         self.assertTrue(sig["confirmed"])
         self.assertEqual(sig["call_tier"], "confirmed")
-        self.assertGreaterEqual(sig["confidence"], 70)
+        self.assertGreaterEqual(sig["confidence"], 60)
         self.assertIn(sig["quality_tier"], {"A", "B"})
         self.assertTrue(sig["auto_eligible"])
         self.assertFalse(sig["ai"]["enabled"])
@@ -137,20 +137,64 @@ class LuxAlgoAnalysisTest(unittest.TestCase):
         sig = generate_luxalgo_signal(snap, _risk())
         self.assertEqual(sig["action"], "BUY_CE")
         self.assertTrue(sig["confirmed"])
-        self.assertGreaterEqual(sig["confidence"], 70)
+        self.assertGreaterEqual(sig["confidence"], 60)
         self.assertEqual(sig["contract"]["option_type"], "CE")
         self.assertGreaterEqual(sig["contract"]["fair_rr"], 2.0)
         self.assertTrue(sig["setup"]["setup_id"].startswith("lux_"))
 
     def test_wait_signal_has_lux_analysis_and_no_sanyam_fields(self):
-        snap = _synthetic_snapshot(seed=0, end=144)
-        sig = generate_luxalgo_signal(snap, _risk())
+        snap = _synthetic_snapshot(seed=1, end=88)
+        # Force the candidate below the threshold to exercise the setup_wait path.
+        sig = generate_luxalgo_signal(snap, _risk(), config={"min_confidence": 99})
         self.assertEqual(sig["action"], "NO_TRADE")
         self.assertEqual(sig["engine_mode"], "luxalgo")
         self.assertIn("luxalgo", sig)
         self.assertIn("side_scores", sig["luxalgo"])
         self.assertTrue(sig["no_trade_reasons"])
         self.assertIsNone(sig.get("strategy_board", None) or None)
+        # WAIT context must show the active/bias side, not always bullish.
+        self.assertEqual(sig["context"]["bias"], "bearish")
+        self.assertEqual(sig["context"]["score"], sig["luxalgo"]["side_scores"]["bearish"]["score"])
+
+    def test_no_trigger_wait_context_uses_bias_side(self):
+        snap = _synthetic_snapshot(seed=1, end=88)
+        flat = copy.deepcopy(snap)
+        for b in flat["scalp_candles"]["5m"]:
+            b["o"] = b["c"] = b["h"] = b["l"] = 25800.0
+        for b in flat["candles"]["5m"]:
+            b["o"] = b["c"] = b["h"] = b["l"] = 25800.0
+        flat["spot"]["price"] = 25800.0
+        sig = generate_luxalgo_signal(flat, _risk())
+        self.assertEqual(sig["action"], "NO_TRADE")
+        self.assertIsNotNone(sig.get("luxalgo"))
+        ctx = sig["context"]
+        side_scores = sig["luxalgo"]["side_scores"]
+        self.assertIn(ctx.get("bias"), {"bullish", "bearish"})
+        self.assertEqual(ctx["score"], side_scores[ctx["bias"]]["score"])
+        self.assertEqual(ctx.get("checks"), side_scores[ctx["bias"]].get("checks"))
+
+    def test_premium_discount_uses_recent_leg_when_trend_extended(self):
+        from backend.quant.luxalgo import _premium_discount
+        # Down-trended session with a sharp recent rebound: major range discount,
+        # but the most recent leg is in premium (favorable for a bearish retest).
+        bars = []
+        px = 25500.0
+        for i in range(60):
+            if i < 44:
+                nxt = px - 5.0
+            elif i < 52:
+                nxt = px + 6.0
+            else:
+                nxt = px + 4.0
+            o, c = px, nxt
+            bars.append({"t": 1000 + i * 300, "o": o, "h": max(o, c) + 2, "l": min(o, c) - 2, "c": c})
+            px = nxt
+        swing = {"swing_high": {"price": 25620.0}, "swing_low": {"price": 25200.0}}
+        spot = 25360.0
+        pd = _premium_discount(spot, swing, bars)
+        self.assertLess(pd["position_pct"], 0.45)
+        self.assertGreater(pd["short_term_position_pct"], 0.55)
+        self.assertTrue(pd["short_favorable"])
 
     def test_daily_lock_and_closed_market_block_calls(self):
         snap = _synthetic_snapshot(seed=1, end=88)

@@ -258,6 +258,9 @@ def get_db() -> Iterator[sqlite3.Connection]:
 
 # Bump this when a new one-time settings migration should run once per DB.
 SETTINGS_DEFAULTS_VERSION = 2
+# Independent one-time migration for LuxAlgo config thresholds, so existing
+# local databases pick up the eased default gates without touching Sanyam.
+LUX_DEFAULTS_VERSION = 1
 _BROKER_PRESERVE_KEYS = (
     "api_key", "api_secret", "access_token",
     "token_updated_at", "token_expires_at", "status",
@@ -348,6 +351,49 @@ def _apply_settings_migrations() -> None:
             "INSERT INTO app_meta(key, value, updated_at) VALUES('settings_defaults_version',?,?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
             (str(SETTINGS_DEFAULTS_VERSION), now),
+        )
+
+
+def _apply_lux_defaults_migration() -> None:
+    """One-time LuxAlgo default threshold sync (60 score / 2 checks).
+
+    Updates only the old defaults (70 score, 3 checks) in an existing stored
+    Lux config; any custom value the user chose is left intact. Sanyam
+    settings, secrets, tokens and history are never touched.
+    """
+    default_lux = DEFAULT_SETTINGS["engine"]["luxalgo"]
+    with _lock, get_db() as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)"
+        )
+        row = conn.execute("SELECT value FROM app_meta WHERE key='lux_defaults_version'").fetchone()
+        try:
+            version = int(row["value"]) if row else 0
+        except Exception:
+            version = 0
+        if version >= LUX_DEFAULTS_VERSION:
+            return
+        now = datetime.now().isoformat()
+        eng_row = conn.execute("SELECT value FROM settings WHERE key='engine'").fetchone()
+        if eng_row:
+            try:
+                engine = json.loads(eng_row["value"])
+            except Exception:
+                engine = None
+            if isinstance(engine, dict) and isinstance(engine.get("luxalgo"), dict):
+                lux = engine["luxalgo"]
+                if lux.get("min_confidence") in (None, 70, 70.0):
+                    lux["min_confidence"] = float(default_lux.get("min_confidence", 60.0))
+                if lux.get("min_confluence_checks") in (None, 3, 3.0):
+                    lux["min_confluence_checks"] = int(default_lux.get("min_confluence_checks", 2))
+                conn.execute(
+                    "UPDATE settings SET value=?, updated_at=? WHERE key='engine'",
+                    (json.dumps(engine), now),
+                )
+        conn.execute(
+            "INSERT INTO app_meta(key, value, updated_at) VALUES('lux_defaults_version',?,?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at",
+            (str(LUX_DEFAULTS_VERSION), now),
         )
 
 
@@ -448,6 +494,7 @@ def ensure_db() -> None:
             conn.execute("ALTER TABLE signals ADD COLUMN engine_mode TEXT NOT NULL DEFAULT 'sanyam'")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_signals_engine ON signals(engine_mode, created_at DESC)")
     _apply_settings_migrations()
+    _apply_lux_defaults_migration()
 
 
 def _merge(default: dict, stored: dict) -> dict:

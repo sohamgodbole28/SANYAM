@@ -55,9 +55,9 @@ const CONFLUENCE_ROWS = [
   ["1", "Swing structure", "16", "15m/HFT trend aligned with the side, or a recent swing BOS/CHoCH in that side."],
   ["2", "Internal structure", "14", "5m internal trend aligned, or a recent internal BOS/CHoCH in that side."],
   ["3", "Coloured trend", "6", "Structure-coloured candle trend agrees with the side."],
-  ["4", "Premium / discount", "12", "Bullish needs discount/equilibrium; bearish needs premium/equilibrium."],
-  ["5", "Order block", "18", "An active side-aligned internal or swing OB sits near current price (within ATR proximity)."],
-  ["6", "Fair value gap", "12", "An active side-aligned FVG sits near current price."],
+  ["4", "Premium / discount", "12", "Bullish needs discount/equilibrium, bearish needs premium/equilibrium — on either the major dealing range or the recent ~1-hour leg."],
+  ["5", "Order block", "18", "An active side-aligned internal or swing OB is nearby (inside or within the ATR proximity window)."],
+  ["6", "Fair value gap", "12", "An active side-aligned FVG is nearby (inside or within the ATR proximity window)."],
   ["7", "Equal highs/lows", "5", "Supportive / swept / broken equal levels; no opposing pool immediately overhead."],
   ["8", "MTF highs/lows", "9", "Price defended or broke a daily/weekly/monthly level, or has clear room from opposing levels."],
   ["9", "R:R room", "8", "Structural room to the next opposing level meets the required R:R minimum."],
@@ -79,7 +79,7 @@ const METRICS: [string, string][] = [
   ["Premium", "Upper half of the dealing range (above equilibrium) — preferred for bearish entries."],
   ["R:R", "Reward-to-risk ratio of the planned option trade, measured on net P&L after charges (2R internal / 3R swing)."],
   ["Swing structure", "Higher-timeframe 15m structure (major swings) giving the primary directional bias."],
-  ["Tier", "Confluence grade: A (≥80), B (≥65), C (≥50), D (<50). Calls require ≥70 so only A/B are issued."],
+  ["Tier", "Confluence grade: A (≥75), B (≥60), C (≥45), D (<45). Calls require ≥60 so only A/B are issued."],
 ];
 
 const SECTIONS: GuideSection[] = [
@@ -104,7 +104,7 @@ const SECTIONS: GuideSection[] = [
           </Card>
           <Card title="Core rules in one line">
             <Bullet>Paper trading only — no real orders, no broker order endpoint.</Bullet>
-            <Bullet>A call is issued only when an SMC trigger + confluence ≥70 + ≥3 checks + contract/R:R gates pass.</Bullet>
+            <Bullet>A call is issued only when an SMC trigger + confluence ≥60 + ≥2 checks + contract/R:R gates pass.</Bullet>
             <Bullet>If conditions are not met, the engine stays on <b>WAIT</b>; that is a valid decision.</Bullet>
             <Bullet>AI is disabled in Lux mode. The deterministic SMC engine is final.</Bullet>
           </Card>
@@ -244,10 +244,10 @@ const SECTIONS: GuideSection[] = [
           <Bullet>A defended level, reclaim, rejection or breakout hold counts as MTF confluence (9 points). Price pressing straight into an opposing MTF level can fail the check unless it just broke/defended.</Bullet>
         </Card>
         <Card title="Premium / discount / equilibrium">
-          <Bullet><b>Dealing range:</b> recent swing high–low range (extended when price breaks out).</Bullet>
+          <Bullet><b>Dealing range:</b> recent swing high–low range (extended when price breaks out). The engine also checks the recent ~1-hour leg (last 12 completed 5m bars).</Bullet>
           <Bullet><b>Discount:</b> below equilibrium (long-favorable). <b>Premium:</b> above equilibrium (short-favorable). <b>Equilibrium:</b> middle band.</Bullet>
-          <Bullet>Range position % = where spot sits inside the range (0% = low, 100% = high).</Bullet>
-          <Bullet><b>Veto:</b> bullish candidates are rejected above 88% (deep premium); bearish rejected below 12% (deep discount).</Bullet>
+          <Bullet>Range position % = where spot sits inside the major range (0% = low, 100% = high); the recent-leg position is shown alongside it.</Bullet>
+          <Bullet>A side is favorable if <b>either</b> the major range or the recent leg is on the correct side. Deep veto: bullish rejected when both major &gt;88% and recent &gt;55% (premium); bearish rejected when both major &lt;12% and recent &lt;45% (discount).</Bullet>
           <Bullet>Correct-side location contributes 12 confluence points.</Bullet>
         </Card>
         <Card title="ATR" tone="sky">
@@ -267,7 +267,7 @@ const SECTIONS: GuideSection[] = [
       <div className="space-y-3">
         <Card title="How the score works" tone="sky">
           <p className="text-[12px] leading-relaxed text-zinc-200">
-            Each side (bullish CE / bearish PE) is scored independently out of 100. A setup call needs at least <b>3 passing checks</b> and a final candidate score <b>≥ 70</b>. Candidate score = side confluence score + setup bonus (CHoCH / BOS / OB / sweep / FVG / MTF) minus a chase penalty, capped at 98.
+            Each side (bullish CE / bearish PE) is scored independently out of 100. A setup call needs at least <b>2 passing checks</b> and a final candidate score <b>≥ 60</b>. Candidate score = side confluence score + setup bonus (CHoCH / BOS / OB / sweep / FVG / MTF) minus a chase penalty, capped at 98.
           </p>
         </Card>
         <div className="overflow-x-auto rounded-xl border border-[#30323a]">
@@ -294,15 +294,15 @@ const SECTIONS: GuideSection[] = [
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <Card title="Tier mapping">
-            <Bullet><b>A:</b> score ≥ 80</Bullet>
-            <Bullet><b>B:</b> score ≥ 65</Bullet>
-            <Bullet><b>C:</b> score ≥ 50</Bullet>
-            <Bullet><b>D:</b> below 50</Bullet>
-            <p className="mt-2 text-[11.5px] text-[#c4c7cf]">Because calls require score ≥70, issued Lux calls are always tier A or B.</p>
+            <Bullet><b>A:</b> score ≥ 75</Bullet>
+            <Bullet><b>B:</b> score ≥ 60</Bullet>
+            <Bullet><b>C:</b> score ≥ 45</Bullet>
+            <Bullet><b>D:</b> below 45</Bullet>
+            <p className="mt-2 text-[11.5px] text-[#c4c7cf]">Because calls require score ≥60, issued Lux calls are always tier A or B.</p>
           </Card>
           <Card title="Check meanings in the UI">
             <Bullet><b>PASS/FAIL:</b> whether that check currently passes; the weight shown is its maximum contribution.</Bullet>
-            <Bullet><b>passed/total:</b> number of checks passing out of 9 (also used for the ≥3 gate).</Bullet>
+            <Bullet><b>passed/total:</b> number of checks passing out of 9 (also used for the ≥2 gate).</Bullet>
             <Bullet><b>Room:</b> points to the next opposing structural level, used for R:R room.</Bullet>
             <Bullet>Equal highs/lows and MTF levels can be neutral when absent or clear; opposing levels nearby can fail them.</Bullet>
           </Card>
@@ -338,12 +338,12 @@ const SECTIONS: GuideSection[] = [
           <Bullet>Last completed 5m candle confirms the side (bullish close/mid for CE; bearish for PE).</Bullet>
           <Bullet>Structural stop distance between <b>0.35 ATR and 2.6 ATR</b>.</Bullet>
           <Bullet>Structural room to next opposing level ≥ <b>0.75 × required R:R × risk</b>.</Bullet>
-          <Bullet>Premium/discount veto: bullish rejected above 88% range position; bearish rejected below 12%.</Bullet>
+          <Bullet>Premium/discount veto: bullish rejected only if both major &gt;88% and recent leg &gt;55% premium; bearish rejected only if both major &lt;12% and recent leg &lt;45% discount.</Bullet>
           <Bullet>Required R:R: <b>2.0R net</b> for internal setups, <b>3.0R net</b> for swing setups (after charges/slippage).</Bullet>
         </GateRow>
         <GateRow n={4} title="Confluence gate">
-          <Bullet>At least <b>3 of 9</b> checks passing.</Bullet>
-          <Bullet>Final candidate score <b>≥ 70</b> (tier A/B; A ≥80, B ≥65).</Bullet>
+          <Bullet>At least <b>2 of 9</b> checks passing.</Bullet>
+          <Bullet>Final candidate score <b>≥ 60</b> (tier A/B; A ≥75, B ≥60).</Bullet>
           <Bullet>Score includes setup bonus (CHoCH / BOS / OB / FVG / sweep / MTF) and chase penalty.</Bullet>
         </GateRow>
         <GateRow n={5} title="Option contract & risk gates">
@@ -376,8 +376,8 @@ const SECTIONS: GuideSection[] = [
           <Bullet>Lux only issues confirmed BUY calls; WAIT produces no entry. Lux never issues auto-tradable advisory calls.</Bullet>
         </GateRow>
         <GateRow n={3} title="Tier & quality floor">
-          <Bullet>Tier <b>A or B</b> (always true for confirmed Lux calls with score ≥70).</Bullet>
-          <Bullet>Quality score must be strictly greater than the auto floor setting <b>advisory_auto_min_quality</b> (default <b>55</b>). Current calls are ≥70 so they pass unless you raise that floor above the call score in Settings.</Bullet>
+          <Bullet>Tier <b>A or B</b> (always true for confirmed Lux calls with score ≥60).</Bullet>
+          <Bullet>Quality score must be strictly greater than the auto floor setting <b>advisory_auto_min_quality</b> (default <b>55</b>). Current calls are ≥60 so they pass unless you raise that floor above the call score in Settings.</Bullet>
         </GateRow>
         <GateRow n={4} title="No state change during the scan">
           <Bullet>Engine mode must still be <b>LuxAlgo SMC</b> when execution happens.</Bullet>
@@ -408,7 +408,7 @@ const SECTIONS: GuideSection[] = [
       <div className="space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <Card title="Call statuses">
-            <Bullet><b>CONFIRMED SMC:</b> passed all call gates; score ≥70 and tier A/B.</Bullet>
+            <Bullet><b>CONFIRMED SMC:</b> passed all call gates; score ≥60 and tier A/B.</Bullet>
             <Bullet><b>Auto paper eligible:</b> confirmed + tier A/B + score &gt; auto floor. If Autonomous mode is ON, backend may enter it automatically (after two consecutive fast scans).</Bullet>
             <Bullet><b>Auto-managed:</b> button disabled because the backend owns the auto entry in Autonomous mode.</Bullet>
             <Bullet><b>Manual only:</b> not auto-eligible under current floor/mode; use Paper Trade manually.</Bullet>
@@ -428,6 +428,11 @@ const SECTIONS: GuideSection[] = [
           <Bullet><b>Manual Buy CE/PE:</b> open the manual paper ticket for any strike/type even while WAIT.</Bullet>
           <Bullet><b>Check again:</b> run a fresh LuxAlgo SMC scan.</Bullet>
           <Bullet><b>Switch Manual:</b> turn off autonomous auto-entry from the footer notice.</Bullet>
+        </Card>
+        <Card title="Target & stop model vs Sanyam 50/25" tone="amber">
+          <Bullet><b>Sanyam normal mode:</b> uses the selected points plan, e.g. <b>+50 / −25 premium points</b> (or Small-target rupee mode). Those points controls are hidden in Lux mode.</Bullet>
+          <Bullet><b>LuxAlgo mode:</b> uses a <b>structural stop</b> derived from the SMC invalidation (spot stop distance × option delta, capped at 60 premium points), then solves the option target so net reward/risk after charges is <b>≥ 2R</b> for internal setups or <b>≥ 3R</b> for swing setups.</Bullet>
+          <Bullet>So Lux does not force a fixed 50-point target / 25-point stop; the actual premium target and stop depend on the setup's structure and option delta. Both are shown on the call card as Entry / Stop / Target.</Bullet>
         </Card>
         <Card title="Chart overlays in Lux mode" tone="sky">
           <Bullet>Premium/discount range high, EQ and low lines.</Bullet>
