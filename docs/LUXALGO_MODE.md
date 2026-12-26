@@ -158,7 +158,7 @@ In addition to the call gates above, an autonomous paper entry requires all of:
 
 1. **Paper mode = Autonomous** (`settings.paper.mode === "autonomous"`).
 2. A **confirmed LuxAlgo BUY call** (LuxAlgo never issues an auto-tradable advisory; WAIT is never traded).
-3. **Tier A or B** and quality score **> advisory_auto_min_quality** (default **55**; current Lux calls are ≥ 60 so they pass unless you raise that floor).
+3. **Tier A or B** and quality score **> Lux `auto_min_quality`** (default **55**, configurable in Settings → LuxAlgo SMC; current Lux calls are ≥ 60 so they pass unless you raise that floor).
 4. Engine mode still `luxalgo` when the entry executes, and Lux config/shared risk limits unchanged during the scan.
 5. Daily lock not active; market open; not at `max_open_positions` (default **2**); same contract not already open.
 6. Paper service quote gates: two-sided live bid/ask, spread ≤ 1.5%, ask inside the signal entry zone (does not chase > 1% above zone).
@@ -172,6 +172,20 @@ Lux paper positions are tagged `luxalgo` and managed only by their own structura
 - **Sanyam normal mode** uses the selected premium-points plan, e.g. **+50 / −25 premium points** (or Small-target rupee mode). Those controls are hidden in Lux mode.
 - **LuxAlgo mode** does not use a fixed 50/25 point target. It computes a **structural stop** from the SMC invalidation (spot stop distance × option delta, capped at 60 premium points) and solves the target until **net R:R after charges is ≥ 2.0R for internal setups or ≥ 3.0R for swing setups**.
 - The resulting option **Entry / Stop / Target** premiums are shown on each Lux call. Fixed 50/25 points are Sanyam-only and do not influence Lux decisions.
+
+## LuxAlgo SMC settings (all parameters adjustable)
+
+In Lux mode, **Settings → LuxAlgo SMC** exposes every engine parameter and minimum level. Sanyam’s strategy controls are hidden and untouched. Saved under `settings.engine.luxalgo`; click **Save settings** to apply and trigger a fresh scan. **Reset Lux defaults** restores defaults without touching Sanyam, secrets, tokens or history.
+
+- **Call / auto minimums:** `min_confidence` (60), `min_confluence_checks` (2), `confluence_filter`, `tier_a_min` (75), `tier_b_min` (60), `tier_c_min` (45), `auto_min_quality` (55, Lux-specific auto-entry floor), `min_rr` (2.0), `swing_min_rr` (3.0).
+- **Confluence weights:** editable weights for all 9 checks (defaults 16/14/6/12/18/12/5/9/8 = 100; score is normalised by current total).
+- **Structure / timing:** `timeframe`, `htf`, `internal_length`, `swing_length`, `atr_period`, `event_recent_bars`; internal/swing structure, BOS & CHoCH toggles; multiple editable `entry_windows` (IST).
+- **Order blocks:** internal/swing OB toggles, `swing_order_blocks_max`, `ob_filter` (ATR / cumulative mean range), `ob_atr_min`, `ob_mitigation` (high/low or close), `ob_max_age_bars`.
+- **FVG / equal liquidity:** `fvg`, `fvg_auto_threshold`, `fvg_atr_min`, `fvg_extend_bars`; `equal_highs_lows`, `equal_bar_confirm`, `equal_sensitivity`.
+- **MTF / zones:** `mtf_highs_lows`, `mtf_include` (daily/weekly/monthly), `premium_discount`.
+- **Geometry / contract:** `mode` (day/swing), `min_stop_atr`, `max_stop_atr`, `max_stop_points`, `max_spread_pct`, `min_premium`, `delta_min`, `delta_max`, `target_expiry_itm_after`.
+- **Shared paper risk:** capital, budget, max loss/trade, daily max loss, max open positions, max lots (Lux `scalp_max_lots`), max trades/day, max consecutive losses. These live in shared risk settings and also affect Sanyam paper sizing, while decision engines stay independent.
+- Disabled modules count as neutral confluence checks. Existing stored configs are merged with new defaults; the one-time migration (`lux_defaults_version = 1`) updates old default thresholds 70/3 to 60/2 without overwriting custom values.
 
 ## Replay / practice with LuxAlgo SMC
 

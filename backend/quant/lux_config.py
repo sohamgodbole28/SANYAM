@@ -35,6 +35,24 @@ DEFAULT_LUXALGO_CONFIG = {
     "show_swing_choch": True,
     "confluence_filter": True,
     "min_confluence_checks": 2,
+    # Tier thresholds (same ladder as Sanyam's checklist: A/B/C/D).
+    "tier_a_min": 75.0,
+    "tier_b_min": 60.0,
+    "tier_c_min": 45.0,
+    # Autonomous paper entry needs tier A/B and quality strictly above this floor.
+    "auto_min_quality": 55.0,
+    # Relative confluence weights (defaults sum to 100; engine normalises by total).
+    "weights": {
+        "swing_structure": 16,
+        "internal_structure": 14,
+        "colored_candles": 6,
+        "premium_discount": 12,
+        "order_block": 18,
+        "fair_value_gap": 12,
+        "equal_highs_lows": 5,
+        "mtf_levels": 9,
+        "risk_reward_room": 8,
+    },
     # Order blocks
     "internal_order_blocks": True,
     "swing_order_blocks": True,
@@ -78,9 +96,20 @@ DEFAULT_LUXALGO_CONFIG = {
 
 def lux_config(overrides: dict | None = None) -> dict:
     """Return a merged config without mutating the defaults."""
-    out = dict(DEFAULT_LUXALGO_CONFIG)
+    out: dict = {}
+    for k, v in DEFAULT_LUXALGO_CONFIG.items():
+        if isinstance(v, dict):
+            out[k] = dict(v)
+        elif isinstance(v, list):
+            out[k] = list(v)
+        else:
+            out[k] = v
     for k, v in (overrides or {}).items():
-        if isinstance(v, list):
+        if k == "weights" and isinstance(v, dict):
+            out[k] = {**(out.get("weights") or {}), **v}
+        elif isinstance(v, dict):
+            out[k] = dict(v)
+        elif isinstance(v, list):
             out[k] = list(v)
         else:
             out[k] = v

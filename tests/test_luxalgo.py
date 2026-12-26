@@ -196,6 +196,43 @@ class LuxAlgoAnalysisTest(unittest.TestCase):
         self.assertGreater(pd["short_term_position_pct"], 0.55)
         self.assertTrue(pd["short_favorable"])
 
+    def test_custom_weights_tiers_auto_floor_and_module_toggles(self):
+        from backend.quant.luxalgo import analyze_luxalgo_full, _tier_for, _weight
+        from backend.quant.quality_policy import signal_auto_eligibility
+        snap = _synthetic_snapshot(seed=1, end=88)
+        # Custom confluence weight changes the check weight used in scoring.
+        a = analyze_luxalgo_full(snap, {"weights": {"order_block": 40}})
+        bear_checks = a["side_scores"]["bearish"]["checks"]
+        ob = next(c for c in bear_checks if c["name"] == "order_block")
+        self.assertEqual(ob["weight"], 40)
+        self.assertEqual(_weight({"weights": {"order_block": 40}}, "order_block", 18), 40)
+        self.assertEqual(_tier_for(75, {"tier_a_min": 75}), "A")
+        self.assertEqual(_tier_for(74.9, {"tier_a_min": 75}), "B")
+        # Disabling a module makes its check neutral (not a failure).
+        a2 = analyze_luxalgo_full(snap, {"premium_discount": False, "mtf_highs_lows": False})
+        for side in ("bullish", "bearish"):
+            by_name = {c["name"]: c for c in a2["side_scores"][side]["checks"]}
+            self.assertTrue(by_name["premium_discount"]["ok"])
+            self.assertIn("disabled", by_name["premium_discount"]["detail"])
+            self.assertTrue(by_name["mtf_levels"]["ok"])
+            self.assertIn("disabled", by_name["mtf_levels"]["detail"])
+        # Custom tier cutoffs mark even a strong score as tier C (manual-only).
+        sig = generate_luxalgo_signal(snap, _risk(), config={"tier_a_min": 99.5, "tier_b_min": 99})
+        self.assertEqual(sig["action"], "BUY_PE")
+        self.assertEqual(sig["quality_tier"], "C")
+        self.assertFalse(sig["auto_eligible"])
+        # Lux auto-entry floor is independent from Sanyam's advisory floor.
+        base = {
+            "engine_mode": "luxalgo", "action": "BUY_PE", "confirmed": True,
+            "call_tier": "confirmed", "quality_score": 65, "quality_tier": "B",
+            "constraints": {"luxalgo": {"auto_min_quality": 60}},
+        }
+        ok, _ = signal_auto_eligibility(base, {"advisory_auto_min_quality": 55})
+        self.assertTrue(ok)
+        raised = {**base, "constraints": {"luxalgo": {"auto_min_quality": 70}}}
+        ok, _ = signal_auto_eligibility(raised, {"advisory_auto_min_quality": 55})
+        self.assertFalse(ok)
+
     def test_daily_lock_and_closed_market_block_calls(self):
         snap = _synthetic_snapshot(seed=1, end=88)
         locked = generate_luxalgo_signal(snap, _risk(), daily_locked=True, daily_lock_reason="Daily max loss lock")

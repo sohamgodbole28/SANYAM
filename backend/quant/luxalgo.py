@@ -48,6 +48,23 @@ def _clamp(x: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, x))
 
 
+def _weight(cfg: dict[str, Any], name: str, default: float) -> int | float:
+    weights = cfg.get("weights") if isinstance(cfg.get("weights"), dict) else {}
+    value = _f(weights.get(name), default)
+    return int(value) if float(value).is_integer() else round(value, 2)
+
+
+def _tier_for(score: Any, cfg: dict[str, Any]) -> str:
+    s = _f(score)
+    if s >= _f(cfg.get("tier_a_min"), 75.0):
+        return "A"
+    if s >= _f(cfg.get("tier_b_min"), 60.0):
+        return "B"
+    if s >= _f(cfg.get("tier_c_min"), 45.0):
+        return "C"
+    return "D"
+
+
 def _r(x: Any, n: int = 2) -> float | None:
     if x is None:
         return None
@@ -382,7 +399,8 @@ def _build_order_blocks(bars: list[dict[str, Any]], events: list[dict[str, Any]]
         })
     # Keep the most recent relevant blocks. The video caps swing OB at 3.
     cap = max(1, int(cfg.get("swing_order_blocks_max", 3))) if kind == "swing" else 6
-    active = [ob for ob in out if ob["active"]][-cap:]
+    max_age = max(1, int(cfg.get("ob_max_age_bars", 60) or 60))
+    active = [ob for ob in out if ob["active"] and int(ob.get("age_bars") or 0) <= max_age][-cap:]
     recent_invalid = [ob for ob in out if not ob["active"]][-2:]
     return active + recent_invalid
 
@@ -540,11 +558,19 @@ def _mtf_levels(snap: dict[str, Any], primary: list[dict[str, Any]],
     trading_date = str(meta.get("trading_date") or "")[:10]
     pivots = snap.get("pivots") or {}
     supplied = snap.get("mtf_levels") or {}
-    out: dict[str, Any] = {}
+    enabled = bool(cfg.get("mtf_highs_lows", True))
+    allowed = set(cfg.get("mtf_include") or ["daily", "weekly", "monthly"])
+    out: dict[str, Any] = {
+        "daily": {"high": None, "low": None, "label": "Previous Day", "available": False},
+        "weekly": {"high": None, "low": None, "label": "Previous Week", "available": False},
+        "monthly": {"high": None, "low": None, "label": "Previous Month", "available": False},
+    }
 
     day_src = ((pivots.get("day") or {}).get("source_ohlc") or {})
     daily = supplied.get("daily") if isinstance(supplied.get("daily"), dict) else None
-    if daily and daily.get("high") is not None:
+    if not enabled or "daily" not in allowed:
+        pass
+    elif daily and daily.get("high") is not None:
         out["daily"] = {"high": _r(daily.get("high")), "low": _r(daily.get("low")),
                         "label": "Previous Day", "available": True}
     elif day_src.get("high") is not None:
@@ -565,26 +591,22 @@ def _mtf_levels(snap: dict[str, Any], primary: list[dict[str, Any]],
             out["daily"] = {"high": _r(max(_f(x["h"]) for x in g)),
                             "low": _r(min(_f(x["l"]) for x in g)),
                             "label": "Previous Day", "available": True}
-        else:
-            out["daily"] = {"high": None, "low": None, "label": "Previous Day", "available": False}
 
     week_src = ((pivots.get("weekly") or {}).get("source_ohlc") or {})
     weekly = supplied.get("weekly") if isinstance(supplied.get("weekly"), dict) else None
-    if weekly and weekly.get("high") is not None:
+    if not enabled or "weekly" not in allowed:
+        pass
+    elif weekly and weekly.get("high") is not None:
         out["weekly"] = {"high": _r(weekly.get("high")), "low": _r(weekly.get("low")),
                          "label": "Previous Week", "available": True}
     elif week_src.get("high") is not None:
         out["weekly"] = {"high": _r(week_src.get("high")), "low": _r(week_src.get("low")),
                          "label": "Previous Week", "available": True}
-    else:
-        out["weekly"] = {"high": None, "low": None, "label": "Previous Week", "available": False}
 
     monthly = supplied.get("monthly") if isinstance(supplied.get("monthly"), dict) else None
-    if monthly and monthly.get("high") is not None:
+    if enabled and "monthly" in allowed and monthly and monthly.get("high") is not None:
         out["monthly"] = {"high": _r(monthly.get("high")), "low": _r(monthly.get("low")),
                           "label": "Previous Month", "available": True}
-    else:
-        out["monthly"] = {"high": None, "low": None, "label": "Previous Month", "available": False}
     return out
 
 
@@ -778,10 +800,15 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
     else:
         s_ok = s_ok and bool(cfg.get("show_swing_bos", True) or (swing.get("last_event") or {}).get("type") != "BOS")
     se = swing.get("last_event") or {}
+    if not bool(cfg.get("swing_structure", True)):
+        s_ok = True
+        s_detail = "Swing structure module disabled (neutral)."
+    else:
+        s_detail = (f"15m/HTF trend {swing.get('trend', 'neutral')}; last {se.get('type', '—')} "
+                    f"{se.get('bias', '—')} at {_r(se.get('level'), 2) or '—'}.")
     checks.append({
-        "name": "swing_structure", "label": "Swing structure", "ok": bool(s_ok), "weight": 16,
-        "detail": f"15m/HTF trend {swing.get('trend', 'neutral')}; last {se.get('type', '—')} "
-                  f"{se.get('bias', '—')} at {_r(se.get('level'), 2) or '—'}.",
+        "name": "swing_structure", "label": "Swing structure", "ok": bool(s_ok), "weight": _weight(cfg, "swing_structure", 16),
+        "detail": s_detail,
     })
 
     # 2. Internal structure
@@ -789,16 +816,21 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
     i_ok = internal.get("trend") == side or (
         _event_recent(ie, last_t, internal_win) and ie.get("bias") == side
     )
+    if not bool(cfg.get("internal_structure", True)):
+        i_ok = True
+        i_detail = "Internal structure module disabled (neutral)."
+    else:
+        i_detail = (f"5m/primary trend {internal.get('trend', 'neutral')}; last {ie.get('type', '—')} "
+                    f"{ie.get('bias', '—')} at {_r(ie.get('level'), 2) or '—'}.")
     checks.append({
-        "name": "internal_structure", "label": "Internal structure", "ok": bool(i_ok), "weight": 14,
-        "detail": f"5m/primary trend {internal.get('trend', 'neutral')}; last {ie.get('type', '—')} "
-                  f"{ie.get('bias', '—')} at {_r(ie.get('level'), 2) or '—'}.",
+        "name": "internal_structure", "label": "Internal structure", "ok": bool(i_ok), "weight": _weight(cfg, "internal_structure", 14),
+        "detail": i_detail,
     })
 
     # 3. Coloured candles / trend
     ct = analysis.get("colored_trend")
     checks.append({
-        "name": "colored_candles", "label": "Coloured trend", "ok": ct == side, "weight": 6,
+        "name": "colored_candles", "label": "Coloured trend", "ok": ct == side, "weight": _weight(cfg, "colored_candles", 6),
         "detail": f"Structure-coloured candle trend is {ct}.",
     })
 
@@ -807,7 +839,7 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
         p_ok = bool(pd.get("long_favorable" if side == "bullish" else "short_favorable"))
         checks.append({
             "name": "premium_discount", "label": "Premium / discount",
-            "ok": p_ok, "weight": 12,
+            "ok": p_ok, "weight": _weight(cfg, "premium_discount", 12),
             "detail": f"Spot {spot:.2f} in {pd.get('zone')} ({_f(pd.get('position_pct')) * 100:.1f}% of major range "
                       f"{pd.get('range_low')}–{pd.get('range_high')}, EQ {pd.get('equilibrium')}); "
                       f"short-term leg {pd.get('short_term_zone')} "
@@ -815,32 +847,42 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
         })
     else:
         checks.append({"name": "premium_discount", "label": "Premium / discount", "ok": True,
-                       "weight": 12, "detail": "Premium/discount zone module disabled."})
+                       "weight": _weight(cfg, "premium_discount", 12), "detail": "Premium/discount zone module disabled."})
 
     # 5. Order block
     ob, ob_near = _nearest_ob(all_obs, side, spot, atr)
-    # _nearest_ob already rejects blocks outside the ATR proximity window; any
-    # returned block is a realistic nearby confluence zone.
-    ob_ok = bool(ob is not None)
-    detail = ("No active order block near price." if ob is None else
-              f"Active {ob.get('kind')} {ob.get('bias')} OB {ob.get('low')}–{ob.get('high')} nearby "
-              f"({ob.get('age_bars')} bars old, {'inside/near zone' if ob_near else 'approaching zone'}, "
-              f"touched={bool(ob.get('touched'))}).")
-    checks.append({"name": "order_block", "label": "Order block", "ok": ob_ok, "weight": 18, "detail": detail})
+    ob_enabled = bool(cfg.get("internal_order_blocks", True)) or bool(cfg.get("swing_order_blocks", True))
+    if not ob_enabled:
+        ob_ok = True
+        detail = "Order block module disabled (neutral)."
+    else:
+        # _nearest_ob already rejects blocks outside the ATR proximity window.
+        ob_ok = bool(ob is not None)
+        detail = ("No active order block near price." if ob is None else
+                  f"Active {ob.get('kind')} {ob.get('bias')} OB {ob.get('low')}–{ob.get('high')} nearby "
+                  f"({ob.get('age_bars')} bars old, {'inside/near zone' if ob_near else 'approaching zone'}, "
+                  f"touched={bool(ob.get('touched'))}).")
+    checks.append({"name": "order_block", "label": "Order block", "ok": ob_ok, "weight": _weight(cfg, "order_block", 18), "detail": detail})
 
     # 6. Fair value gap
     fvg, fvg_near = _nearest_fvg(fvgs, side, spot, atr)
-    # _nearest_fvg already enforces the proximity window.
-    fvg_ok = bool(fvg is not None)
-    detail = ("No active fair value gap near price." if fvg is None else
-              f"Active {fvg.get('bias')} FVG {fvg.get('low')}–{fvg.get('high')} nearby "
-              f"({fvg.get('age_bars')} bars old, {'inside/near zone' if fvg_near else 'approaching zone'}, "
-              f"touched={bool(fvg.get('touched'))}).")
-    checks.append({"name": "fair_value_gap", "label": "Fair value gap", "ok": fvg_ok, "weight": 12, "detail": detail})
+    if not bool(cfg.get("fvg", True)):
+        fvg_ok = True
+        detail = "Fair value gap module disabled (neutral)."
+    else:
+        # _nearest_fvg already enforces the proximity window.
+        fvg_ok = bool(fvg is not None)
+        detail = ("No active fair value gap near price." if fvg is None else
+                  f"Active {fvg.get('bias')} FVG {fvg.get('low')}–{fvg.get('high')} nearby "
+                  f"({fvg.get('age_bars')} bars old, {'inside/near zone' if fvg_near else 'approaching zone'}, "
+                  f"touched={bool(fvg.get('touched'))}).")
+    checks.append({"name": "fair_value_gap", "label": "Fair value gap", "ok": fvg_ok, "weight": _weight(cfg, "fair_value_gap", 12), "detail": detail})
 
     # 7. Equal highs / lows / liquidity. If no equal levels exist the module
     # is neutral; it only penalises opposing liquidity sitting right overhead.
-    if side == "bullish":
+    if not bool(cfg.get("equal_highs_lows", True)):
+        liq_ok, liq_detail, best_eq = True, "Equal highs/lows module disabled (neutral).", None
+    elif side == "bullish":
         swept = next((x for x in eq_l if x.get("swept_recent")), None)
         broken_h = next((x for x in eq_h if x.get("broken")), None)
         support = next((x for x in reversed(eq_l) if not x.get("broken") and _f(x.get("level")) <= spot + 0.3 * atr), None)
@@ -875,8 +917,9 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
         else:
             liq_ok, liq_detail = True, "No opposing equal-low pool immediately below."
     checks.append({"name": "equal_highs_lows", "label": "Equal highs / lows", "ok": bool(liq_ok),
-                   "weight": 5, "detail": liq_detail})
-    best_eq = (swept or support or broken_h or overhead) if side == "bullish" else (swept or resistance or broken_l or below)
+                   "weight": _weight(cfg, "equal_highs_lows", 5), "detail": liq_detail})
+    if bool(cfg.get("equal_highs_lows", True)):
+        best_eq = (swept or support or broken_h or overhead) if side == "bullish" else (swept or resistance or broken_l or below)
 
     # 8. MTF highs/lows: reward a defended/breakout level, and penalise price
     # pressing straight into an opposing daily/weekly/monthly level.
@@ -912,18 +955,22 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
             dist_against = spot - lo
             if dist_against > 0 and dist_against <= 0.5 * atr:
                 closest_against = min(closest_against, dist_against) if closest_against is not None else dist_against
-    if not any(bool((mtf.get(k) or {}).get("available")) for k in ("daily", "weekly", "monthly")):
-        mtf_ok = False
-    elif closest_against is not None and not mtf_boost:
-        mtf_ok = False
-    detail = ("Levels: " + (", ".join(mtf_parts) if mtf_parts else "daily/weekly/monthly unavailable"))
-    if mtf_boost:
-        detail += ". Price defended/broke a key MTF level."
-    elif closest_against is not None:
-        detail += f". Opposing MTF level only {closest_against:.1f} pts away."
+    if not bool(cfg.get("mtf_highs_lows", True)):
+        mtf_ok = True
+        detail = "MTF highs/lows module disabled (neutral)."
     else:
-        detail += ". Clear room from opposing MTF levels."
-    checks.append({"name": "mtf_levels", "label": "MTF highs/lows", "ok": bool(mtf_ok), "weight": 9,
+        if not any(bool((mtf.get(k) or {}).get("available")) for k in ("daily", "weekly", "monthly")):
+            mtf_ok = False
+        elif closest_against is not None and not mtf_boost:
+            mtf_ok = False
+        detail = ("Levels: " + (", ".join(mtf_parts) if mtf_parts else "daily/weekly/monthly unavailable"))
+        if mtf_boost:
+            detail += ". Price defended/broke a key MTF level."
+        elif closest_against is not None:
+            detail += f". Opposing MTF level only {closest_against:.1f} pts away."
+        else:
+            detail += ". Clear room from opposing MTF levels."
+    checks.append({"name": "mtf_levels", "label": "MTF highs/lows", "ok": bool(mtf_ok), "weight": _weight(cfg, "mtf_levels", 9),
                    "detail": detail})
 
     # 9. Structural room / R:R (generic pre-check; exact gate is per setup)
@@ -960,13 +1007,13 @@ def _fx_side_checks(side: str, analysis: dict[str, Any], cfg: dict[str, Any]) ->
         if room > 1e5:
             room = max(atr * 3.0, 1.0)
     room_ok = room >= max(atr * 0.5 * rr_min, 1.0)
-    checks.append({"name": "risk_reward_room", "label": "R:R room", "ok": bool(room_ok), "weight": 8,
+    checks.append({"name": "risk_reward_room", "label": "R:R room", "ok": bool(room_ok), "weight": _weight(cfg, "risk_reward_room", 8),
                    "detail": f"Structural room to next opposing level {room:.1f} pts vs {rr_min:.1f}R minimum."})
 
     total = sum(int(c["weight"]) for c in checks) or 1
     passed = sum(int(c["weight"]) for c in checks if c["ok"])
     score = round(passed / total * 100)
-    tier = "A" if score >= 75 else "B" if score >= 60 else "C" if score >= 45 else "D"
+    tier = _tier_for(score, cfg)
     failed = [c["label"] for c in checks if not c["ok"]]
     return {
         "side": side, "score": int(score), "tier": tier,
@@ -1112,6 +1159,10 @@ def _candidate_set(snap: dict[str, Any], analysis: dict[str, Any], cfg: dict[str
     ):
         if not struct.get("ready"):
             continue
+        if kind == "internal" and not bool(cfg.get("internal_structure", True)):
+            continue
+        if kind == "swing" and not bool(cfg.get("swing_structure", True)):
+            continue
         ev = struct.get("last_event")
         if ev and ev.get("bias") == side and _event_recent(ev, last_t, win):
             level = _f(ev.get("level"))
@@ -1251,7 +1302,11 @@ def _candidate_set(snap: dict[str, Any], analysis: dict[str, Any], cfg: dict[str
             break
 
     # 5. MTF highs/lows rejection / reclaim.
-    for key in ("daily", "weekly", "monthly"):
+    mtf_keys = ("daily", "weekly", "monthly") if bool(cfg.get("mtf_highs_lows", True)) else ()
+    allowed_mtf = set(cfg.get("mtf_include") or ["daily", "weekly", "monthly"])
+    for key in mtf_keys:
+        if key not in allowed_mtf:
+            continue
         lv = mtf.get(key) or {}
         if not lv.get("available"):
             continue
@@ -1723,7 +1778,7 @@ def generate_luxalgo_signal(
     entry_low = round(max(entry * 0.985, 0.05), 2)
     entry_high = round(entry * 1.012, 2)
     score = int(chosen.get("score") or 0)
-    tier = "A" if score >= 75 else "B" if score >= 60 else "C" if score >= 45 else "D"
+    tier = _tier_for(score, cfg)
     validity = (
         f"Valid while Nifty spot holds above the LuxAlgo invalidation {spot_stop:.2f} and structure remains bullish."
         if side == "bullish" else
@@ -1753,7 +1808,7 @@ def generate_luxalgo_signal(
         rationale.append("SMC CONFLUENCE: " + " · ".join(supports) + ".")
     # Store the exact spot stop in setup extra for validity and UI.
     chosen = {**chosen, "extra": {**extra, "spot_sl": round(spot_stop, 2)}}
-    auto_floor = _f(risk.get("advisory_auto_min_quality"), 55.0)
+    auto_floor = _f(cfg.get("auto_min_quality"), 55.0)
     auto_ok = bool(score > auto_floor and tier in {"A", "B"})
     auto_note = (
         f"LuxAlgo SMC confirmed: quality {score} > {auto_floor:g} and tier {tier} (A/B only)."

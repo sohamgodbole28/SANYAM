@@ -102,7 +102,12 @@ def luxalgo_auto_eligibility(signal: dict[str, Any], risk: dict[str, Any]) -> tu
     if str(signal.get("engine_mode") or "sanyam") != "luxalgo":
         return signal_auto_eligibility(signal, risk)
     constraints = signal.get("constraints") or {}
-    raw_min = risk.get("advisory_auto_min_quality") if isinstance(risk, dict) else None
+    # Lux has its own auto-entry floor in its config; fall back to the shared
+    # advisory floor only for older signals that predate the Lux config field.
+    lux_cfg = constraints.get("luxalgo") if isinstance(constraints.get("luxalgo"), dict) else {}
+    raw_min = lux_cfg.get("auto_min_quality") if isinstance(lux_cfg, dict) else None
+    if raw_min is None:
+        raw_min = risk.get("advisory_auto_min_quality") if isinstance(risk, dict) else None
     if raw_min is None:
         raw_min = constraints.get("advisory_auto_min_quality")
     floor = _f(raw_min, DEFAULT_ADVISORY_AUTO_MIN_QUALITY)

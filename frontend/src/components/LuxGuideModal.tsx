@@ -377,7 +377,7 @@ const SECTIONS: GuideSection[] = [
         </GateRow>
         <GateRow n={3} title="Tier & quality floor">
           <Bullet>Tier <b>A or B</b> (always true for confirmed Lux calls with score ≥60).</Bullet>
-          <Bullet>Quality score must be strictly greater than the auto floor setting <b>advisory_auto_min_quality</b> (default <b>55</b>). Current calls are ≥60 so they pass unless you raise that floor above the call score in Settings.</Bullet>
+          <Bullet>Quality score must be strictly greater than the Lux auto-entry floor <b>auto_min_quality</b> in Settings → LuxAlgo SMC (default <b>55</b>). Current calls are ≥60 so they pass unless you raise that floor above the call score.</Bullet>
         </GateRow>
         <GateRow n={4} title="No state change during the scan">
           <Bullet>Engine mode must still be <b>LuxAlgo SMC</b> when execution happens.</Bullet>
@@ -440,6 +440,53 @@ const SECTIONS: GuideSection[] = [
           <Bullet>Active order blocks (low & high), active FVG midpoints, equal highs/lows.</Bullet>
           <Bullet>Toggle all SMC levels with the <b>SMC LEVELS</b> chip above the chart. Sanyam pivots/EMA/VWAP/OI overlays are hidden in Lux mode.</Bullet>
         </Card>
+      </div>
+    ),
+  },
+  {
+    id: "settings",
+    title: "Settings & tuning",
+    subtitle: "Every LuxAlgo parameter and minimum level is adjustable",
+    icon: <ShieldCheck size={14} />,
+    body: (
+      <div className="space-y-3">
+        <Card title="Where to edit" tone="sky">
+          <Bullet>Open <b>Settings → LuxAlgo SMC</b> (the Strategy &amp; Risk tab becomes the LuxAlgo SMC tab while Lux mode is active). Sanyam’s profile and scalp controls are hidden and untouched.</Bullet>
+          <Bullet>All Lux settings are saved under <b>settings.engine.luxalgo</b> in the local SQLite DB; click <b>Save settings</b> and the app re-scans with the new rules.</Bullet>
+          <Bullet><b>Reset Lux defaults</b> restores every Lux engine parameter to defaults. Sanyam settings, secrets, tokens and history are never changed.</Bullet>
+          <Bullet>Shared paper risk limits in that tab are shared with Sanyam paper sizing, while the decision engines remain independent.</Bullet>
+        </Card>
+        <Card title="Call & auto-trade minimum levels">
+          <Bullet><b>min_confidence</b> — minimum final score for a call (default 60).</Bullet>
+          <Bullet><b>min_confluence_checks</b> — minimum passing checks out of 9 (default 2); <b>confluence_filter</b> toggles this gate.</Bullet>
+          <Bullet><b>tier_a_min / tier_b_min / tier_c_min</b> — tier cutoffs (defaults 75 / 60 / 45). Calls need tier A or B at/above call floor.</Bullet>
+          <Bullet><b>auto_min_quality</b> — Lux autonomous paper floor (default 55, strict &gt;), independent of Sanyam’s advisory floor.</Bullet>
+          <Bullet><b>min_rr</b> internal minimum R:R (default 2.0) and <b>swing_min_rr</b> swing minimum R:R (default 3.0), enforced on net P&amp;L after charges.</Bullet>
+        </Card>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+          <Card title="Confluence weights">
+            <Bullet>All nine checks are editable: swing structure, internal structure, coloured candles, premium/discount, order block, fair value gap, equal highs/lows, MTF levels, R:R room.</Bullet>
+            <Bullet>Default weights are 16 / 14 / 6 / 12 / 18 / 12 / 5 / 9 / 8 = 100. The score is normalised by the current total, so changing weights rescales the 0–100 score.</Bullet>
+            <Bullet>Use <b>Reset weights</b> to restore defaults.</Bullet>
+          </Card>
+          <Card title="Structure, timing &amp; entry windows">
+            <Bullet><b>timeframe</b> (default 5m), <b>htf</b> swing timeframe (default 15m), <b>internal_length</b> (2), <b>swing_length</b> (3), <b>atr_period</b> (14), <b>event_recent_bars</b> (4).</Bullet>
+            <Bullet>Structure module switches: internal/swing structure, internal/swing BOS, internal/swing CHoCH.</Bullet>
+            <Bullet><b>entry_windows</b> — add/remove/edit multiple IST start–end windows (default 09:25–15:20).</Bullet>
+          </Card>
+          <Card title="Order blocks, FVG &amp; liquidity">
+            <Bullet><b>OB:</b> internal/swing order-block toggles, <b>swing_order_blocks_max</b> (3), <b>ob_filter</b> (ATR / cumulative mean range), <b>ob_atr_min</b> (0.35), <b>ob_mitigation</b> (high/low or close), <b>ob_max_age_bars</b> (60).</Bullet>
+            <Bullet><b>FVG:</b> module on/off, <b>fvg_auto_threshold</b>, <b>fvg_atr_min</b> (0.20), <b>fvg_extend_bars</b> (1).</Bullet>
+            <Bullet><b>Equal highs/lows:</b> module on/off, <b>equal_bar_confirm</b> (5), <b>equal_sensitivity</b> (0.15).</Bullet>
+            <Bullet>Disabled modules count as neutral checks, so they do not sabotage the confluence score.</Bullet>
+          </Card>
+          <Card title="MTF, zones, geometry &amp; contract">
+            <Bullet><b>MTF</b> module on/off and include checkboxes daily / weekly / monthly; <b>premium_discount</b> module on/off.</Bullet>
+            <Bullet><b>mode</b> day/swing; <b>min_stop_atr</b> (0.35), <b>max_stop_atr</b> (2.6), <b>max_stop_points</b> (60).</Bullet>
+            <Bullet><b>max_spread_pct</b> (1.5), <b>min_premium</b> (₹55), <b>delta_min</b> (0.45), <b>delta_max</b> (0.70), <b>target_expiry_itm_after</b> (13:00).</Bullet>
+            <Bullet><b>Shared paper risk:</b> capital, budget, max loss/trade, daily max loss, max open positions, max lots (Lux), max trades/day, max consecutive losses.</Bullet>
+          </Card>
+        </div>
       </div>
     ),
   },

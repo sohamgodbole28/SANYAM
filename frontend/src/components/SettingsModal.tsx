@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  AlertTriangle, Bot, Check, Database, KeyRound, Loader2, PlugZap, RefreshCw, RotateCcw,
+  Activity, AlertTriangle, Bot, Check, Database, KeyRound, Loader2, PlugZap, RefreshCw, RotateCcw,
   Save, Settings2, ShieldCheck, X, XCircle,
 } from "lucide-react";
 import clsx from "clsx";
@@ -10,6 +10,7 @@ import { useStore } from "@/lib/store";
 import { api } from "@/lib/api";
 import { activePreset, PRESETS } from "@/lib/presets";
 import { Chip, SectionTitle, Spinner, Tip } from "./ui/Bits";
+import LuxSettingsPanel from "./LuxSettingsPanel";
 
 function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v));
@@ -62,8 +63,9 @@ export default function SettingsModal() {
   const {
     settingsOpen, setSettingsOpen, settings, saveSettings, fetchState, snapshot,
     resetDaily, upstoxLoginUrl, testUpstox, chainArchive, fetchChainArchive, captureChain, applyPreset,
-    providers, fetchProviders, testAI, listModels, settingsTab, setSettingsTab,
+    providers, fetchProviders, testAI, listModels, settingsTab, setSettingsTab, engineMode,
   } = useStore();
+  const isLuxSettings = engineMode === "luxalgo";
   const [tab, setTabState] = useState<"strategy" | "data" | "persona" | "paper" | "update">("strategy");
   const setTab = (t: any) => { setTabState(t); setSettingsTab(t); };
   const [draft, setDraft] = useState<any>(null);
@@ -84,8 +86,11 @@ export default function SettingsModal() {
   const draftInitialized = useRef(false);
 
   useEffect(() => {
-    if (settingsOpen) setTabState(settingsTab || "strategy");
-  }, [settingsOpen, settingsTab]);
+    if (settingsOpen) {
+      const wanted = isLuxSettings && settingsTab === "persona" ? "strategy" : (settingsTab || "strategy");
+      setTabState(wanted);
+    }
+  }, [settingsOpen, settingsTab, isLuxSettings]);
 
   useEffect(() => {
     if (settingsOpen && settings && !draftInitialized.current) {
@@ -244,36 +249,49 @@ export default function SettingsModal() {
 
   async function save() {
     setSaving(true);
-    const ok = await saveSettings({ risk: draft.risk, broker: draft.broker, ui: draft.ui, persona: draft.persona });
+    const payload: any = { risk: draft.risk, broker: draft.broker, ui: draft.ui, persona: draft.persona };
+    if (engineMode === "luxalgo") {
+      payload.engine = { ...(draft.engine || {}), mode: "luxalgo" };
+    }
+    const ok = await saveSettings(payload);
     setSaving(false);
     if (ok) {
       setSettingsOpen(false);
-      fetchState({ silent: true });
+      await fetchState({ silent: true });
+      if (engineMode === "luxalgo" && !useStore.getState().scanning) {
+        await useStore.getState().scan(false, true);
+      }
     }
   }
 
+  const tabs: { id: string; label: string; icon: any }[] = [
+    {
+      id: "strategy",
+      label: isLuxSettings ? "LuxAlgo SMC" : "Strategy & Risk",
+      icon: isLuxSettings ? <Activity size={12} /> : <ShieldCheck size={12} />,
+    },
+    { id: "data", label: "Data & Feed", icon: <Database size={12} /> },
+    ...(isLuxSettings ? [] : [{ id: "persona", label: "Persona", icon: <Bot size={12} /> }]),
+    { id: "paper", label: "Paper & Alerts", icon: <KeyRound size={12} /> },
+    { id: "update", label: "App Update", icon: <RefreshCw size={12} /> },
+  ];
+
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/70 backdrop-blur-sm p-4 md:p-8 overflow-y-auto" onMouseDown={(e) => { if (e.target === e.currentTarget) setSettingsOpen(false); }}>
-      <div className="w-full max-w-[820px] rounded-xl border border-[var(--color-line2)] bg-[#111114] shadow-2xl">
+      <div className={clsx("w-full rounded-xl border border-[var(--color-line2)] bg-[var(--color-panel)] shadow-2xl", isLuxSettings ? "max-w-[1020px]" : "max-w-[820px]")}>
         <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--color-line)]">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-md bg-[#1e1e24] border border-[var(--color-line)] flex items-center justify-center"><Settings2 size={15} className="text-[var(--color-gold)]" /></div>
             <div>
               <div className="display text-[22px] leading-none">Settings</div>
-              <div className="text-[10.5px] text-[var(--color-dim)] mt-1">Profile, scalp engine, risk, feed and paper controls.</div>
+              <div className="text-[10.5px] text-[var(--color-dim)] mt-1">{isLuxSettings ? "LuxAlgo SMC parameters, confluence minimums, contract filters, risk, feed and paper controls." : "Profile, scalp engine, risk, feed and paper controls."}</div>
             </div>
           </div>
           <button className="btn btn-ghost !p-1.5" onClick={() => setSettingsOpen(false)} aria-label="Close settings"><X size={16} /></button>
         </div>
 
         <div className="flex items-center gap-1 px-4 pt-2 border-b border-[var(--color-line)]">
-          {[
-            { id: "strategy", label: "Strategy & Risk", icon: <ShieldCheck size={12} /> },
-            { id: "data", label: "Data & Feed", icon: <Database size={12} /> },
-            { id: "persona", label: "Persona", icon: <Bot size={12} /> },
-            { id: "paper", label: "Paper & Alerts", icon: <KeyRound size={12} /> },
-            { id: "update", label: "App Update", icon: <RefreshCw size={12} /> },
-          ].map((t) => (
+          {tabs.map((t) => (
             <button key={t.id} onClick={() => setTab(t.id as any)} className={clsx("px-3 py-2 text-[11.5px] font-semibold flex items-center gap-1.5 border-b-2", tab === t.id ? "text-[var(--color-fg)] border-[var(--color-gold)]" : "text-[var(--color-dim)] border-transparent")}>
               {t.icon}{t.label}
             </button>
@@ -281,7 +299,10 @@ export default function SettingsModal() {
         </div>
 
         <div className="p-4 max-h-[calc(100vh-220px)] overflow-y-auto">
-          {tab === "strategy" && (
+          {tab === "strategy" && isLuxSettings && (
+            <LuxSettingsPanel draft={draft} setDraft={setDraft} />
+          )}
+          {tab === "strategy" && !isLuxSettings && (
             <div className="space-y-3">
               <div className="rounded-lg border border-[var(--color-line)] bg-[#17171b] p-3">
                 <div className="flex items-center justify-between gap-2">
