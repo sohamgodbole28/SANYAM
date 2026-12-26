@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Activity, ChevronDown, History, Lock, RefreshCw, Settings, Sparkles, Target, Wallet } from "lucide-react";
+import { Activity, BookOpen, ChevronDown, History, Lock, RefreshCw, Settings, Sparkles, Target, Wallet } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
@@ -13,7 +13,7 @@ export default function MinimalHeader() {
   const {
     snapshot, view, setView, setSettingsOpen, scan, scanning,
     daily, settings, lockDay, resetDaily, setFastScan, applyPreset, applyTradePlan, setSmallTarget,
-    engineMode, setEngineMode, engineSwitching,
+    engineMode, setEngineMode, engineSwitching, setGuideOpen,
   } = useStore();
   const [presetOpen, setPresetOpen] = useState(false);
   const spot = snapshot?.spot;
@@ -313,6 +313,18 @@ export default function MinimalHeader() {
         <button className="btn !px-2 !py-1.5 md:!px-3 md:!py-2 !text-[10.5px] md:!text-[11px]" onClick={() => scan(true)} disabled={scanning} title="Run a fresh scan with the active profile.">
           <RefreshCw size={11} className={scanning ? "animate-spin" : ""} /> <span className="hidden sm:inline">{scanning ? "Reading" : "Refresh"}</span>
         </button>
+        {engineMode === "luxalgo" && (
+          <Tip side="bottom" text="Open the LuxAlgo SMC user guide: all metrics, confluence checks, call eligibility and auto-trade conditions.">
+            <button
+              type="button"
+              onClick={() => setGuideOpen(true)}
+              className="btn !px-2 !py-1.5 md:!px-2.5 md:!py-2 !text-[10.5px] md:!text-[11px] !border-[#1e4e78] !bg-[#0b2238] !text-[#7dd3fc] hover:!border-[#38bdf8] hover:!text-white"
+              aria-label="Open LuxAlgo SMC guide"
+            >
+              <BookOpen size={12} /> <span className="hidden sm:inline">Guide</span>
+            </button>
+          </Tip>
+        )}
         <button className="btn !px-2 !py-1.5 md:!px-2.5 md:!py-2" onClick={() => setSettingsOpen(true)} aria-label="Settings">
           <Settings size={14} />
         </button>

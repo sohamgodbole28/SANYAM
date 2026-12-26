@@ -106,6 +106,7 @@ interface State {
   engineMode: "sanyam" | "luxalgo";
   engineSwitching: boolean;
   luxalgoAnalysis: any;
+  guideOpen: boolean;
   analytics: AnalyticsData | null;
   replay: ReplayData | null;
   replayMode: boolean;
@@ -202,6 +203,7 @@ interface State {
   setScenario: (v: string) => void;
   setSimTime: (v: string) => void;
   setSettingsOpen: (v: boolean) => void;
+  setGuideOpen: (v: boolean) => void;
   setSettingsTab: (tab: "strategy" | "data" | "persona" | "paper" | "update") => void;
   openSettingsTab: (tab: "strategy" | "data" | "persona" | "paper" | "update") => void;
   setRiskOpen: (v: boolean) => void;
@@ -331,6 +333,7 @@ export const useStore = create<State>()((set, get) => ({
   engineMode: "sanyam",
   engineSwitching: false,
   luxalgoAnalysis: null,
+  guideOpen: false,
   analytics: null,
   replay: null,
   replayMode: false,
@@ -1299,6 +1302,7 @@ export const useStore = create<State>()((set, get) => ({
     get().fetchState({ silent: true });
   },
   setSettingsOpen: (v) => set({ settingsOpen: v }),
+  setGuideOpen: (v) => set({ guideOpen: v }),
   setSettingsTab: (tab) => set({ settingsTab: tab }),
   openSettingsTab: (tab) => set({ settingsTab: tab, settingsOpen: true }),
   setRiskOpen: (v) => set({ riskOpen: v }),

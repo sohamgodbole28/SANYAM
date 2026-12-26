@@ -6,6 +6,7 @@ import MinimalHeader from "@/components/MinimalHeader";
 import ChartPanel from "@/components/ChartPanel";
 import AICallPanel from "@/components/AICallPanel";
 import LuxCallPanel from "@/components/LuxCallPanel";
+import LuxGuideModal from "@/components/LuxGuideModal";
 import PaperWorkspace from "@/components/PaperWorkspace";
 import AutonomousReplay from "@/components/AutonomousReplay";
 import SettingsModal from "@/components/SettingsModal";
@@ -36,6 +37,8 @@ export default function Home() {
   const paperMode = useStore((s) => s.settings?.paper?.mode);
   const instantTrigger = useStore((s) => s.settings?.risk?.decision_trigger === "instant");
   const engineMode = useStore((s) => s.engineMode);
+  const guideOpen = useStore((s) => s.guideOpen);
+  const setGuideOpen = useStore((s) => s.setGuideOpen);
 
   useEffect(() => {
     hydrate();
@@ -116,22 +119,35 @@ export default function Home() {
     <div className={clsx("flex h-screen flex-col overflow-hidden", engineMode === "luxalgo" && "lux-mode")}>
       <MinimalHeader />
       {view === "signals" ? (
-        <main className={clsx(
-          "flex-1 min-h-0 p-2.5 sm:p-3 grid grid-cols-1 min-[1024px]:grid-cols-[minmax(0,1fr)_380px] min-[1024px]:grid-rows-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain min-[1024px]:overflow-hidden",
-          engineMode === "luxalgo" && "min-[1024px]:grid-cols-[minmax(0,1fr)_408px]",
-        )}>
+        engineMode === "luxalgo" ? (
+          <main className="flex-1 min-h-0 p-2.5 sm:p-3 flex flex-col gap-3 overflow-y-auto xl:overflow-hidden">
+            <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(380px,0.92fr)] gap-3 xl:overflow-hidden">
+              <div className="min-h-[380px] xl:min-h-0 min-w-0 overflow-hidden">
+                <ChartPanel minimal />
+              </div>
+              <div className="min-h-[420px] max-h-[680px] xl:min-h-0 xl:max-h-none xl:h-full min-w-0 xl:overflow-hidden">
+                <LuxPanel />
+              </div>
+            </div>
+            <div className="shrink-0 h-[360px] xl:h-[348px] min-h-[330px] overflow-hidden">
+              <LuxCallPanel />
+            </div>
+          </main>
+        ) : (
+        <main className="flex-1 min-h-0 p-2.5 sm:p-3 grid grid-cols-1 min-[1024px]:grid-cols-[minmax(0,1fr)_380px] min-[1024px]:grid-rows-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain min-[1024px]:overflow-hidden">
           <div className="min-w-0 flex flex-col gap-3 min-[1024px]:min-h-0">
-            <div className="h-[52vh] min-h-[360px] max-h-[700px] min-[1024px]:h-auto min-[1024px]:flex-1 min-[1024px]:min-h-[320px]">
+            <div className="h-[56vh] min-h-[420px] max-h-[720px] min-[1024px]:h-auto min-[1024px]:flex-1 min-[1024px]:min-h-[340px]">
               <ChartPanel minimal />
             </div>
-            <div className="shrink-0 min-[1024px]:max-h-[46%] min-[1024px]:overflow-y-auto overscroll-contain">
-              {engineMode === "luxalgo" ? <LuxPanel /> : <PersonaCard />}
+            <div className="shrink-0 min-[1024px]:max-h-[42%] min-[1024px]:overflow-y-auto overscroll-contain">
+              <PersonaCard />
             </div>
           </div>
-          <div className="min-h-0 h-[72vh] min-h-[460px] min-[1024px]:h-auto overflow-hidden">
-            {engineMode === "luxalgo" ? <LuxCallPanel /> : <AICallPanel />}
+          <div className="min-h-0 h-[70vh] min-h-[440px] min-[1024px]:h-auto overflow-hidden">
+            <AICallPanel />
           </div>
         </main>
+        )
       ) : view === "replay" ? (
         <main className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3">
           <AutonomousReplay />
@@ -142,6 +158,7 @@ export default function Home() {
         </main>
       )}
       <SettingsModal />
+      <LuxGuideModal open={guideOpen} onClose={() => setGuideOpen(false)} />
       <CallAlert />
       <CallOfferPopup />
     </div>

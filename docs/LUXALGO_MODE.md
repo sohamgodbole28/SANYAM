@@ -87,11 +87,19 @@ auto-eligible in autonomous paper mode.
 - **Chart**: in Lux mode Sanyam pivots/EMA/VWAP/OI overlays hide; SMC overlay
   draws premium/discount/EQ, daily/weekly/monthly highs/lows, active order
   blocks, FVGs and equal highs/lows. Toggle with `SMC LEVELS`.
-- **Analysis panel**: shows structure, premium/discount gauge, confluence checks
-  with pass/fail reasons, active order blocks, FVGs, equal highs/lows and MTF
-  levels.
-- **Today's Call**: shows LuxAlgo SMC confluence score, rationale, setup and
-  contract. Checklist tab shows Lux-specific metrics and checks.
+- **Signals layout**: in Lux mode the **candle chart and compact tabbed analytics panel sit
+  side by side** on top (Structure / Confluence / Zones & Gaps / MTF tabs), and
+  **Today's Lux Call runs horizontally across the bottom** (call card, confluence,
+  rationale, paper execution columns) with its own internal scroll instead of long page scroll.
+- **Guide button**: top-right **Guide** button in Lux mode opens a sorted user manual modal
+  (metric glossary A–Z, structure, order blocks, FVG/equal liquidity, MTF/premium-discount,
+  confluence checks & weights, call eligibility, auto-trade rules, UI statuses and replay steps).
+- **Analysis panel**: top metrics + premium/discount gauge are always visible; tabbed
+  sections show structure, confluence checks with pass/fail detail, active order blocks/FVGs/equal
+  highs-lows, and MTF levels.
+- **Today's Call**: horizontal panel shows the LuxAlgo SMC confluence score, setup, entry/stop/
+  target plan, checklist, rationale, invalidation and paper controls. A small History toggle
+  shows Lux-only decision history.
 
 Paper mode, daily lock, token status and App Update remain shared and unchanged.
 
