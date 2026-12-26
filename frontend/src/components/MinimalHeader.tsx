@@ -50,7 +50,7 @@ export default function MinimalHeader() {
     ? (snapshot?.meta?.simulated ? "SIM" : feedV3?.connected ? "FEED V3" : "UPSTOX")
     : stale ? "STALE" : delayed ? "DELAYED" : snapshot?.meta?.simulated ? "SIM" : feedV3?.connected ? "FEED V3" : "UPSTOX";
 
-  const engineAccent = engineMode === "luxalgo" ? "#38bdf8" : "#ff6b2c";
+  const engineAccent = engineMode === "luxalgo" ? "#34d399" : "#ff6b2c";
   const tabs = [
     { id: "signals", label: "Signals", icon: <Sparkles size={11} /> },
     { id: "replay", label: "Replay", icon: <History size={11} /> },
@@ -63,7 +63,7 @@ export default function MinimalHeader() {
         <div className="flex items-center gap-2 md:gap-3 min-w-0">
           <div className={clsx(
             "w-8 h-8 md:w-9 md:h-9 rounded-lg border flex items-center justify-center shrink-0",
-            engineMode === "luxalgo" ? "border-[#1e4e78] bg-[#081a2c]" : "border-[#5a3a22] bg-[#17171b]",
+            engineMode === "luxalgo" ? "border-[#2f6f55] bg-[#12241f]" : "border-[#5a3a22] bg-[#17171b]",
           )}>
             <svg viewBox="0 0 32 32" className="w-5 h-5" aria-hidden>
               <circle cx="16" cy="16" r="10" fill="none" stroke={engineAccent} strokeWidth="1.2" opacity="0.95" />
@@ -77,13 +77,13 @@ export default function MinimalHeader() {
               <span className={clsx(
                 "hidden sm:inline-block text-[9px] font-semibold tracking-[0.14em] px-1.5 py-0.5 rounded border",
                 engineMode === "luxalgo"
-                  ? "border-[#38bdf8]/50 text-[#7dd3fc] bg-[#38bdf8]/10"
+                  ? "border-[#34d399]/50 text-[#6ee7b7] bg-[#34d399]/10"
                   : "border-[#ff6b2c]/50 text-[#ff6b2c] bg-[#ff6b2c]/10",
               )}>EXPERIMENTAL</span>
             </div>
             <div className={clsx(
               "hidden sm:block text-[10.5px] tracking-[0.24em] mt-1.5",
-              engineMode === "luxalgo" ? "text-[#7dd3fc]/75" : "text-[var(--color-dim)]",
+              engineMode === "luxalgo" ? "text-[#6ee7b7]/75" : "text-[var(--color-dim)]",
             )}>
               {engineMode === "luxalgo" ? "SMART MONEY CONCEPTS · PAPER ONLY" : "SCALP TERMINAL · PAPER ONLY"}
             </div>
@@ -104,7 +104,7 @@ export default function MinimalHeader() {
                 "rounded-md px-2 py-1 text-[10px] md:text-[10.5px] font-semibold transition-colors disabled:opacity-60",
                 engineMode === "sanyam"
                   ? "bg-[#2a2a32] text-[var(--color-fg)]"
-                  : "text-[#8fa5c0] hover:text-[#e2edf9]",
+                  : "text-[#a3a7b3] hover:text-[#f1f2f5]",
               )}
             >
               SANYAM
@@ -117,8 +117,8 @@ export default function MinimalHeader() {
               className={clsx(
                 "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] md:text-[10.5px] font-semibold transition-colors disabled:opacity-60",
                 engineMode === "luxalgo"
-                  ? "bg-[#38bdf8] text-[#04111f] shadow-[0_0_18px_-6px_rgba(56,189,248,0.8)]"
-                  : "text-[var(--color-dim)] hover:text-[#7dd3fc]",
+                  ? "bg-[#34d399] text-[#06120d] shadow-[0_0_18px_-6px_rgba(56,189,248,0.8)]"
+                  : "text-[var(--color-dim)] hover:text-[#6ee7b7]",
               )}
             >
               <Activity size={10} /> LUXALGO SMC
@@ -318,7 +318,7 @@ export default function MinimalHeader() {
             <button
               type="button"
               onClick={() => setGuideOpen(true)}
-              className="btn !px-2 !py-1.5 md:!px-2.5 md:!py-2 !text-[10.5px] md:!text-[11px] !border-[#1e4e78] !bg-[#0b2238] !text-[#7dd3fc] hover:!border-[#38bdf8] hover:!text-white"
+              className="btn !px-2 !py-1.5 md:!px-2.5 md:!py-2 !text-[10.5px] md:!text-[11px] !border-[#2f6f55] !bg-[#12241f] !text-[#6ee7b7] hover:!border-[#34d399] hover:!text-white"
               aria-label="Open LuxAlgo SMC guide"
             >
               <BookOpen size={12} /> <span className="hidden sm:inline">Guide</span>

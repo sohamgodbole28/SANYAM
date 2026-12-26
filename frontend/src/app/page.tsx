@@ -120,16 +120,16 @@ export default function Home() {
       <MinimalHeader />
       {view === "signals" ? (
         engineMode === "luxalgo" ? (
-          <main className="flex-1 min-h-0 p-2.5 sm:p-3 flex flex-col gap-3 overflow-y-auto xl:overflow-hidden">
-            <div className="flex-1 min-h-0 grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(380px,0.92fr)] gap-3 xl:overflow-hidden">
-              <div className="min-h-[380px] xl:min-h-0 min-w-0 overflow-hidden">
+          <main className="flex-1 min-h-0 p-2.5 sm:p-3 flex flex-col gap-3 overflow-y-auto overscroll-contain">
+            <div className="flex-1 min-h-[420px] xl:min-h-[360px] grid grid-cols-1 xl:grid-cols-[minmax(0,1.3fr)_minmax(380px,0.92fr)] xl:grid-rows-[minmax(0,1fr)] gap-3">
+              <div className="h-[48vh] min-h-[360px] xl:h-full xl:min-h-0 min-w-0 overflow-hidden">
                 <ChartPanel minimal />
               </div>
-              <div className="min-h-[420px] max-h-[680px] xl:min-h-0 xl:max-h-none xl:h-full min-w-0 xl:overflow-hidden">
+              <div className="h-[540px] max-h-[72vh] xl:h-full xl:max-h-none xl:min-h-0 min-w-0 overflow-hidden">
                 <LuxPanel />
               </div>
             </div>
-            <div className="shrink-0 h-[360px] xl:h-[348px] min-h-[330px] overflow-hidden">
+            <div className="shrink-0 h-[380px] xl:h-[348px] min-h-[340px] overflow-hidden">
               <LuxCallPanel />
             </div>
           </main>

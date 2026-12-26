@@ -16,13 +16,13 @@ type GuideSection = {
 };
 
 function Card({ title, children, tone = "slate" }: { title?: string; children: ReactNode; tone?: "slate" | "sky" | "amber" | "green" }) {
-  const border = tone === "sky" ? "border-[#1e4e78] bg-[#0b2238]"
+  const border = tone === "sky" ? "border-[#2f6f55] bg-[#12241f]"
     : tone === "amber" ? "border-amber-800/60 bg-amber-950/25"
       : tone === "green" ? "border-emerald-800/60 bg-emerald-950/20"
-        : "border-[#1d3554] bg-[#0a1526]";
+        : "border-[#30323a] bg-[#15161a]";
   return (
     <div className={clsx("rounded-xl border p-3", border)}>
-      {title && <div className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#7dd3fc]">{title}</div>}
+      {title && <div className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#6ee7b7]">{title}</div>}
       {children}
     </div>
   );
@@ -30,8 +30,8 @@ function Card({ title, children, tone = "slate" }: { title?: string; children: R
 
 function Bullet({ children }: { children: ReactNode }) {
   return (
-    <div className="flex gap-2 text-[11.5px] leading-relaxed text-slate-300">
-      <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#38bdf8]" />
+    <div className="flex gap-2 text-[12px] leading-relaxed text-zinc-300">
+      <span className="mt-[7px] h-1 w-1 shrink-0 rounded-full bg-[#34d399]" />
       <span>{children}</span>
     </div>
   );
@@ -39,12 +39,12 @@ function Bullet({ children }: { children: ReactNode }) {
 
 function GateRow({ n, title, children }: { n: number | string; title: string; children: ReactNode }) {
   return (
-    <div className="rounded-xl border border-[#1d3554] bg-[#0a1526] p-3">
+    <div className="rounded-xl border border-[#30323a] bg-[#15161a] p-3">
       <div className="flex items-start gap-2.5">
-        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#1e4e78] bg-[#0b2238] text-[9.5px] font-bold text-[#7dd3fc] num">{n}</span>
+        <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-[#2f6f55] bg-[#12241f] text-[10.5px] font-bold text-[#6ee7b7] num">{n}</span>
         <div className="min-w-0">
-          <div className="text-[11.5px] font-semibold text-white">{title}</div>
-          <div className="mt-1 space-y-1 text-[11px] leading-relaxed text-[#9bb0c9]">{children}</div>
+          <div className="text-[12px] font-semibold text-white">{title}</div>
+          <div className="mt-1 space-y-1 text-[11.5px] leading-relaxed text-[#c4c7cf]">{children}</div>
         </div>
       </div>
     </div>
@@ -91,7 +91,7 @@ const SECTIONS: GuideSection[] = [
     body: (
       <div className="space-y-3">
         <Card title="Mode overview" tone="sky">
-          <p className="text-[11.5px] leading-relaxed text-slate-200">
+          <p className="text-[12px] leading-relaxed text-zinc-200">
             LuxAlgo SMC is a completely separate decision engine from Sanyam. When the header toggle says <b>LUXALGO SMC</b>, the Sanyam pivot/EMA/VWAP scalping engine, its AI layer and its persona are paused. Lux calls come only from Smart Money Concepts: structure, order blocks, fair value gaps, equal highs/lows, MTF levels, premium/discount zones and net R:R.
           </p>
         </Card>
@@ -110,7 +110,7 @@ const SECTIONS: GuideSection[] = [
           </Card>
         </div>
         <Card title="Suggested reading order" tone="green">
-          <p className="text-[11.5px] leading-relaxed text-slate-300">
+          <p className="text-[12px] leading-relaxed text-zinc-300">
             New to SMC? Read <b>Metric glossary</b> → <b>Market structure</b> → <b>Order blocks</b> → <b>FVG &amp; equal liquidity</b> → <b>MTF &amp; premium/discount</b> → <b>Confluence checks</b> → <b>Call eligibility</b> → <b>Auto paper trading</b>. Use the left list (or the Previous / Next buttons) to move through the manual.
           </p>
         </Card>
@@ -125,11 +125,11 @@ const SECTIONS: GuideSection[] = [
     body: (
       <div className="space-y-3">
         <Card title="Alphabetical reference">
-          <div className="divide-y divide-[#1d3554]">
+          <div className="divide-y divide-[#30323a]">
             {METRICS.map(([term, desc]) => (
               <div key={term} className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-1 sm:gap-3 py-2">
-                <div className="text-[11.5px] font-bold text-[#bae6fd]">{term}</div>
-                <div className="text-[11px] leading-relaxed text-[#9bb0c9]">{desc}</div>
+                <div className="text-[12px] font-bold text-[#a7f3d0]">{term}</div>
+                <div className="text-[11.5px] leading-relaxed text-[#c4c7cf]">{desc}</div>
               </div>
             ))}
           </div>
@@ -146,12 +146,12 @@ const SECTIONS: GuideSection[] = [
       <div className="space-y-3">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
           <Card title="Internal structure · 5m">
-            <p className="text-[11.5px] leading-relaxed text-slate-300">
+            <p className="text-[12px] leading-relaxed text-zinc-300">
               Tracks minor 5m swing highs/lows. A close above the last confirmed internal swing high is an internal BOS (if already bullish) or CHoCH (if prior trend was bearish/neutral). Faster, used for earlier entries.
             </p>
           </Card>
           <Card title="Swing structure · 15m">
-            <p className="text-[11.5px] leading-relaxed text-slate-300">
+            <p className="text-[12px] leading-relaxed text-zinc-300">
               Tracks major 15m swings. This is the primary directional bias and produces higher-quality continuation/reversal signals. Swing setups require the stricter 3R target.
             </p>
           </Card>
@@ -180,7 +180,7 @@ const SECTIONS: GuideSection[] = [
     body: (
       <div className="space-y-3">
         <Card title="Definition">
-          <p className="text-[11.5px] leading-relaxed text-slate-300">
+          <p className="text-[12px] leading-relaxed text-zinc-300">
             When structure breaks, the <b>last opposing candle before the break</b> becomes an order block: a bearish candle before a bullish break = bullish OB; a bullish candle before a bearish break = bearish OB. The zone is the candle&apos;s high–low.
           </p>
         </Card>
@@ -199,7 +199,7 @@ const SECTIONS: GuideSection[] = [
           </Card>
         </div>
         <Card title="Reading the OB list" tone="amber">
-          <p className="text-[11px] leading-relaxed text-slate-300">
+          <p className="text-[11.5px] leading-relaxed text-zinc-300">
             Active = not invalidated. <b>retested</b> means price has revisited the zone. <b>N bars</b> is the age since the block formed. An OB with a mitigation break is removed from the active list.
           </p>
         </Card>
@@ -251,7 +251,7 @@ const SECTIONS: GuideSection[] = [
           <Bullet>Correct-side location contributes 12 confluence points.</Bullet>
         </Card>
         <Card title="ATR" tone="sky">
-          <p className="text-[11.5px] leading-relaxed text-slate-300">
+          <p className="text-[12px] leading-relaxed text-zinc-300">
             ATR is the volatility ruler for the engine. It filters small OBs/FVGs, bounds structural stops (0.35 ATR to 2.6 ATR), sets proximity buffers for retests and measures structural room for R:R.
           </p>
         </Card>
@@ -266,13 +266,13 @@ const SECTIONS: GuideSection[] = [
     body: (
       <div className="space-y-3">
         <Card title="How the score works" tone="sky">
-          <p className="text-[11.5px] leading-relaxed text-slate-200">
+          <p className="text-[12px] leading-relaxed text-zinc-200">
             Each side (bullish CE / bearish PE) is scored independently out of 100. A setup call needs at least <b>3 passing checks</b> and a final candidate score <b>≥ 70</b>. Candidate score = side confluence score + setup bonus (CHoCH / BOS / OB / sweep / FVG / MTF) minus a chase penalty, capped at 98.
           </p>
         </Card>
-        <div className="overflow-x-auto rounded-xl border border-[#1d3554]">
-          <table className="w-full text-left text-[11px]">
-            <thead className="bg-[#0b2238] text-[9.5px] uppercase tracking-[0.09em] text-[#8fa5c0]">
+        <div className="overflow-x-auto rounded-xl border border-[#30323a]">
+          <table className="w-full text-left text-[11.5px]">
+            <thead className="bg-[#12241f] text-[10.5px] uppercase tracking-[0.09em] text-[#a3a7b3]">
               <tr>
                 <th className="px-3 py-2">#</th>
                 <th className="px-3 py-2">Check</th>
@@ -280,13 +280,13 @@ const SECTIONS: GuideSection[] = [
                 <th className="px-3 py-2">What passes</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#1d3554] bg-[#0a1526]">
+            <tbody className="divide-y divide-[#30323a] bg-[#15161a]">
               {CONFLUENCE_ROWS.map(([n, name, weight, desc]) => (
                 <tr key={n}>
-                  <td className="px-3 py-2 num text-[#7dd3fc]">{n}</td>
-                  <td className="px-3 py-2 font-semibold text-slate-100">{name}</td>
-                  <td className="px-3 py-2 text-right num text-[#bae6fd]">{weight}</td>
-                  <td className="px-3 py-2 leading-relaxed text-[#9bb0c9]">{desc}</td>
+                  <td className="px-3 py-2 num text-[#6ee7b7]">{n}</td>
+                  <td className="px-3 py-2 font-semibold text-zinc-100">{name}</td>
+                  <td className="px-3 py-2 text-right num text-[#a7f3d0]">{weight}</td>
+                  <td className="px-3 py-2 leading-relaxed text-[#c4c7cf]">{desc}</td>
                 </tr>
               ))}
             </tbody>
@@ -298,7 +298,7 @@ const SECTIONS: GuideSection[] = [
             <Bullet><b>B:</b> score ≥ 65</Bullet>
             <Bullet><b>C:</b> score ≥ 50</Bullet>
             <Bullet><b>D:</b> below 50</Bullet>
-            <p className="mt-2 text-[11px] text-[#9bb0c9]">Because calls require score ≥70, issued Lux calls are always tier A or B.</p>
+            <p className="mt-2 text-[11.5px] text-[#c4c7cf]">Because calls require score ≥70, issued Lux calls are always tier A or B.</p>
           </Card>
           <Card title="Check meanings in the UI">
             <Bullet><b>PASS/FAIL:</b> whether that check currently passes; the weight shown is its maximum contribution.</Bullet>
@@ -318,7 +318,7 @@ const SECTIONS: GuideSection[] = [
     body: (
       <div className="space-y-2.5">
         <Card title="If any gate fails, the result is WAIT" tone="amber">
-          <p className="text-[11.5px] leading-relaxed text-slate-300">
+          <p className="text-[12px] leading-relaxed text-zinc-300">
             LuxAlgo SMC never issues an advisory BUY. It outputs either a confirmed BUY_CE / BUY_PE or WAIT with the reason.
           </p>
         </Card>
@@ -365,7 +365,7 @@ const SECTIONS: GuideSection[] = [
     body: (
       <div className="space-y-2.5">
         <Card title="Important" tone="sky">
-          <p className="text-[11.5px] leading-relaxed text-slate-200">
+          <p className="text-[12px] leading-relaxed text-zinc-200">
             Autonomous paper mode only places <b>simulated paper trades</b>. No real broker order is ever sent. Lux paper positions are isolated: they use only their own structural stop and 2R/3R target plus session square-off; Sanyam trailing / breakeven / profit-ratchet / momentum exits do not modify them.
           </p>
         </Card>
@@ -492,27 +492,27 @@ export default function LuxGuideModal({ open, onClose }: { open: boolean; onClos
       className="fixed inset-0 z-[150] flex items-start justify-center bg-black/80 p-3 backdrop-blur-sm md:p-6 overflow-y-auto"
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className="w-full max-w-[1080px] overflow-hidden rounded-2xl border border-[#1d3554] bg-[#081320] text-slate-100 shadow-2xl">
-        <div className="flex items-start justify-between gap-3 border-b border-[#1d3554] bg-gradient-to-r from-[#0a1b30] via-[#0b2238] to-[#081626] px-4 py-3">
+      <div className="w-full max-w-[1080px] overflow-hidden rounded-2xl border border-[#30323a] bg-[#0e0f12] text-zinc-100 shadow-2xl">
+        <div className="flex items-start justify-between gap-3 border-b border-[#30323a] bg-gradient-to-r from-[#17181c] via-[#12241f] to-[#0f1013] px-4 py-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#1e4e78] bg-[#0b2238] text-[#7dd3fc] shrink-0">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg border border-[#2f6f55] bg-[#12241f] text-[#6ee7b7] shrink-0">
               <BookOpen size={16} />
             </span>
             <div className="min-w-0">
-              <div className="text-[13px] font-extrabold tracking-[0.12em] text-[#e6f4ff]">LUXALGO SMC — USER GUIDE</div>
-              <div className="mt-0.5 text-[10.5px] text-[#8fa5c0]">
+              <div className="text-[13px] font-extrabold tracking-[0.12em] text-[#f4f4f5]">LUXALGO SMC — USER GUIDE</div>
+              <div className="mt-0.5 text-[11px] text-[#a3a7b3]">
                 Sorted manual: metrics → confluence → call gates → auto paper rules → replay
               </div>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-[#8fa5c0] hover:bg-[#12273f] hover:text-white" aria-label="Close guide">
+          <button type="button" onClick={onClose} className="rounded-lg p-1.5 text-[#a3a7b3] hover:bg-[#12273f] hover:text-white" aria-label="Close guide">
             <X size={17} />
           </button>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-[250px_1fr] max-h-[calc(100vh-140px)] min-h-[420px]">
-          <aside className="border-b border-[#1d3554] md:border-b-0 md:border-r md:overflow-y-auto bg-[#07111f] p-2">
-            <div className="hidden md:block px-2 pb-1.5 pt-1 text-[9.5px] font-bold uppercase tracking-[0.13em] text-[#8fa5c0]">Manual contents</div>
+          <aside className="border-b border-[#30323a] md:border-b-0 md:border-r md:overflow-y-auto bg-[#0a0b0d] p-2">
+            <div className="hidden md:block px-2 pb-1.5 pt-1 text-[10.5px] font-bold uppercase tracking-[0.13em] text-[#a3a7b3]">Manual contents</div>
             <div className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible pb-1 md:pb-0">
               {SECTIONS.map((s, i) => (
                 <button
@@ -521,17 +521,17 @@ export default function LuxGuideModal({ open, onClose }: { open: boolean; onClos
                   onClick={() => setActive(s.id)}
                   className={clsx(
                     "flex shrink-0 md:w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left transition-colors",
-                    active === s.id ? "bg-[#12314f] text-[#bae6fd] shadow-[inset_0_0_0_1px_rgba(56,189,248,0.25)]" : "text-[#9bb0c9] hover:bg-[#0a1b30] hover:text-white",
+                    active === s.id ? "bg-[#163c30] text-[#a7f3d0] shadow-[inset_0_0_0_1px_rgba(56,189,248,0.25)]" : "text-[#c4c7cf] hover:bg-[#17181c] hover:text-white",
                   )}
                 >
-                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-[#1d3554] bg-[#0a1526] text-[9px] font-bold num text-[#7dd3fc]">
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border border-[#30323a] bg-[#15161a] text-[10px] font-bold num text-[#6ee7b7]">
                     {String(i + 1).padStart(2, "0")}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[11px] font-semibold">{s.title}</span>
-                    <span className="hidden md:block truncate text-[9px] text-[#7f96b3]">{s.subtitle}</span>
+                    <span className="block truncate text-[11.5px] font-semibold">{s.title}</span>
+                    <span className="hidden md:block truncate text-[10px] text-[#a3a7b3]">{s.subtitle}</span>
                   </span>
-                  <span className="hidden md:block text-[#7dd3fc]">{s.icon}</span>
+                  <span className="hidden md:block text-[#6ee7b7]">{s.icon}</span>
                 </button>
               ))}
             </div>
@@ -539,34 +539,34 @@ export default function LuxGuideModal({ open, onClose }: { open: boolean; onClos
 
           <div className="flex min-h-0 flex-col">
             <div className="flex-1 overflow-y-auto overscroll-contain p-4">
-              <div className="mb-3 flex items-start justify-between gap-3 border-b border-[#1d3554] pb-3">
+              <div className="mb-3 flex items-start justify-between gap-3 border-b border-[#30323a] pb-3">
                 <div>
-                  <div className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-[#7dd3fc]">
+                  <div className="text-[10.5px] font-bold uppercase tracking-[0.14em] text-[#6ee7b7]">
                     Section {String(idx + 1).padStart(2, "0")} / {String(SECTIONS.length).padStart(2, "0")}
                   </div>
                   <h2 className="mt-1 text-[19px] font-extrabold tracking-tight text-white">{section.title}</h2>
-                  <p className="mt-1 text-[11px] text-[#8fa5c0]">{section.subtitle}</p>
+                  <p className="mt-1 text-[11.5px] text-[#a3a7b3]">{section.subtitle}</p>
                 </div>
               </div>
               {section.body}
             </div>
-            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#1d3554] bg-[#07111f] px-4 py-2.5">
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t border-[#30323a] bg-[#0a0b0d] px-4 py-2.5">
               <button
                 type="button"
                 disabled={!prev}
                 onClick={() => prev && setActive(prev.id)}
-                className="btn !py-1.5 !text-[10.5px] disabled:opacity-40"
+                className="btn !py-1.5 !text-[11px] disabled:opacity-40"
               >
                 ← {prev ? prev.title : "Start"}
               </button>
-              <span className="hidden sm:flex items-center gap-1 text-[9.5px] text-[#8fa5c0]">
+              <span className="hidden sm:flex items-center gap-1 text-[10.5px] text-[#a3a7b3]">
                 <Info size={10} /> Paper-only decision support. Not investment advice.
               </span>
               <button
                 type="button"
                 disabled={!next}
                 onClick={() => next && setActive(next.id)}
-                className="btn btn-primary !py-1.5 !text-[10.5px] disabled:opacity-40"
+                className="btn btn-primary !py-1.5 !text-[11px] disabled:opacity-40"
               >
                 {next ? next.title : "End"} →
               </button>

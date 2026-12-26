@@ -339,7 +339,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         addPriceLine({ price: Number(pd.range_high), color: "#ef444488", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: "PREMIUM" });
       }
       if (Number.isFinite(Number(pd.equilibrium))) {
-        addPriceLine({ price: Number(pd.equilibrium), color: "#ff8a3d88", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "EQ" });
+        addPriceLine({ price: Number(pd.equilibrium), color: "#fbbf2488", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "EQ" });
       }
       if (Number.isFinite(Number(pd.range_low))) {
         addPriceLine({ price: Number(pd.range_low), color: "#22c55e88", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: "DISCOUNT" });

@@ -141,45 +141,45 @@ table.grid-table tr:hover td { background: rgba(255, 255, 255, 0.02); }
 
 .tabular { font-variant-numeric: tabular-nums; }
 
-/* LuxAlgo SMC mode — distinct cool blue/sky workspace, separate from Sanyam orange. */
+/* LuxAlgo SMC mode — modern graphite + emerald workspace, separate from Sanyam orange. */
 .lux-mode {
-  --color-ink: #050b14;
-  --color-panel: #0a1526;
-  --color-panel2: #0e1d33;
-  --color-panel3: #132844;
-  --color-line: #1d3554;
-  --color-line2: #2c4f76;
-  --color-muted: #cbd8e8;
-  --color-dim: #8fa5c0;
-  --color-gold: #38bdf8;
-  --color-orange: #38bdf8;
+  --color-ink: #0b0c0e;
+  --color-panel: #15161a;
+  --color-panel2: #1b1c21;
+  --color-panel3: #24262d;
+  --color-line: #30323a;
+  --color-line2: #454854;
+  --color-muted: #e5e6eb;
+  --color-dim: #a4a8b4;
+  --color-gold: #34d399;
+  --color-orange: #34d399;
   --color-warn: #fbbf24;
-  --color-violet: #a78bfa;
+  --color-violet: #c084fc;
   background:
-    radial-gradient(900px 500px at 82% -12%, rgba(56, 189, 248, 0.13), transparent 64%),
-    radial-gradient(760px 420px at 8% 108%, rgba(45, 212, 191, 0.06), transparent 64%),
-    #050b14;
+    radial-gradient(900px 500px at 84% -12%, rgba(52, 211, 153, 0.13), transparent 64%),
+    radial-gradient(760px 420px at 6% 106%, rgba(251, 191, 36, 0.055), transparent 64%),
+    #0b0c0e;
 }
-.lux-mode header { background: rgba(5, 11, 20, 0.96); border-color: #1d3554; }
+.lux-mode header { background: rgba(12, 13, 15, 0.97); border-color: #30323a; }
 .lux-mode .panel {
-  background: linear-gradient(180deg, #0a1628, #08111f);
-  border-color: #1d3554;
-  box-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.04), 0 20px 46px -34px #000;
+  background: linear-gradient(180deg, #18191e, #111216);
+  border-color: #30323a;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035), 0 20px 46px -34px #000;
 }
-.lux-mode .btn { background: #0d1c30; border-color: #24486d; color: #e2edf9; }
-.lux-mode .btn:hover { background: #132a45; border-color: rgba(56, 189, 248, 0.65); }
+.lux-mode .btn { background: #1b1d22; border-color: #3a3e48; color: #f1f2f5; }
+.lux-mode .btn:hover { background: #262931; border-color: rgba(52, 211, 153, 0.7); }
 .lux-mode .btn-primary {
-  background: #38bdf8; border-color: #7dd3fc; color: #04111f;
-  box-shadow: 0 10px 24px -16px rgba(56, 189, 248, 0.9);
+  background: #34d399; border-color: #6ee7b7; color: #06130e;
+  box-shadow: 0 10px 24px -16px rgba(52, 211, 153, 0.85);
 }
-.lux-mode .btn-primary:hover { background: #7dd3fc; border-color: #bae6fd; }
-.lux-mode .btn-ghost { background: transparent; border-color: transparent; color: #8fa5c0; }
-.lux-mode .btn-ghost:hover { background: #102239; color: #e2edf9; }
-.lux-mode .input, .lux-mode .select { background: #071120; border-color: #1d3554; color: #e2edf9; }
-.lux-mode .input:focus, .lux-mode .select:focus { border-color: #38bdf8; box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.13); }
-.lux-mode ::selection { background: rgba(56, 189, 248, 0.3); color: #fff; }
-.lux-mode ::-webkit-scrollbar-thumb { background: #254666; }
-.lux-mode ::-webkit-scrollbar-thumb:hover { background: #35638c; }
+.lux-mode .btn-primary:hover { background: #6ee7b7; border-color: #a7f3d0; }
+.lux-mode .btn-ghost { background: transparent; border-color: transparent; color: #a9adb8; }
+.lux-mode .btn-ghost:hover { background: #20232a; color: #ffffff; }
+.lux-mode .input, .lux-mode .select { background: #111216; border-color: #343741; color: #f1f2f5; }
+.lux-mode .input:focus, .lux-mode .select:focus { border-color: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.14); }
+.lux-mode ::selection { background: rgba(52, 211, 153, 0.32); color: #fff; }
+.lux-mode ::-webkit-scrollbar-thumb { background: #4d515d; border: 2px solid #0e0f12; }
+.lux-mode ::-webkit-scrollbar-thumb:hover { background: #6b707f; }
 
 [title] { cursor: help; }
 button[title], a[title] { cursor: pointer; }
