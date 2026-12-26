@@ -641,11 +641,17 @@ async def backtest_refresh(days: int = Query(20, ge=5, le=40)) -> dict[str, Any]
 
 
 @app.get("/api/replay")
-async def replay(date: str | None = None, tf: str = "5m", dataset_id: str | None = None) -> dict[str, Any]:
+async def replay(date: str | None = None, tf: str = "5m", dataset_id: str | None = None,
+                 engine_mode: str | None = None) -> dict[str, Any]:
     try:
         if not dataset_id and not date:
             raise ValueError("Provide date or dataset_id")
-        return await asyncio.to_thread(run_replay, date, tf, "auto", dataset_id)
+        settings = await asyncio.to_thread(get_settings, False)
+        mode = str(engine_mode or (settings.get("engine") or {}).get("mode") or "sanyam").lower()
+        if mode not in {"sanyam", "luxalgo"}:
+            raise ValueError("engine_mode must be sanyam or luxalgo")
+        lux_cfg = (settings.get("engine") or {}).get("luxalgo") or {}
+        return await asyncio.to_thread(run_replay, date, tf, "auto", dataset_id, mode, lux_cfg)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc))
     except ValueError as exc:
@@ -1144,7 +1150,11 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
             if isinstance(patch.get("setup_min"), dict):
                 run_constraints["setup_min"] = patch["setup_min"]
         dataset_ids = payload.get("dataset_ids") or None
-        use_ai = bool(payload.get("use_ai"))
+        engine_mode = str(payload.get("engine_mode") or (settings.get("engine") or {}).get("mode") or "sanyam").lower()
+        if engine_mode not in {"sanyam", "luxalgo"}:
+            raise HTTPException(400, "engine_mode must be sanyam or luxalgo")
+        lux_config = (settings.get("engine") or {}).get("luxalgo") or {}
+        use_ai = bool(payload.get("use_ai")) and engine_mode != "luxalgo"
         ai_settings = settings.get("ai") if use_ai else None
         if dataset_ids:
             if not isinstance(dataset_ids, list) or not all(isinstance(x, str) for x in dataset_ids):
@@ -1153,11 +1163,13 @@ async def practice_run(payload: dict[str, Any] = Body(default={})) -> dict[str, 
                 run_practice, days=days, source="dataset", starting_cash=starting,
                 constraints=run_constraints, save=True, dataset_ids=dataset_ids,
                 use_ai=use_ai, ai_settings=ai_settings,
+                engine_mode=engine_mode, lux_config=lux_config,
             )
         return await asyncio.to_thread(
             run_practice, days=days, source=source, starting_cash=starting,
             constraints=run_constraints, save=True,
             use_ai=use_ai, ai_settings=ai_settings,
+            engine_mode=engine_mode, lux_config=lux_config,
         )
 
 

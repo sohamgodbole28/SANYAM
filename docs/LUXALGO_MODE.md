@@ -159,3 +159,23 @@ In addition to the call gates above, an autonomous paper entry requires all of:
 
 Lux paper positions are tagged `luxalgo` and managed only by their own structural stop and 2R/3R target (plus session square-off); Sanyam trailing/breakeven/profit-ratchet/momentum exits do not touch them.
 
+## Replay / practice with LuxAlgo SMC
+
+Replay Studio supports LuxAlgo mode. The active dashboard engine is used by
+`POST /api/practice/run` and `GET /api/replay` (also accepts an explicit
+`engine_mode=sanyam|luxalgo`):
+
+1. In **Settings → Data & Feed**, generate/reconnect the read-only Upstox token
+   (the token expires at **03:30 IST the next calendar day**).
+2. Keep the header engine toggle on **LUXALGO SMC**.
+3. Open **Replay**. Pick a date and click **Fetch & run** — if that date is not
+   imported, it fetches the Upstox 1-minute dataset using the saved token
+   (Yahoo fallback for recent dates), then runs the causal LuxAlgo SMC replay.
+4. Replay decisions carry `engine_mode: "luxalgo"`, use the same Lux confluence
+   gates/contract sizing/PaperBroker as live Lux mode, and never run the
+   Sanyam engine or AI audit.
+
+Setup/profile dropdowns on Replay are hidden in Lux mode; capital, max loss and
+daily loss limits still apply. Existing Sanyam replay behavior remains the
+default whenever the active engine is Sanyam.
+

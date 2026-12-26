@@ -30,6 +30,7 @@ from backend.quant.engine import DEFAULT_CONSTRAINTS
 from backend.market.calendar import IST, is_trading_day, previous_trading_day, session_phase
 from backend.paper.broker import PaperBroker
 from backend.quant.engine import generate_signal
+from backend.quant.luxalgo import generate_luxalgo_signal
 from backend.quant.microstructure import micro_momentum
 from backend.quant.quality_policy import signal_auto_eligibility
 from backend.replay.session import ReplaySession
@@ -293,8 +294,17 @@ def run_practice(
     dataset_ids: list[str] | None = None,
     use_ai: bool = False,
     ai_settings: dict[str, Any] | None = None,
+    engine_mode: str = "sanyam",
+    lux_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     global _last_result
+    engine_mode = str(engine_mode or "sanyam").lower()
+    if engine_mode not in {"sanyam", "luxalgo"}:
+        engine_mode = "sanyam"
+    engine_label = "LuxAlgo SMC" if engine_mode == "luxalgo" else "Sanyam Engine"
+    if engine_mode == "luxalgo":
+        # LuxAlgo SMC is deterministic; never run the Sanyam AI audit in replay.
+        use_ai = False
     raw_constraints = dict(constraints or {})
     cons = {**DEFAULT_CONSTRAINTS, **raw_constraints}
     # One global mode is the source of truth. Explicit old-style overrides are
@@ -469,10 +479,17 @@ def run_practice(
                 int(cons.get("max_consecutive_losses") or 0),
                 entries_today=day_taken,
             )
-            sig = generate_signal(
-                snap, cons, daily_locked=daily_locked,
-                daily_lock_reason=_guard_label(guard_reason),
-            )
+            if engine_mode == "luxalgo":
+                sig = generate_luxalgo_signal(
+                    snap, cons, lux_config or {},
+                    daily_locked=daily_locked,
+                    daily_lock_reason=_guard_label(guard_reason),
+                )
+            else:
+                sig = generate_signal(
+                    snap, cons, daily_locked=daily_locked,
+                    daily_lock_reason=_guard_label(guard_reason),
+                )
             ai_info: dict[str, Any] | None = None
             can_audit = (
                 ai_calls < max_ai_calls and
@@ -546,12 +563,30 @@ def run_practice(
                         ai_info["veto"] = True
                     elif policy == "half_size":
                         _apply_ai_size(sig, 0.5)
+            if engine_mode == "luxalgo":
+                ai_info = {
+                    "enabled": False,
+                    "verdict": "SKIPPED",
+                    "confidence_adjustment": 0,
+                    "confidence_before": sig.get("confidence"),
+                    "confidence_after": sig.get("confidence"),
+                    "grounded": True,
+                    "veto": False,
+                    "event_risk": None,
+                    "key_risk": "LuxAlgo SMC deterministic replay: AI audit disabled.",
+                    "error": None,
+                    "nodes_ok": 0,
+                    "nodes_total": 0,
+                    "policy": "disabled",
+                }
             day_signals += 1 if sig.get("action", "").startswith("BUY") else 0
             info = session.decision_info(snap)
             decision = {
                 "ts": bar_dt.isoformat(),
                 "date": d.isoformat(),
                 "time": bar_dt.strftime("%H:%M"),
+                "engine_mode": engine_mode,
+                "engine_label": engine_label,
                 "action": sig.get("action"),
                 "confidence": sig.get("confidence"),
                 "setup": (sig.get("setup") or {}).get("name"),
@@ -601,6 +636,7 @@ def run_practice(
                 cooldown_key = f"{decision['setup_id']}:{contract.get('strike')}"
                 last_entry = last_entry_by_key.get(cooldown_key)
                 cooldown_seconds = (
+                    300.0 if engine_mode == "luxalgo" else
                     max(30.0, _f(cons.get("small_target_cooldown_minutes"), 3.0) * 60.0)
                     if cons.get("small_target_enabled") else 1200.0
                 )
@@ -770,10 +806,14 @@ def run_practice(
     metrics["ai_budget_exhausted"] = ai_budget_exhausted
     metrics["ai_verdicts"] = dict(ai_counts)
     metrics["ai_errors"] = ai_errors
+    metrics["engine_mode"] = engine_mode
+    metrics["engine_label"] = engine_label
     sources = Counter(d["source"] for d in data_quality)
     result = {
         "generated_at": datetime.now(IST).isoformat(),
         "source_requested": "dataset" if dataset_ids else source,
+        "engine_mode": engine_mode,
+        "engine_label": engine_label,
         "sources": dict(sources),
         "sessions": len(daily),
         "days": len(sessions) if dataset_ids else int(days),
@@ -817,6 +857,7 @@ def run_practice(
         },
         "label": (
             ("Paper practice · imported dataset · " if dataset_ids else "Paper practice · causal historical replay · ")
+            + (f"{engine_label} · " if engine_mode == "luxalgo" else "")
             + ", ".join(f"{k}:{v}" for k, v in sources.items())
         ),
     }
@@ -902,6 +943,8 @@ def _trade_record(closed: dict[str, Any], ctx: dict[str, Any], session: ReplaySe
         "context": signal.get("context"),
         "ai": signal.get("ai"),
         "rationale": signal.get("rationale"),
+        "engine_mode": decision.get("engine_mode") or signal.get("engine_mode") or "sanyam",
+        "engine_label": decision.get("engine_label") or ("LuxAlgo SMC" if (decision.get("engine_mode") == "luxalgo") else "Sanyam Engine"),
         "scenario": session.data.get("scenario"),
         "source": session.source,
         "meta": meta,

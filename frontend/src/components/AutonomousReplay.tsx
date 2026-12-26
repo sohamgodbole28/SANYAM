@@ -25,8 +25,10 @@ export default function AutonomousReplay() {
   const {
     practice, datasets, loadingPractice, importingDataset, runDatasetPractice,
     fetchYahooDataset, fetchUpstoxDataset, fetchDatasets, fetchPractice, paperAccount, settings, snapshot, setView, scan, setReplayMode, saveRisk, setDecisionMode, setDecisionCadence,
+    engineMode,
   } = useStore();
   const [date, setDate] = useState("");
+  const isLux = engineMode === "luxalgo" || settings?.engine?.mode === "luxalgo";
   const LIVE_PROFILE = "live";
   const [presetId, setPresetId] = useState(LIVE_PROFILE);
   const selectedPreset = PRESETS.find((p) => p.id === presetId) || null;
@@ -128,24 +130,25 @@ export default function AutonomousReplay() {
     const cap = Math.max(1000, Number(capital) || 100000);
     const ml = Math.max(100, Number(maxLoss) || 3000);
     const dl = Math.max(ml, Number(dailyLoss) || 8000);
+    const activePatch = isLux ? {} : selectedPatch;
     const constraints = {
-      ...selectedPatch,
+      ...activePatch,
       capital: cap,
       budget: cap,
       max_loss_per_trade: ml,
       daily_max_loss: dl,
       decision_mode: decisionMode,
       decision_minutes: decisionMinutes,
-      small_target_enabled: presetId === LIVE_PROFILE
+      small_target_enabled: !isLux && (presetId === LIVE_PROFILE
         ? smallTargetOn
-        : Boolean(selectedPatch.small_target_enabled ?? smallTargetOn),
-      small_target_net_profit: Number(selectedPatch.small_target_net_profit ?? smallTargetNet),
-      small_target_max_loss: Number(selectedPatch.small_target_max_loss ?? smallTargetLoss),
-      small_target_max_spread_ratio: Number(selectedPatch.small_target_max_spread_ratio ?? liveRisk.small_target_max_spread_ratio ?? 0.6),
-      small_target_min_stop_points: Number(selectedPatch.small_target_min_stop_points ?? liveRisk.small_target_min_stop_points ?? 0.1),
-      small_target_cooldown_minutes: Number(selectedPatch.small_target_cooldown_minutes ?? liveRisk.small_target_cooldown_minutes ?? 3),
+        : Boolean(selectedPatch.small_target_enabled ?? smallTargetOn)),
+      small_target_net_profit: Number(activePatch.small_target_net_profit ?? smallTargetNet),
+      small_target_max_loss: Number(activePatch.small_target_max_loss ?? smallTargetLoss),
+      small_target_max_spread_ratio: Number(activePatch.small_target_max_spread_ratio ?? liveRisk.small_target_max_spread_ratio ?? 0.6),
+      small_target_min_stop_points: Number(activePatch.small_target_min_stop_points ?? liveRisk.small_target_min_stop_points ?? 0.1),
+      small_target_cooldown_minutes: Number(activePatch.small_target_cooldown_minutes ?? liveRisk.small_target_cooldown_minutes ?? 3),
     };
-    const result = await runDatasetPractice([ds.id], constraints, cap, aiAudit);
+    const result = await runDatasetPractice([ds.id], constraints, cap, !isLux && aiAudit);
     if (!result) {
       setError("Backtest produced no result.");
       return;
@@ -269,30 +272,38 @@ export default function AutonomousReplay() {
               </div>
             </div>
             <p className="text-[11px] text-[var(--color-dim)] mt-1 max-w-[720px]">
-              Pick a date and a tested profile, then watch every decision with the same engine, risk gates and paper broker used live. Every WAIT and BUY is kept in the decision tape with its full trace.
+              {isLux
+                ? "Pick a date and replay the LuxAlgo Smart Money Concepts engine (5m internal / 15m swing structure, OB, FVG, equal highs/lows, MTF levels, premium/discount, 2R/3R). The causal replay uses the same Lux gates and paper broker as live paper mode; AI is disabled."
+                : "Pick a date and a tested profile, then watch every decision with the same engine, risk gates and paper broker used live. Every WAIT and BUY is kept in the decision tape with its full trace."}
             </p>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            <Tip text={smallTargetOn
-              ? `Replay Studio is using Small-target mode from live settings: net target ₹${smallTargetNet} / max net loss ₹${smallTargetLoss} (A/B-tier auto-entry rule). Change it from the header button or Settings.`
-              : "Replay Studio is using the selected profile's points target/stop. Enable Small-target in the header/Settings to replay with charge-aware net rupee target/loss."}>
-              <Chip tone={smallTargetOn ? "warn" : "muted"}>
-                {smallTargetOn ? `SMALL-TARGET ON · NET ₹${smallTargetNet} / MAX ₹${smallTargetLoss}` : "SMALL-TARGET OFF"}
-              </Chip>
-            </Tip>
-            <select className="select !w-auto !py-1.5 !text-[11px]" title="Replay profile. Custom uses your saved live strategy/filter settings." value={presetId} onChange={(e) => setPresetId(e.target.value)}>
-              <option value={LIVE_PROFILE}>Custom · live settings</option>
-              {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            {isLux ? (
+              <Chip tone="sky">LUXALGO SMC · 2R / 3R · AI OFF</Chip>
+            ) : (
+              <>
+                <Tip text={smallTargetOn
+                  ? `Replay Studio is using Small-target mode from live settings: net target ₹${smallTargetNet} / max net loss ₹${smallTargetLoss} (A/B-tier auto-entry rule). Change it from the header button or Settings.`
+                  : "Replay Studio is using the selected profile's points target/stop. Enable Small-target in the header/Settings to replay with charge-aware net rupee target/loss."}>
+                  <Chip tone={smallTargetOn ? "warn" : "muted"}>
+                    {smallTargetOn ? `SMALL-TARGET ON · NET ₹${smallTargetNet} / MAX ₹${smallTargetLoss}` : "SMALL-TARGET OFF"}
+                  </Chip>
+                </Tip>
+                <select className="select !w-auto !py-1.5 !text-[11px]" title="Replay profile. Custom uses your saved live strategy/filter settings." value={presetId} onChange={(e) => setPresetId(e.target.value)}>
+                  <option value={LIVE_PROFILE}>Custom · live settings</option>
+                  {PRESETS.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </>
+            )}
             <button className="btn btn-primary !py-1.5 !text-[11px]" title="Fetch the session if needed, run the causal backtest, then load the decisions for playback." onClick={start} disabled={loadingPractice || importingDataset}>
               {loadingPractice || importingDataset ? <Spinner size={11} /> : <Play size={11} />}
-              {loadingPractice ? (aiAudit ? "AI auditing…" : "Running…") : importingDataset ? "Fetching…" : dataset ? "Run replay" : "Fetch & run"}
+              {loadingPractice ? (aiAudit && !isLux ? "AI auditing…" : "Running…") : importingDataset ? "Fetching…" : dataset ? "Run replay" : "Fetch & run"}
             </button>
           </div>
         </div>
 
         <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2 mt-3">
-          <Field label="Date" tip="Session to replay. If it is not imported, Sanyam fetches the day first.">
+          <Field label="Date" tip="Session to replay. If it is not imported, the app fetches the day first (Upstox uses the saved read-only token, then Yahoo fallback).">
             <input type="date" className="input num mt-1 !py-1.5 !text-[11px]" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
           <Field label="Capital" tip="Starting paper capital for this replay.">
@@ -480,7 +491,7 @@ export default function AutonomousReplay() {
 
             {complete && practice?.metrics && (
               <div className="rounded-xl border border-[#245233] bg-[#12251a] p-3">
-                <SectionTitle hint="Net result of the replayed sessions. Charges and slippage are included." right={<Chip tone="up">DONE</Chip>}>Replay summary</SectionTitle>
+                <SectionTitle hint="Net result of the replayed sessions. Charges and slippage are included." right={<Chip tone={practice.engine_mode === "luxalgo" ? "sky" : "up"}>{practice.engine_mode === "luxalgo" ? "LUXALGO SMC" : "DONE"}</Chip>}>Replay summary</SectionTitle>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                   <Mini label="Net" value={fmt.inr(practice.metrics.net_pnl)} tone={practice.metrics.net_pnl >= 0 ? "up" : "down"} />
                   <Mini label="Win rate" value={`${practice.metrics.win_rate ?? "—"}%`} />

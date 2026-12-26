@@ -517,6 +517,8 @@ export interface Dataset {
 export interface PracticeResult {
   generated_at: string;
   source_requested: string;
+  engine_mode?: "sanyam" | "luxalgo" | string;
+  engine_label?: string;
   sources: Record<string, number>;
   sessions: number;
   days: number;

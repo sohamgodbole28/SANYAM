@@ -15,6 +15,7 @@ from typing import Any
 from backend.market.calendar import IST, is_trading_day, previous_trading_day, session_phase
 from backend.paper.broker import PaperBroker
 from backend.quant.engine import DEFAULT_CONSTRAINTS, generate_signal
+from backend.quant.luxalgo import generate_luxalgo_signal
 from backend.replay.session import ReplaySession
 from backend.services.snapshot import resample
 
@@ -44,7 +45,12 @@ def _stats(records: list[dict[str, Any]]) -> dict[str, Any]:
 
 
 def run_replay(day_iso: str | None = None, tf: str = "5m", source: str = "auto",
-               dataset_id: str | None = None) -> dict[str, Any]:
+               dataset_id: str | None = None, engine_mode: str = "sanyam",
+               lux_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    engine_mode = str(engine_mode or "sanyam").lower()
+    if engine_mode not in {"sanyam", "luxalgo"}:
+        engine_mode = "sanyam"
+    engine_label = "LuxAlgo SMC" if engine_mode == "luxalgo" else "Sanyam Engine"
     if dataset_id:
         from backend.replay.dataset_session import DatasetSession
         session = DatasetSession(dataset_id)
@@ -63,7 +69,10 @@ def run_replay(day_iso: str | None = None, tf: str = "5m", source: str = "auto",
     last_key = None
     for i in range(15, n, 5):
         snap = session.snapshot(i)
-        sig = generate_signal(snap, constraints, daily_locked=False)
+        if engine_mode == "luxalgo":
+            sig = generate_luxalgo_signal(snap, constraints, lux_config or {})
+        else:
+            sig = generate_signal(snap, constraints, daily_locked=False)
         if not sig.get("action", "").startswith("BUY") or not sig.get("contract"):
             continue
         contract = sig["contract"]
@@ -78,6 +87,8 @@ def run_replay(day_iso: str | None = None, tf: str = "5m", source: str = "auto",
         q = session.quote(i + 1, float(contract["strike"]), contract["option_type"])
         base = {
             "date": d.isoformat(),
+            "engine_mode": engine_mode,
+            "engine_label": engine_label,
             "scenario": session.data.get("scenario"),
             "source": session.source,
             "entry_time": session.bar(i + 1)["time"],
@@ -108,9 +119,9 @@ def run_replay(day_iso: str | None = None, tf: str = "5m", source: str = "auto",
             continue
         broker = PaperBroker(":memory:", book="replay", starting_cash=10_000_000, slippage_ticks=1)
         res = broker.open_from_signal(
-            {**sig, "id": None}, q,
+            {**sig, "engine_mode": engine_mode, "id": None}, q,
             now=datetime.fromtimestamp(session.bar(i + 1)["t"], IST).isoformat(),
-            meta_extra={"practice_chart": True},
+            meta_extra={"practice_chart": True, "engine_mode": engine_mode},
         )
         if not res.get("ok"):
             signals.append({**base, "outcome": "SKIPPED", "reason": "broker_reject",
@@ -164,6 +175,8 @@ def run_replay(day_iso: str | None = None, tf: str = "5m", source: str = "auto",
         })
     return {
         "date": d.isoformat(),
+        "engine_mode": engine_mode,
+        "engine_label": engine_label,
         "scenario": session.data.get("scenario"),
         "timeframe": tf,
         "prior": session.data["prior"],
@@ -176,7 +189,7 @@ def run_replay(day_iso: str | None = None, tf: str = "5m", source: str = "auto",
             f"Imported dataset replay · {getattr(session, 'dataset', {}).get('name', dataset_id)}"
             if dataset_id else
             "Causal point-in-time replay · " + ("real Nifty 1m spot" if session.source == "yfinance" else "simulator")
-        ),
+        ) + (f" · {engine_label}" if engine_mode == "luxalgo" else ""),
         "note": (
             "Decisions use only bars/OI/news available at the bar; fills occur on the next minute through "
             "the same PaperBroker as live paper trading. Options are causally reconstructed."

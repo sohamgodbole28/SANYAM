@@ -280,6 +280,34 @@ class LuxAlgoIsolationTest(unittest.TestCase):
                 self.assertEqual([r["id"] for r in lux_rows], [sig["id"]])
                 self.assertEqual(sanyam_rows, [])
 
+    def test_replay_practice_uses_lux_engine_not_sanyam_and_disables_ai(self):
+        from backend.replay.practice import run_practice
+        with patch("backend.replay.practice.generate_signal", side_effect=AssertionError("Sanyam engine must not run in Lux replay")):
+            res = run_practice(
+                days=1, source="simulator", starting_cash=50000,
+                constraints=_risk(), save=False,
+                engine_mode="luxalgo", lux_config={},
+            )
+        self.assertEqual(res["engine_mode"], "luxalgo")
+        self.assertEqual(res["engine_label"], "LuxAlgo SMC")
+        self.assertGreater(len(res["decisions"]), 0)
+        self.assertTrue(all(d.get("engine_mode") == "luxalgo" for d in res["decisions"]))
+        self.assertFalse(res["ai"]["requested"])
+        self.assertIn("LuxAlgo SMC", res["label"])
+        first = res["decisions"][0]
+        self.assertIn("confluence", first)
+        self.assertIn("quality_tier", first)
+
+    def test_run_replay_routes_to_lux_engine(self):
+        from backend.services.backtest import run_replay
+        with patch("backend.services.backtest.generate_signal", side_effect=AssertionError("Sanyam engine must not run in Lux replay")):
+            res = run_replay(day_iso="2026-12-11", tf="5m", source="simulator",
+                             engine_mode="luxalgo", lux_config={})
+        self.assertEqual(res["engine_mode"], "luxalgo")
+        self.assertEqual(res["engine_label"], "LuxAlgo SMC")
+        self.assertIn("LuxAlgo SMC", res["label"])
+        self.assertIsInstance(res.get("signals"), list)
+
     def test_lux_paper_position_ignores_sanyam_trailing_ratchet(self):
         from backend.paper.broker import PaperBroker
         b = PaperBroker(":memory:", book="lux-exit", starting_cash=100000)
