@@ -46,12 +46,13 @@ def annotate_strategy_switch(signal: dict[str, Any], paper_sessions_ref: Any = N
     signal; compares only against saved signals, never fast probes.
     """
     try:
+        cur_engine = str(signal.get("engine_mode") or "sanyam")
         cur_setup = signal.get("setup") or {}
         cur_id = cur_setup.get("setup_id")
         sig_id = signal.get("id")
         today = datetime.now(IST).date().isoformat()
         prev_buys = [
-            x for x in list_signals(12)
+            x for x in list_signals(12, engine_mode=cur_engine)
             if str(x.get("action", "")).startswith("BUY")
             and (x.get("setup") or {}).get("setup_id")
             and x.get("id") != sig_id
@@ -123,6 +124,11 @@ async def execute_scan(
         paper_sessions = None
 
     settings = get_settings(redact=False)
+    engine_settings = settings.get("engine") or {}
+    engine_mode = str(engine_settings.get("mode") or "sanyam").lower()
+    if engine_mode not in {"sanyam", "luxalgo"}:
+        engine_mode = "sanyam"
+    engine_label = "LuxAlgo SMC" if engine_mode == "luxalgo" else "Sanyam Engine"
     constraints = dict(settings.get("risk") or {})
     lock = daily_lock_state(float(constraints.get("daily_max_loss") or 8000))
     constraints["daily_locked"] = lock["locked"]
@@ -131,30 +137,52 @@ async def execute_scan(
     snap = await asyncio.to_thread(build_snapshot, pivot_ref, scenario, True, not fast, sim_time)
     await emit({"event": "node_done", "node": "snapshot", "source": snap["meta"]["source"],
                 "spot": snap["spot"]["price"], "feed": snap["meta"]["feed_health"]})
-    await emit({"event": "node_start", "node": "quant_engine", "message": "Evaluating 9/21 EMA / VWAP / ADX / RSI scalping checklist…"})
-    signal = await asyncio.to_thread(
-        generate_signal, snap, constraints,
-        daily_locked=lock["locked"],
-        daily_lock_reason=lock.get("reason_label"),
-    )
-    await emit({"event": "node_done", "node": "quant_engine",
-                "action": signal.get("action"), "confidence": signal.get("confidence"),
-                "setup": (signal.get("setup") or {}).get("name")})
-
-    if use_ai:
-        signal = await run_pipeline(
-            snap, signal, settings.get("ai") or {},
+    if engine_mode == "luxalgo":
+        from backend.quant.luxalgo import generate_luxalgo_signal
+        await emit({"event": "node_start", "node": "luxalgo_engine",
+                    "message": "Evaluating LuxAlgo Smart Money Concepts structure, order blocks, FVG, liquidity and MTF levels…"})
+        signal = await asyncio.to_thread(
+            generate_luxalgo_signal, snap, constraints,
+            engine_settings.get("luxalgo") or {},
+            lock["locked"], lock.get("reason_label"),
+        )
+        await emit({"event": "node_done", "node": "luxalgo_engine",
+                    "action": signal.get("action"), "confidence": signal.get("confidence"),
+                    "setup": (signal.get("setup") or {}).get("name")})
+        # LuxAlgo mode is explicitly independent from the Sanyam engine and
+        # its AI adjustment layer. The deterministic SMC engine is final.
+        signal["ai"] = {
+            "enabled": False, "note": "LuxAlgo SMC mode: AI review disabled; deterministic SMC engine only.",
+            "verdict": "SKIPPED", "grounded": True,
+        }
+        signal["market"] = signal.get("market") or {}
+    else:
+        await emit({"event": "node_start", "node": "quant_engine", "message": "Evaluating 9/21 EMA / VWAP / ADX / RSI scalping checklist…"})
+        signal = await asyncio.to_thread(
+            generate_signal, snap, constraints,
             daily_locked=lock["locked"],
             daily_lock_reason=lock.get("reason_label"),
-            emit=emit,
         )
-    else:
-        signal["ai"] = {
-            "enabled": False, "note": "AI disabled for this scan; deterministic engine only.",
-            "verdict": "CONFIRM", "grounded": True,
-        }
+        await emit({"event": "node_done", "node": "quant_engine",
+                    "action": signal.get("action"), "confidence": signal.get("confidence"),
+                    "setup": (signal.get("setup") or {}).get("name")})
 
-    signal["market"] = scan_summary(snap, signal)
+        if use_ai:
+            signal = await run_pipeline(
+                snap, signal, settings.get("ai") or {},
+                daily_locked=lock["locked"],
+                daily_lock_reason=lock.get("reason_label"),
+                emit=emit,
+            )
+        else:
+            signal["ai"] = {
+                "enabled": False, "note": "AI disabled for this scan; deterministic engine only.",
+                "verdict": "CONFIRM", "grounded": True,
+            }
+
+        signal["market"] = scan_summary(snap, signal)
+    signal["engine_mode"] = engine_mode
+    signal["engine_label"] = engine_label
     signal["scan_meta"] = {
         "scan_id": scan_id, "source": snap["meta"]["source"],
         "source_label": snap["meta"]["source_label"],
@@ -173,6 +201,8 @@ async def execute_scan(
         "high_quality_advisory": bool(signal.get("high_quality_advisory")),
         "auto_eligible": signal.get("auto_eligible"),
         "advisory_auto_eligible": signal.get("advisory_auto_eligible"),
+        "engine_mode": engine_mode,
+        "engine_label": engine_label,
     }
     if fast:
         signal.setdefault("warnings", []).insert(
@@ -214,7 +244,7 @@ async def execute_scan(
     if signal.get("action", "").startswith("BUY") and signal.get("contract"):
         try:
             from datetime import datetime as _dt
-            recent = list_signals(4)
+            recent = list_signals(4, engine_mode=engine_mode)
             now_dt = _dt.now(IST).replace(tzinfo=None)
             for prev in recent:
                 created = _dt.fromisoformat(str(prev.get("created_at") or "").replace("Z", ""))
@@ -239,6 +269,12 @@ async def execute_scan(
                     == (bool(new_constraints.get(k)) if k == "context_mode" else new_constraints.get(k))
                     for k in profile_keys
                 )
+                if engine_mode == "luxalgo":
+                    same_profile = (
+                        same_profile
+                        and prev_constraints.get("engine_mode") == new_constraints.get("engine_mode")
+                        and prev_constraints.get("luxalgo") == new_constraints.get("luxalgo")
+                    )
                 prev_auto = (
                     bool(prev.get("auto_eligible"))
                     if prev.get("auto_eligible") is not None

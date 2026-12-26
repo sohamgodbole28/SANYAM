@@ -115,6 +115,7 @@ def open_signal(signal: dict[str, Any], snapshot: dict[str, Any], origin: str = 
         signal, q, now,
         meta_extra={
             "paper": True,
+            "engine_mode": str(signal.get("engine_mode") or "sanyam"),
             "spot_at_entry": (snapshot.get("spot") or {}).get("price"),
             "session": session.get("label"),
             "feed": health.get("feed_label"),

@@ -370,6 +370,25 @@ def _prior_and_week(daily: list[dict[str, Any]], d: date) -> tuple[dict[str, Any
     return prior, weekly
 
 
+def _prior_month(daily: list[dict[str, Any]], d: date) -> dict[str, Any] | None:
+    """Last fully completed calendar month's daily OHLC from the daily dump."""
+    month_start = d.replace(day=1).isoformat()
+    rows = [r for r in daily if r["date"] < month_start]
+    if not rows:
+        return None
+    last_month = rows[-1]["date"][:7]
+    group = [r for r in rows if str(r["date"])[:7] == last_month]
+    if not group:
+        return None
+    return {
+        "month": last_month,
+        "high": max(float(r["h"]) for r in group),
+        "low": min(float(r["l"]) for r in group),
+        "close": float(group[-1]["c"]),
+        "sessions": len(group),
+    }
+
+
 def live_snapshot() -> dict[str, Any]:
     """Return the same shape MarketService expects from its live path."""
     now = datetime.now(IST)
@@ -428,8 +447,9 @@ def live_snapshot() -> dict[str, Any]:
     elif candle_date is not None:
         data_date = candle_date
 
-    daily = fetch_daily(60)
+    daily = fetch_daily(70)
     prior, weekly = _prior_and_week(daily, data_date)
+    prior_month = _prior_month(daily, data_date)
     vix, vix_change = fetch_vix_for_date(data_date)
     if vix is None:
         vix, vix_change = fetch_vix()
@@ -456,6 +476,7 @@ def live_snapshot() -> dict[str, Any]:
         "spot": spot,
         "prior": prior,
         "weekly": weekly,
+        "prior_month": prior_month,
         "vix": vix,
         "vix_change_pct": vix_change,
         "option_chain": chain,
@@ -480,13 +501,15 @@ def historical_snapshot(d: date) -> dict[str, Any]:
         candles = fetch_historical_1m(d)
     if len(candles) < 30:
         raise UpstoxError(f"Upstox has no 1-minute Nifty candles for {d}.")
-    daily = fetch_daily(max(60, (datetime.now(IST).date() - d).days + 15))
+    daily = fetch_daily(max(70, (datetime.now(IST).date() - d).days + 15))
     prior, weekly = _prior_and_week(daily, d)
+    prior_month = _prior_month(daily, d)
     vix, vix_change = fetch_vix_for_date(d)
     return {
         "candles": candles,
         "prior": prior,
         "prior_week": weekly,
+        "prior_month": prior_month,
         "vix": vix,
         "vix_change_pct": vix_change,
     }

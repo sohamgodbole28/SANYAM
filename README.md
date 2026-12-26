@@ -55,6 +55,17 @@ Regenerate the **Upstox token after 3:30 AM IST** on each trading day. Without a
 
 On startup, a versioned one-time migration (`settings_defaults_version` in `app_meta`) brings older local databases onto the current defaults: **50/25 Balanced**, **₹20,000 capital/budget**, **₹3,000 max loss/trade**, **₹4,000 daily max loss**, protection values, autonomous ₹20k paper settings, 2m auto-scan, and the current DeepSeek provider/model configuration. It preserves each machine's API keys, Upstox credentials/token state, daily lock dates and all paper/data history. After the marker is recorded, later user edits are never overwritten.
 
+### LuxAlgo SMC mode (independent engine)
+
+The main dashboard header has an **ENGINE** toggle: **SANYAM** or **LUXALGO SMC**.
+LuxAlgo SMC mode is a completely separate Smart Money Concepts engine based on
+the 2026 LuxAlgo SMC setup walk-through (internal/swing BOS & CHoCH, confluence
+filter, internal/swing order blocks with ATR filter and high/low mitigation,
+equal highs/lows, auto-threshold FVGs, daily/weekly/monthly highs & lows,
+premium/discount zones and 2R/3R net targets). It does not modify the existing
+Sanyam engine, metrics, settings or history; each mode stores its own signal
+stream and paper positions are exit-isolated. See [docs/LUXALGO_MODE.md](docs/LUXALGO_MODE.md).
+
 ### In-app update (Settings → App Update)
 
 The Experimental app has a local-only **App Update** tab in Settings. It checks `origin/experimental`, shows incoming commits, and can fast-forward, install dependencies, rebuild the UI and restart both servers.

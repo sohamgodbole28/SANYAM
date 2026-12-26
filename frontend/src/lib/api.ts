@@ -66,6 +66,8 @@ export const api = {
   news: (force = false) => request<any>(`/api/news${query({ force })}`),
   settings: () => request<any>("/api/settings"),
   saveSettings: (patch: any) => request<any>("/api/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  setEngineMode: (mode: "sanyam" | "luxalgo") =>
+    request<any>("/api/engine/mode", { method: "POST", body: JSON.stringify({ mode }) }),
   providers: () => request<any>("/api/providers"),
   testAI: (body: any) =>
     request<any>("/api/settings/test-ai", { method: "POST", body: JSON.stringify(body) }),

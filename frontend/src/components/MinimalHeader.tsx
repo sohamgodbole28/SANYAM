@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ChevronDown, History, Lock, RefreshCw, Settings, Sparkles, Target, Wallet } from "lucide-react";
+import { Activity, ChevronDown, History, Lock, RefreshCw, Settings, Sparkles, Target, Wallet } from "lucide-react";
 import clsx from "clsx";
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/api";
@@ -13,6 +13,7 @@ export default function MinimalHeader() {
   const {
     snapshot, view, setView, setSettingsOpen, scan, scanning,
     daily, settings, lockDay, resetDaily, setFastScan, applyPreset, applyTradePlan, setSmallTarget,
+    engineMode, setEngineMode, engineSwitching,
   } = useStore();
   const [presetOpen, setPresetOpen] = useState(false);
   const spot = snapshot?.spot;
@@ -71,11 +72,47 @@ export default function MinimalHeader() {
               <span className="brand-word text-[16px] md:text-[19px] text-[var(--color-fg)]">SANYAM</span>
               <span className="hidden sm:inline-block text-[9px] font-semibold tracking-[0.14em] px-1.5 py-0.5 rounded border border-[#ff6b2c]/50 text-[#ff6b2c] bg-[#ff6b2c]/10">EXPERIMENTAL</span>
             </div>
-            <div className="hidden sm:block text-[10.5px] text-[var(--color-dim)] tracking-[0.24em] mt-1.5">SCALP TERMINAL · PAPER ONLY</div>
+            <div className="hidden sm:block text-[10.5px] text-[var(--color-dim)] tracking-[0.24em] mt-1.5">
+              {engineMode === "luxalgo" ? "LUXALGO SMC · PAPER ONLY" : "SCALP TERMINAL · PAPER ONLY"}
+            </div>
           </div>
         </div>
 
         <div className="h-8 w-px bg-[var(--color-line)] hidden sm:block" />
+
+        <Tip side="bottom" text="Decision-engine switch. Sanyam and LuxAlgo SMC are independent: switching mode changes which engine creates calls and never edits the other mode's settings, profiles or history.">
+          <div className="flex items-center gap-0.5 rounded-lg border border-[var(--color-line)] bg-[#111114] p-0.5" role="group" aria-label="Decision engine">
+            <span className="hidden xl:inline px-1.5 text-[9px] tracking-[0.12em] text-[var(--color-dim)]">ENGINE</span>
+            <button
+              type="button"
+              disabled={engineSwitching}
+              onClick={() => setEngineMode("sanyam")}
+              aria-pressed={engineMode === "sanyam"}
+              className={clsx(
+                "rounded-md px-2 py-1 text-[10px] md:text-[10.5px] font-semibold transition-colors disabled:opacity-60",
+                engineMode === "sanyam"
+                  ? "bg-[#2a2a32] text-[var(--color-fg)]"
+                  : "text-[var(--color-dim)] hover:text-[var(--color-fg)]",
+              )}
+            >
+              SANYAM
+            </button>
+            <button
+              type="button"
+              disabled={engineSwitching}
+              onClick={() => setEngineMode("luxalgo")}
+              aria-pressed={engineMode === "luxalgo"}
+              className={clsx(
+                "flex items-center gap-1 rounded-md px-2 py-1 text-[10px] md:text-[10.5px] font-semibold transition-colors disabled:opacity-60",
+                engineMode === "luxalgo"
+                  ? "bg-[#ff6b2c] text-[#08080a]"
+                  : "text-[var(--color-dim)] hover:text-[var(--color-fg)]",
+              )}
+            >
+              <Activity size={10} /> LUXALGO SMC
+            </button>
+          </div>
+        </Tip>
 
         <div className="flex items-baseline gap-1.5 md:gap-2">
           <span className="num text-[18px] md:text-[23px] font-semibold tracking-tight">{fmt.num(spot?.price, 2)}</span>
@@ -116,6 +153,14 @@ export default function MinimalHeader() {
 
         <div className="flex-1" />
 
+        {engineMode === "luxalgo" && (
+          <Tip side="bottom" text="LuxAlgo SMC mode: 5m internal structure + 15m swing structure, BOS/CHoCH, internal & swing order blocks, ATR filter, high/low mitigation, equal highs/lows, auto-threshold FVG, daily/weekly/monthly highs & lows, premium/discount zones and 2R scalp / 3R swing targets.">
+            <Chip tone="warn">LUX SMC · 2R/3R</Chip>
+          </Tip>
+        )}
+
+        {engineMode === "sanyam" && (
+          <>
         <div className="relative">
           <button
             type="button"
@@ -220,6 +265,8 @@ export default function MinimalHeader() {
             <span className="hidden lg:inline num text-[10px] text-[var(--color-muted)]">{planShortLabel ?? `+${(settings?.risk as any)?.scalp_target_points ?? "—"} / −${(settings?.risk as any)?.scalp_sl_points ?? "—"}`}</span>
           </Tip>
         </div>
+          </>
+        )}
 
         <nav className="flex items-center gap-0.5">
           {tabs.map((t) => (

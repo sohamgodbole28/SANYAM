@@ -119,6 +119,7 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
               {sig?.call_tier === "advisory" && <Chip tone="warn">{sig?.auto_eligible ? "AUTO-ADVISORY" : "ADVISORY"} · {sig?.confidence_level || "LOW"}</Chip>}
               {sig?.call_tier === "advisory" && sig?.auto_eligible && <Chip tone="warn">QUALITY AUTO-ELIGIBLE</Chip>}
               {sig?.call_tier === "confirmed" && <Chip tone="up">CONFIRMED</Chip>}
+              {(sig as any)?.engine_mode === "luxalgo" && <Chip tone="warn">LUXALGO SMC</Chip>}
               {sig?.status && <Chip tone="muted">{sig.status}</Chip>}
             </div>
             <div className="text-[10.5px] text-[var(--color-dim)] mt-1">
@@ -203,7 +204,7 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
 
               <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-3">
                 <SectionTitle right={<Chip tone={conflu.tier === "A" ? "up" : conflu.tier === "B" ? "info" : conflu.tier === "C" ? "warn" : "muted"}>{conflu.tier || "—"} · {conflu.passed ?? "—"}/{conflu.total ?? "—"}</Chip>}>
-                  Scalp checklist
+                  {(sig as any)?.engine_mode === "luxalgo" ? "LuxAlgo SMC confluence" : "Scalp checklist"}
                 </SectionTitle>
                 {Array.isArray(sig.strategy_board) && !!sig.strategy_board.length && (
                   <div className="mb-2 space-y-1">
@@ -244,7 +245,9 @@ export default function SignalTraceModal({ signalId, execution, onClose }: Props
                   </div>
                 )}
                 <div className="text-[9.5px] text-[var(--color-dim)] mt-2">
-                  The engine's score parts are below. The 8-filter scalping checklist is shown when the signal carries the full context snapshot.
+                  {(sig as any)?.engine_mode === "luxalgo"
+                    ? "LuxAlgo SMC mode is independent of Sanyam: structure, order blocks, FVG, equal highs/lows, MTF levels, premium/discount and R:R room drive this call."
+                    : "The engine's score parts are below. The 8-filter scalping checklist is shown when the signal carries the full context snapshot."}
                 </div>
               </div>
 

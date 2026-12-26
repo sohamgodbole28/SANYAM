@@ -57,6 +57,25 @@ def prior_week(d: date) -> list[dict[str, float]]:
     return list(reversed(days))
 
 
+def prior_month(d: date) -> dict[str, float]:
+    """Deterministic previous-calendar-month OHLC proxy for the simulator."""
+    first = d.replace(day=1)
+    rows = []
+    cur = first - timedelta(days=1)
+    for _ in range(35):
+        if is_trading_day(cur):
+            rows.append(prior_session(cur))
+        cur -= timedelta(days=1)
+    if not rows:
+        return {}
+    return {
+        "high": max(r["high"] for r in rows),
+        "low": min(r["low"] for r in rows),
+        "close": rows[0]["close"],
+        "sessions": len(rows),
+    }
+
+
 def _anchor_curve(anchors: list[tuple[float, float]], n: int) -> list[float]:
     """Smooth piecewise interpolation of (progress, price) anchors."""
     out = []
@@ -383,6 +402,7 @@ def simulated_state(now: datetime | None = None, scenario: str = "auto", sim_tim
         "candles_1m": candles,
         "prior_session": day["prior"],
         "prior_week": prior_week(d),
+        "prior_month": prior_month(d),
         "option_chain": chain,
         "expiry": expiry,
         "news": sim_news(d, chosen, spot, day["prior"]["close"]),

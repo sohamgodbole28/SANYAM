@@ -10,6 +10,7 @@ import SettingsModal from "@/components/SettingsModal";
 import CallAlert from "@/components/CallAlert";
 import CallOfferPopup from "@/components/CallOfferPopup";
 import PersonaCard from "@/components/PersonaCard";
+import LuxPanel from "@/components/LuxPanel";
 import { useStore } from "@/lib/store";
 import { unlockAudio } from "@/lib/audio";
 import { WS_BASE } from "@/lib/api";
@@ -32,6 +33,7 @@ export default function Home() {
   const signals = useStore((s) => s.signals);
   const paperMode = useStore((s) => s.settings?.paper?.mode);
   const instantTrigger = useStore((s) => s.settings?.risk?.decision_trigger === "instant");
+  const engineMode = useStore((s) => s.engineMode);
 
   useEffect(() => {
     hydrate();
@@ -117,8 +119,8 @@ export default function Home() {
             <div className="h-[56vh] min-h-[420px] max-h-[720px] min-[1024px]:h-auto min-[1024px]:flex-1 min-[1024px]:min-h-[340px]">
               <ChartPanel minimal />
             </div>
-            <div className="shrink-0 min-[1024px]:max-h-[38%] min-[1024px]:overflow-y-auto overscroll-contain">
-              <PersonaCard />
+            <div className="shrink-0 min-[1024px]:max-h-[42%] min-[1024px]:overflow-y-auto overscroll-contain">
+              {engineMode === "luxalgo" ? <LuxPanel /> : <PersonaCard />}
             </div>
           </div>
           <div className="min-h-0 h-[70vh] min-h-[440px] min-[1024px]:h-auto overflow-hidden">

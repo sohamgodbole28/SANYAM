@@ -106,6 +106,7 @@ def log_decision(
         "advisory_auto_eligible": signal.get("advisory_auto_eligible"),
         "auto_eligibility_reason": signal.get("auto_eligibility_reason"),
         "advisory_reasons": (signal.get("advisory_reasons") or [])[:8],
+        "engine_mode": signal.get("engine_mode") or "sanyam",
         "setup": setup.get("name"),
         "setup_id": setup.get("setup_id"),
         "setup_logic": setup.get("logic"),
@@ -145,13 +146,17 @@ def log_decision(
         "bar_complete": signal.get("bar_complete"),
         "skip_reason": skip_reason,
         "execution": execution,
+        "system": {
+            "engine_mode": signal.get("engine_mode") or "sanyam",
+            "engine_label": signal.get("engine_label"),
+        },
         "scan_meta": {
             k: (signal.get("scan_meta") or {}).get(k)
             for k in ("scan_id", "source", "source_label", "simulated", "feed_health",
                       "generated_at", "bar_complete", "active_strategy", "trigger",
                       "confirmed", "call_tier", "confidence_level", "quality_score",
                       "quality_tier", "high_quality_advisory", "auto_eligible",
-                      "advisory_auto_eligible")
+                      "advisory_auto_eligible", "engine_mode", "engine_label")
             if (signal.get("scan_meta") or {}).get(k) is not None
         },
         "market": {

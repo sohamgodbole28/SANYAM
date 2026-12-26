@@ -220,6 +220,24 @@ def build_snapshot(
 
     wk = weekly_ohlc(raw.get("prior_week") or [], now.date())
     weekly_pivots = build_pivot_set(wk["high"], wk["low"], wk["close"], "Previous Week") if wk else None
+    prior_month = raw.get("prior_month") or {}
+    mtf_levels = {
+        "daily": {
+            "high": (raw.get("prior_session") or {}).get("high"),
+            "low": (raw.get("prior_session") or {}).get("low"),
+            "label": "Previous Day",
+        },
+        "weekly": {
+            "high": wk.get("high") if wk else None,
+            "low": wk.get("low") if wk else None,
+            "label": "Previous Week",
+        },
+        "monthly": {
+            "high": prior_month.get("high"),
+            "low": prior_month.get("low"),
+            "label": "Previous Month",
+        },
+    }
 
     chain = analyze_chain(raw.get("option_chain") or {}, raw.get("spot"))
     reference_price = float(raw.get("futures") or raw.get("spot") or 0) if pivot_ref == "futures" else float(raw.get("spot") or 0)
@@ -334,6 +352,7 @@ def build_snapshot(
             "weekly": weekly_pivots,
             "context": pivot_context,
         },
+        "mtf_levels": mtf_levels,
         "option_chain": chain,
         "news": {
             "items": news_items,

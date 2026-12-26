@@ -15,6 +15,11 @@ from typing import Any
 
 _lock = threading.RLock()
 _latest: dict[str, Any] | None = None
+_latest_by_engine: dict[str, dict[str, Any]] = {}
+
+
+def _engine_of(signal: dict[str, Any]) -> str:
+    return str(signal.get("engine_mode") or "sanyam")
 
 
 def set_latest(signal: dict[str, Any], origin: str = "scan", persisted: bool = False) -> None:
@@ -33,19 +38,34 @@ def set_latest(signal: dict[str, Any], origin: str = "scan", persisted: bool = F
     data = copy.deepcopy(signal)
     data.pop("candidates", None)
     data.pop("snapshot_brief", None)
+    entry = {
+        "signal": data,
+        "ts": time.time(),
+        "origin": origin,
+        "persisted": bool(persisted),
+        "engine_mode": _engine_of(data),
+    }
     with _lock:
-        _latest = {
-            "signal": data,
-            "ts": time.time(),
-            "origin": origin,
-            "persisted": bool(persisted),
-        }
+        _latest = entry
+        _latest_by_engine[entry["engine_mode"]] = entry
 
 
-def get_latest(max_age: float = 20.0) -> dict[str, Any] | None:
+def get_latest(max_age: float = 20.0, engine_mode: str | None = None) -> dict[str, Any] | None:
     with _lock:
-        if not _latest:
+        entry = _latest_by_engine.get(str(engine_mode)) if engine_mode else _latest
+        if not entry:
             return None
-        if max_age and time.time() - float(_latest.get("ts") or 0) > max_age:
+        if max_age and time.time() - float(entry.get("ts") or 0) > max_age:
             return None
-        return copy.deepcopy(_latest)
+        return copy.deepcopy(entry)
+
+
+def clear_latest(engine_mode: str | None = None) -> None:
+    """Drop cached ephemeral decision(s) (used when switching engine mode)."""
+    global _latest
+    with _lock:
+        if engine_mode:
+            _latest_by_engine.pop(str(engine_mode), None)
+        else:
+            _latest_by_engine.clear()
+            _latest = None

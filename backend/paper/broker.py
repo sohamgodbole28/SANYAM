@@ -494,6 +494,7 @@ class PaperBroker:
             signal_id=signal.get("id"),
             meta={
                 "contract": contract,
+                "engine_mode": str(signal.get("engine_mode") or "sanyam"),
                 "setup": (signal.get("setup") or {}).get("name"),
                 "confidence": signal.get("confidence"),
                 "entry_zone": signal.get("entry_zone"),
@@ -572,6 +573,17 @@ class PaperBroker:
             tp = float(pos["tp"]) if pos.get("tp") else None
             prior_mfe = float(pos.get("mfe_premium") or entry)
             prior_peak = float(pos.get("peak_close") or entry)
+            # LuxAlgo SMC positions are managed by their own structural stop /
+            # R:R target only. Sanyam's trailing/breakeven/profit-ratchet/
+            # momentum/time exits stay isolated to Sanyam positions.
+            is_lux = str((pos.get("meta") or {}).get("engine_mode") or "sanyam") == "luxalgo"
+            breakeven_trigger_pct = 0.0 if is_lux else breakeven_trigger_pct
+            breakeven_lock_pct = 0.0 if is_lux else breakeven_lock_pct
+            trail_pct = 0.0 if is_lux else trail_pct
+            max_hold_minutes = 0 if is_lux else max_hold_minutes
+            profit_lock_trigger_pct = 0.0 if is_lux else profit_lock_trigger_pct
+            profit_lock_giveback_pct = 0.0 if is_lux else profit_lock_giveback_pct
+            momentum_exit = False if is_lux else momentum_exit
             trailing_sl = self._protective_stop(
                 entry, prior_peak, sl,
                 breakeven_trigger_pct=breakeven_trigger_pct,

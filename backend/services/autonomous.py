@@ -52,11 +52,18 @@ def _at(now: datetime, hh: int, mm: int) -> bool:
 def _signal_key(signal: dict) -> tuple:
     contract = signal.get("contract") or {}
     return (
+        signal.get("engine_mode") or "sanyam",
         signal.get("action"),
         (signal.get("setup") or {}).get("setup_id"),
         contract.get("strike"),
         contract.get("option_type"),
     )
+
+
+_LUX_SHARED_RISK_KEYS = (
+    "budget", "capital", "max_loss_per_trade", "daily_max_loss", "max_lots",
+    "scalp_max_lots", "max_spread_pct", "min_premium", "max_open_positions",
+)
 
 
 _PROFILE_KEYS = (
@@ -72,9 +79,22 @@ _PROFILE_KEYS = (
 
 
 def _profile_changed(signal: dict) -> bool:
-    """True when settings changed while this scan was in flight."""
-    latest = (get_settings(redact=False).get("risk") or {})
+    """True when settings or engine mode changed while this scan was in flight."""
+    current_settings = get_settings(redact=False)
+    current_engine = str((current_settings.get("engine") or {}).get("mode") or "sanyam").lower()
+    if current_engine not in {"sanyam", "luxalgo"}:
+        current_engine = "sanyam"
+    signal_engine = str(signal.get("engine_mode") or "sanyam")
+    if signal_engine != current_engine:
+        return True
+    latest = current_settings.get("risk") or {}
     constraints = signal.get("constraints") or {}
+    if signal_engine == "luxalgo":
+        # LuxAlgo has its own decision configuration; only shared risk/sizing
+        # limits and the Lux config are relevant to an in-flight scan.
+        if constraints.get("luxalgo") != ((current_settings.get("engine") or {}).get("luxalgo") or {}):
+            return True
+        return any(constraints.get(k) != latest.get(k) for k in _LUX_SHARED_RISK_KEYS)
     return any(constraints.get(k) != latest.get(k) for k in _PROFILE_KEYS)
 
 
@@ -134,6 +154,9 @@ async def _try_entry(signal: dict, mode: str) -> dict:
     if not ok:
         return {"ok": False, "error": reason}
     latest = get_settings(redact=False)
+    current_engine = str((latest.get("engine") or {}).get("mode") or "sanyam").lower()
+    if str(signal.get("engine_mode") or "sanyam") != current_engine:
+        return {"ok": False, "error": "engine mode changed during the scan"}
     risk = latest.get("risk") or {}
     ok, reason = signal_auto_eligibility(signal, risk)
     if not ok:

@@ -103,6 +103,9 @@ interface State {
   providers: Record<string, ProviderInfo>;
   persona: PersonaState | null;
   personaLoading: boolean;
+  engineMode: "sanyam" | "luxalgo";
+  engineSwitching: boolean;
+  luxalgoAnalysis: any;
   analytics: AnalyticsData | null;
   replay: ReplayData | null;
   replayMode: boolean;
@@ -180,6 +183,7 @@ interface State {
   runPersona: () => Promise<void>;
   setFastScan: (enabled: boolean) => Promise<void>;
   saveSettings: (patch: any) => Promise<boolean>;
+  setEngineMode: (mode: "sanyam" | "luxalgo") => Promise<void>;
   setMode: (mode: "paper" | "signal") => Promise<void>;
   testAI: (role: string, cfg: any) => Promise<any>;
   listModels: (role: string, cfg: any) => Promise<any>;
@@ -218,6 +222,7 @@ const seenPersonaCallIds = new Set<string>();
 
 function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInput | null {
   if (!s?.id || !String(s.action || "").startsWith("BUY") || !s.contract) return null;
+  const lux = s.engine_mode === "luxalgo";
   const opt: "CE" | "PE" = String(s.contract.option_type || "").toUpperCase() === "CE" ? "CE" : "PE";
   const v = s.validity || {};
   const confirmed = isConfirmedEngineSignal(s);
@@ -254,7 +259,7 @@ function offerFromEngineSignal(s: any, settings: Settings | null): CallOfferInpu
     advisory_auto_eligible: !confirmed && autoEligible,
     auto_eligibility_reason: s.auto_eligibility_reason || null,
     setup: s.setup?.name || "",
-    note: (confirmed
+    note: (lux ? "LuxAlgo SMC · " : "") + (confirmed
       ? `Confirmed · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`
       : `${autoEligible ? "Auto-eligible advisory" : s.high_quality_advisory ? "High-quality advisory" : "Advisory"}${s.quality_score != null ? ` · quality ${s.quality_score}/100${s.quality_tier ? ` ${s.quality_tier}` : ""}` : ""} · ${s.contract.lots || 1} lot · ${s.contract.quantity || 65} qty`) + smallNote,
     validity: v,
@@ -323,6 +328,9 @@ export const useStore = create<State>()((set, get) => ({
   providers: {},
   persona: null,
   personaLoading: false,
+  engineMode: "sanyam",
+  engineSwitching: false,
+  luxalgoAnalysis: null,
   analytics: null,
   replay: null,
   replayMode: false,
@@ -361,6 +369,7 @@ export const useStore = create<State>()((set, get) => ({
       const s = await api.settings();
       set({
         settings: s,
+        engineMode: s?.engine?.mode === "luxalgo" ? "luxalgo" : "sanyam",
         scenario: s?.ui?.scenario || "auto",
         simTime: s?.ui?.sim_time || "",
         pivotRef: (s?.ui?.pivot_ref as any) || "spot",
@@ -382,9 +391,12 @@ export const useStore = create<State>()((set, get) => ({
       const liveSignal = data.latest_decision?.signal
         || (data.signals || [])[0]
         || null;
+      const nextEngine = data.engine_mode === "luxalgo" ? "luxalgo" : "sanyam";
       set({
         snapshot: data.snapshot,
         latestSignal: liveSignal,
+        engineMode: nextEngine,
+        luxalgoAnalysis: nextEngine === "luxalgo" ? (data.luxalgo_analysis || null) : null,
         signals: data.signals || [],
         signalHistory: data.signal_history || data.signals || [],
         paperTrades: data.paper_trades || [],
@@ -552,6 +564,8 @@ export const useStore = create<State>()((set, get) => ({
       const prevHist = get().signalHistory || [];
       set({
         latestSignal: sig,
+        engineMode: sig.engine_mode === "luxalgo" ? "luxalgo" : get().engineMode,
+        luxalgoAnalysis: sig.engine_mode === "luxalgo" && sig.luxalgo ? sig.luxalgo : get().luxalgoAnalysis,
         signals: sig.action?.startsWith("BUY")
           ? [sig, ...prev.filter((s) => s.id !== sig.id)].slice(0, 12)
           : prev,
@@ -607,7 +621,10 @@ export const useStore = create<State>()((set, get) => ({
       await get().fetchState({ silent: true });
     } catch (e: any) {
       set({ scanning: false, error: String(e?.message || e) });
-      toast.error("Scan failed", { description: String(e?.message || e) });
+      const msg = String(e?.message || e);
+      if (!(silent && /already running/i.test(msg))) {
+        toast.error("Scan failed", { description: msg });
+      }
     } finally {
       ws?.close();
     }
@@ -1100,6 +1117,7 @@ export const useStore = create<State>()((set, get) => ({
       const saved = await api.saveSettings(patch);
       set({
         settings: saved,
+        engineMode: saved?.engine?.mode === "luxalgo" ? "luxalgo" : "sanyam",
         scenario: saved?.ui?.scenario || get().scenario,
         simTime: saved?.ui?.sim_time || "",
         autoScan: (saved?.ui?.auto_scan as any) || get().autoScan,
@@ -1109,6 +1127,36 @@ export const useStore = create<State>()((set, get) => ({
     } catch (e: any) {
       toast.error("Save failed", { description: String(e?.message || e) });
       return false;
+    }
+  },
+
+  setEngineMode: async (mode) => {
+    if (get().engineSwitching || get().engineMode === mode) return;
+    set({ engineSwitching: true });
+    try {
+      const res = await api.setEngineMode(mode);
+      const next = res.engine_mode === "luxalgo" ? "luxalgo" : "sanyam";
+      set({
+        engineMode: next,
+        settings: res.settings || get().settings,
+        signals: [],
+        signalHistory: [],
+        latestSignal: null,
+        callOffers: [],
+        luxalgoAnalysis: null,
+        error: null,
+      });
+      toast.success(next === "luxalgo" ? "LuxAlgo SMC mode active" : "Sanyam engine active", {
+        description: next === "luxalgo"
+          ? "Engine switched to standalone Smart Money Concepts. Sanyam pivot/EMA/scalp logic is paused; calls now follow LuxAlgo structure, OB, FVG, liquidity, MTF levels and premium/discount."
+          : "Engine switched back to Sanyam. Original pivot/EMA/scalp profile and settings are unchanged.",
+      });
+      await get().fetchState({ silent: true });
+      if (!get().scanning) await get().scan(false, true);
+    } catch (e: any) {
+      toast.error("Could not switch engine", { description: String(e?.message || e) });
+    } finally {
+      set({ engineSwitching: false });
     }
   },
 

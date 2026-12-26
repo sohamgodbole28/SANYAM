@@ -143,6 +143,7 @@ export interface Snapshot {
   patterns: Record<string, PatternMarker[]>;
   pivots: { day: PivotSet | null; weekly: PivotSet | null; context: any };
   option_chain: ChainAnalysis;
+  mtf_levels?: any;
   news: { items: NewsItem[]; source: string; fetched_at: string | null; event_risk: EventRisk };
   regime: Regime;
   event_risk: EventRisk;
@@ -238,6 +239,8 @@ export interface Contract {
   };
   friction: { ok: boolean; severity: string; pct: number; charges: number; reason: string };
   small_target?: any;
+  fair_rr?: number | null;
+  luxalgo?: any;
   evaluated_strikes: any[];
 }
 
@@ -245,6 +248,9 @@ export interface Signal {
   id?: number;
   created_at?: string;
   generated_at?: string;
+  engine_mode?: "sanyam" | "luxalgo" | string;
+  engine_label?: string;
+  luxalgo?: any;
   confidence_kind?: "setup" | "setup_wait" | "readiness" | "preopen" | string;
   hypothesis?: any;
   status?: string;
@@ -744,6 +750,7 @@ export interface Settings {
     deep: AiRole;
   };
   persona?: PersonaSettings;
+  engine?: { mode: "sanyam" | "luxalgo" | string; luxalgo?: Record<string, any> };
   broker: { provider: string; api_key: string; api_secret: string; access_token: string; read_only: boolean; status: string };
   ui: {
     pivot_ref: string;

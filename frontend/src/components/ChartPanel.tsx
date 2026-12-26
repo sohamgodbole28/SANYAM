@@ -64,12 +64,16 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
   const {
     snapshot, chartTf, setChartTf, showPivots, showVwap, showEma, showOiWalls, toggle,
     overlay, setOverlay, pivotRef, setPivotRef, replay, replayMode, replayStep, setReplayStep, setReplayMode,
-    signals, paperHistory, paperPositions,
+    signals, paperHistory, paperPositions, latestSignal, luxalgoAnalysis, engineMode,
   } = useStore();
-  const effPivots = showPivots;
-  const effVwap = minimal ? true : showVwap;
-  const effEma = minimal ? true : showEma;
-  const effOiWalls = minimal ? false : showOiWalls;
+  const isLux = engineMode === "luxalgo";
+  const luxData: any = (latestSignal as any)?.engine_mode === "luxalgo"
+    ? (latestSignal as any)?.luxalgo
+    : luxalgoAnalysis;
+  const effPivots = !isLux && showPivots;
+  const effVwap = isLux ? false : (minimal ? true : showVwap);
+  const effEma = isLux ? false : (minimal ? true : showEma);
+  const effOiWalls = isLux ? false : (minimal ? false : showOiWalls);
   const box = useRef<HTMLDivElement>(null);
   const tfRestored = useRef(false);
   const visibleRange = useRef<any>(null);
@@ -96,6 +100,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
   }, []);
   const [showPatterns, setShowPatterns] = useState(false);
   const [showCalls, setShowCalls] = useState(true);
+  const [showLuxLevels, setShowLuxLevels] = useState(true);
   const [playing, setPlaying] = useState(false);
   const [selectedCandle, setSelectedCandle] = useState<{
     candle: any;
@@ -326,6 +331,52 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       vwapSeriesRef.current?.setData([]);
     }
 
+    // LuxAlgo SMC overlay: premium/discount dealing range, MTF highs/lows,
+    // active order blocks, fair value gaps and equal highs/lows.
+    if (isLux && showLuxLevels && luxData) {
+      const pd = luxData.premium_discount || {};
+      if (Number.isFinite(Number(pd.range_high))) {
+        addPriceLine({ price: Number(pd.range_high), color: "#ef444488", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: "PREMIUM" });
+      }
+      if (Number.isFinite(Number(pd.equilibrium))) {
+        addPriceLine({ price: Number(pd.equilibrium), color: "#ff8a3d88", lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: true, title: "EQ" });
+      }
+      if (Number.isFinite(Number(pd.range_low))) {
+        addPriceLine({ price: Number(pd.range_low), color: "#22c55e88", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: "DISCOUNT" });
+      }
+      const mtf = luxData.mtf || {};
+      ([["daily", "PDH", "PDL"], ["weekly", "PWH", "PWL"], ["monthly", "PMH", "PML"]] as const).forEach(([key, hiLabel, loLabel]) => {
+        const lv = mtf[key] || {};
+        if (!lv.available) return;
+        if (Number.isFinite(Number(lv.high))) {
+          addPriceLine({ price: Number(lv.high), color: "#f8717155", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: hiLabel });
+        }
+        if (Number.isFinite(Number(lv.low))) {
+          addPriceLine({ price: Number(lv.low), color: "#86efac55", lineWidth: 1, lineStyle: LineStyle.SparseDotted, axisLabelVisible: false, title: loLabel });
+        }
+      });
+      const activeObs = [
+        ...((luxData.order_blocks || {}).internal || []),
+        ...((luxData.order_blocks || {}).swing || []),
+      ].filter((o: any) => o?.active).slice(-4);
+      activeObs.forEach((ob: any) => {
+        const color = ob.bias === "bullish" ? "#22c55e99" : "#ef444499";
+        if (Number.isFinite(Number(ob.low))) addPriceLine({ price: Number(ob.low), color, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: `${ob.bias === "bullish" ? "Bull" : "Bear"} OB` });
+        if (Number.isFinite(Number(ob.high))) addPriceLine({ price: Number(ob.high), color, lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: "" });
+      });
+      (luxData.fvgs || []).filter((g: any) => g?.active).slice(-4).forEach((g: any) => {
+        if (Number.isFinite(Number(g.mid))) {
+          addPriceLine({ price: Number(g.mid), color: g.bias === "bullish" ? "#4ade8055" : "#f8717155", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: false, title: "FVG" });
+        }
+      });
+      [...(luxData.equal_highs || [])].slice(-2).forEach((x: any) => {
+        if (Number.isFinite(Number(x.level))) addPriceLine({ price: Number(x.level), color: "#ef444466", lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: "EQH" });
+      });
+      [...(luxData.equal_lows || [])].slice(-2).forEach((x: any) => {
+        if (Number.isFinite(Number(x.level))) addPriceLine({ price: Number(x.level), color: "#22c55e66", lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: false, title: "EQL" });
+      });
+    }
+
     if (effPivots && chartData.pivots) {
       const levels = chartData.pivots as Record<string, number>;
       const colors: Record<string, string> = {
@@ -523,7 +574,8 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
       chart.timeScale().fitContent();
     }
   }, [chartData, effPivots, effVwap, effEma, effOiWalls, showPatterns, showCalls,
-      snapshot?.option_chain, snapshot?.patterns, snapshot?.meta?.trading_date, chartTf, overlay, minimal]);
+      snapshot?.option_chain, snapshot?.patterns, snapshot?.meta?.trading_date, chartTf, overlay, minimal,
+      isLux, showLuxLevels, luxData]);
 
   const totalReplay = replay?.candles.length || 0;
 
@@ -534,6 +586,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
           <BarChart3 size={13} className="text-[var(--color-up)]" />
           <span className="text-[11px] sm:text-[12px] font-bold tracking-wide">NIFTY 50</span>
           <span className="text-[10px] sm:text-[10.5px] text-[var(--color-dim)]">· {pivotRef === "spot" ? "SPOT" : "FUTURES"}</span>
+          {isLux && <Chip tone="warn">LUXALGO SMC</Chip>}
           {replayMode && <Chip tone="violet" className="!text-[10.5px]">REPLAY {replay?.date || ""}</Chip>}
         </div>
         <div className="num text-[14px] sm:text-[16px] font-bold">{fmt.num(last?.c, 2)}</div>
@@ -560,7 +613,12 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
 
       <div className="flex items-center gap-1 px-2 sm:px-3 py-1 sm:py-1.5 border-b border-[var(--color-line)] text-[10px] sm:text-[11px] flex-wrap">
         <Toggle on={showCalls} onClick={() => setShowCalls((v) => !v)} label="CALLS / DECISIONS" color="#22c55e" tip="Show or hide call arrows, WAIT dots, paper entries, exits and the current call plan." />
-        {minimal ? (
+        {isLux ? (
+          <>
+            <Toggle on={showLuxLevels} onClick={() => setShowLuxLevels((v) => !v)} label="SMC LEVELS" color="#ff8a3d" tip="LuxAlgo SMC overlay: premium/discount range + EQ, daily/weekly/monthly highs & lows, active order blocks, FVGs and equal highs/lows. Sanyam pivots/EMA/VWAP/OI overlays are hidden in this mode." />
+            <span className="text-[var(--color-dim)] hidden sm:inline">· SMC engine independent of Sanyam</span>
+          </>
+        ) : minimal ? (
           <span className="hidden sm:flex text-[var(--color-dim)] items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-[#d4d4d8]" /> EMA 9/21
             <span className="w-1.5 h-1.5 rounded-full bg-[#a1a1aa]" /> VWAP
@@ -577,9 +635,20 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
         <div className="flex-1" />
         {chartData.source === "live" && (
           <span className="text-[var(--color-dim)] flex items-center gap-1">
-            <Waves size={10} /> ADX {fmt.num((ind as any)?.adx?.adx, 1)} · RSI {fmt.num(ind?.rsi14, 1)} · ATR {fmt.num(ind?.atr14, 1)}
-            <span className="hidden xl:inline text-[var(--color-dim)]/80">· click a candle for OHLC</span>
-            {!minimal && <> · VWAP {fmt.num(ind?.vwap?.vwap, 2)} · VolZ {fmt.num(ind?.volume_z, 2)}</>}
+            {isLux ? (
+              <>
+                <Waves size={10} /> {String(luxData?.colored_trend || "neutral")} · {String(luxData?.premium_discount?.zone || "—")}
+                {" "}· ATR {fmt.num(luxData?.atr, 1)} · OB-FVG {[...((luxData?.order_blocks || {}).internal || []), ...((luxData?.order_blocks || {}).swing || [])].filter((o: any) => o?.active).length}/
+                {(luxData?.fvgs || []).filter((g: any) => g?.active).length}
+                <span className="hidden xl:inline text-[var(--color-dim)]/80">· click a candle for OHLC</span>
+              </>
+            ) : (
+              <>
+                <Waves size={10} /> ADX {fmt.num((ind as any)?.adx?.adx, 1)} · RSI {fmt.num(ind?.rsi14, 1)} · ATR {fmt.num(ind?.atr14, 1)}
+                <span className="hidden xl:inline text-[var(--color-dim)]/80">· click a candle for OHLC</span>
+                {!minimal && <> · VWAP {fmt.num(ind?.vwap?.vwap, 2)} · VolZ {fmt.num(ind?.volume_z, 2)}</>}
+              </>
+            )}
           </span>
         )}
         {chartData.source === "replay" && (
@@ -601,8 +670,17 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
             <span className="text-[var(--color-dim)]">C</span><span className={up ? "text-[var(--color-up)]" : "text-[var(--color-down)]"}>{fmt.num(last?.c, 1)}</span>
           </div>
           <div className="flex gap-2 num mt-0.5 text-[var(--color-muted)]">
-            <span>EMA {ind?.ema_alignment || "—"}</span>
-            <span>·</span><span>{ind?.vwap?.above ? "Above VWAP" : "Below VWAP"}</span>
+            {isLux ? (
+              <>
+                <span>SMC {luxData?.internal?.trend || "—"} / {luxData?.swing?.trend || "—"}</span>
+                <span>·</span><span>{luxData?.premium_discount?.zone || "—"} zone</span>
+              </>
+            ) : (
+              <>
+                <span>EMA {ind?.ema_alignment || "—"}</span>
+                <span>·</span><span>{ind?.vwap?.above ? "Above VWAP" : "Below VWAP"}</span>
+              </>
+            )}
           </div>
           {showCalls && callPlan && (
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-white/5 pt-1 text-[10.5px]">

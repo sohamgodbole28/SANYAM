@@ -169,11 +169,14 @@ async def feed_status() -> dict[str, Any]:
 @app.get("/api/health")
 async def health() -> dict[str, Any]:
     settings = get_settings()
+    engine_mode = str((settings.get("engine") or {}).get("mode") or "sanyam")
     return {
         "ok": True,
         "app": "Sanyam Experimental",
         "version": "1.0.0",
         "mode": "decision-support-only",
+        "engine_mode": engine_mode,
+        "engine_label": "LuxAlgo SMC" if engine_mode == "luxalgo" else "Sanyam Engine",
         "order_execution": False,
         "time_ist": datetime.now(IST).isoformat(),
         "session": session_phase(),
@@ -225,9 +228,13 @@ async def state(
         use_scenario = scenario if scenario not in (None, "auto") else (saved_ui.get("scenario") or scenario)
         use_sim_time = sim_time if sim_time is not None else (saved_ui.get("sim_time") or None)
         snap = build_snapshot(pivot_ref=pivot_ref, scenario=use_scenario, include_news=True, sim_time=use_sim_time)
-        signals = [enrich_signal_validity(s, snap) for s in list_signals(40)]
-        active = [s for s in signals if s.get("action", "").startswith("BUY")][:5]
         settings = get_settings(redact=False)
+        engine_mode = str((settings.get("engine") or {}).get("mode") or "sanyam").lower()
+        if engine_mode not in {"sanyam", "luxalgo"}:
+            engine_mode = "sanyam"
+        signals = [enrich_signal_validity(s, snap)
+                   for s in list_signals(40, engine_mode=engine_mode)]
+        active = [s for s in signals if s.get("action", "").startswith("BUY")][:5]
         risk = settings.get("risk") or {}
         lock = daily_lock_state(float(risk.get("daily_max_loss") or 8000))
         paper = account_view(snap)
@@ -255,6 +262,10 @@ async def state(
                 "mtm": t.get("realized_pnl"), "mtm_pct": t.get("net_pct"),
                 "contract": f"NIFTY {t.get('expiry') or ''} {int(float(t.get('strike') or 0))} {t.get('option_type')}".strip(),
             })
+        lux_preview = None
+        if engine_mode == "luxalgo":
+            from backend.quant.luxalgo import analyze_luxalgo_full
+            lux_preview = analyze_luxalgo_full(snap, (settings.get("engine") or {}).get("luxalgo") or {})
         return {
             "snapshot": snap,
             "signals": active if active else signals[:3],
@@ -267,8 +278,11 @@ async def state(
             "paper_orders": paper["orders"],
             "paper_trade_history": paper.get("trade_history") or [],
             "paper_session": session_summary(paper.get("account")),
-            "latest_decision": get_latest(20),
-            "persona": enrich_persona_validity(get_persona_state(), snap),
+            "latest_decision": get_latest(20, engine_mode),
+            "engine_mode": engine_mode,
+            "engine_label": "LuxAlgo SMC" if engine_mode == "luxalgo" else "Sanyam Engine",
+            "luxalgo_analysis": lux_preview,
+            "persona": enrich_persona_validity(get_persona_state(), snap) if engine_mode == "sanyam" else None,
             "daily": lock,
             "settings": get_settings(redact=True),
             "expiries": nifty_expiries(datetime.now(IST).date(), 6),
@@ -309,14 +323,20 @@ async def scan(
 
 
 @app.get("/api/signals")
-async def signals(limit: int = 20, actionable_only: bool = False) -> dict[str, Any]:
-    rows = await asyncio.to_thread(list_signals, limit, actionable_only)
+async def signals(limit: int = 20, actionable_only: bool = False,
+                  engine_mode: str | None = Query(None, pattern="^(sanyam|luxalgo)$")) -> dict[str, Any]:
+    mode = engine_mode
+    if mode is None:
+        mode = str((await asyncio.to_thread(get_settings, False)).get("engine", {}).get("mode") or "sanyam")
+        if mode not in {"sanyam", "luxalgo"}:
+            mode = "sanyam"
+    rows = await asyncio.to_thread(list_signals, limit, actionable_only, mode)
     try:
         snap = await asyncio.to_thread(current_snapshot, False, False)
         rows = [enrich_signal_validity(s, snap) for s in rows]
     except Exception:
         pass
-    return {"signals": rows}
+    return {"signals": rows, "engine_mode": mode}
 
 
 @app.get("/api/signals/{signal_id}")
@@ -665,8 +685,19 @@ async def settings_get() -> dict[str, Any]:
 
 @app.put("/api/settings")
 async def settings_put(patch: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    if isinstance(patch.get("engine"), dict) and patch["engine"].get("mode") is not None:
+        mode = str(patch["engine"].get("mode")).lower()
+        if mode not in {"sanyam", "luxalgo"}:
+            raise HTTPException(400, "engine.mode must be 'sanyam' or 'luxalgo'.")
+        patch = {**patch, "engine": {**patch["engine"], "mode": mode}}
     updated = await asyncio.to_thread(save_settings, patch)
     market_service.invalidate()
+    if isinstance(patch, dict) and "engine" in patch:
+        try:
+            from backend.services.live_decision import clear_latest
+            await asyncio.to_thread(clear_latest, updated.get("engine", {}).get("mode"))
+        except Exception:
+            pass
     if isinstance(patch, dict) and "risk" in patch:
         risk = updated.get("risk") or {}
         summary = {k: risk.get(k) for k in (
@@ -680,6 +711,33 @@ async def settings_put(patch: dict[str, Any] = Body(...)) -> dict[str, Any]:
         except Exception:
             pass
     return updated
+
+
+@app.post("/api/engine/mode")
+async def set_engine_mode(payload: dict[str, Any] = Body(...)) -> dict[str, Any]:
+    """Switch the dashboard decision engine between Sanyam and LuxAlgo SMC.
+
+    The switch only changes which decision stream is active. Sanyam settings,
+    history and open paper positions remain untouched; LuxAlgo calls persist in
+    their own engine_mode stream.
+    """
+    mode = str(payload.get("mode") or "").lower()
+    if mode not in {"sanyam", "luxalgo"}:
+        raise HTTPException(400, "mode must be 'sanyam' or 'luxalgo'.")
+    updated = await asyncio.to_thread(save_settings, {"engine": {"mode": mode}})
+    try:
+        from backend.services.live_decision import clear_latest
+        await asyncio.to_thread(clear_latest, mode)
+        from backend.services.paper_sessions import log_event
+        await asyncio.to_thread(log_event, "engine_mode_switch", f"mode={mode}")
+    except Exception:
+        pass
+    return {
+        "ok": True,
+        "engine_mode": mode,
+        "engine_label": "LuxAlgo SMC" if mode == "luxalgo" else "Sanyam Engine",
+        "settings": await asyncio.to_thread(get_settings, True),
+    }
 
 
 @app.get("/api/providers")

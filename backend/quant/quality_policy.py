@@ -92,11 +92,39 @@ def advisory_auto_eligibility(
     )
 
 
+def luxalgo_auto_eligibility(signal: dict[str, Any], risk: dict[str, Any]) -> tuple[bool, str]:
+    """LuxAlgo SMC mode has its own auto-entry rule, independent of Sanyam.
+
+    Only confirmed LuxAlgo calls whose SMC confluence quality score is above
+    the configured threshold (A/B tier) may be auto-papered. Advisory calls
+    are never auto-entered in LuxAlgo mode.
+    """
+    if str(signal.get("engine_mode") or "sanyam") != "luxalgo":
+        return signal_auto_eligibility(signal, risk)
+    constraints = signal.get("constraints") or {}
+    raw_min = risk.get("advisory_auto_min_quality") if isinstance(risk, dict) else None
+    if raw_min is None:
+        raw_min = constraints.get("advisory_auto_min_quality")
+    floor = _f(raw_min, DEFAULT_ADVISORY_AUTO_MIN_QUALITY)
+    confirmed = is_confirmed_signal(signal)
+    score = signal.get("quality_score", signal.get("raw_score", signal.get("confidence")))
+    tier = str(signal.get("quality_tier") or (signal.get("confluence") or {}).get("tier") or "").upper()
+    if not confirmed:
+        return False, "LuxAlgo SMC advisory calls are manual-only; wait for a confirmed SMC call."
+    if tier not in AUTO_ADVISORY_TIERS:
+        return False, f"LuxAlgo SMC auto-entry needs tier A/B (got {tier or '—'}); place manually."
+    if _f(score) <= floor:
+        return False, f"LuxAlgo SMC auto-entry needs quality > {floor:g} (got {_f(score):g})."
+    return True, f"LuxAlgo SMC confirmed: quality {_f(score):g} > {floor:g} and tier {tier} (A/B only)."
+
+
 def signal_auto_eligibility(
     signal: dict[str, Any],
     risk: dict[str, Any] | None = None,
 ) -> tuple[bool, str]:
     """Decide whether a BUY signal may be placed by autonomous paper mode."""
+    if str(signal.get("engine_mode") or "sanyam") == "luxalgo":
+        return luxalgo_auto_eligibility(signal, risk or {})
     constraints = signal.get("constraints") or {}
     raw_min = None
     if isinstance(risk, dict) and risk.get("advisory_auto_min_quality") is not None:

@@ -43,6 +43,7 @@ function actionLabel(sig: Signal | null) {
 export default function AICallPanel() {
   const {
     latestSignal, signals, signalHistory, snapshot, scanning, scan, takePaper, dismiss, daily, setView, paperAccount, settings, setPaperMode,
+    engineMode, luxalgoAnalysis,
   } = useStore();
   const [tab, setTab] = useState<CallTab>("why");
   const [traceId, setTraceId] = useState<number | null>(null);
@@ -62,6 +63,8 @@ export default function AICallPanel() {
     try { window.localStorage.setItem("sanyam.autoNotice", v); } catch {}
   }
   const sig = latestSignal || signals[0] || null;
+  const isLux = engineMode === "luxalgo" || (sig as any)?.engine_mode === "luxalgo";
+  const lx: any = (sig as any)?.luxalgo || luxalgoAnalysis;
   const isBuy = !!sig?.action?.startsWith("BUY") && !!sig.contract;
   const maxOpen = Math.max(1, Number((settings?.risk as any)?.max_open_positions || 1));
   const atCapacity = (paperAccount?.open_positions ?? 0) >= maxOpen;
@@ -77,7 +80,9 @@ export default function AICallPanel() {
   const tier = sig?.confluence?.tier;
   const confidenceKind = (sig as any)?.confidence_kind;
   const ringLabel = confidenceKind === "readiness" ? "READY" : confidenceKind === "preopen" ? "PRE-OPEN" : "CONF";
-  const trend = ctx?.htf?.ema || snapshot?.indicators?.["5m"]?.ema_alignment || "neutral";
+  const trend = isLux
+    ? (lx?.colored_trend || lx?.bias || "neutral")
+    : (ctx?.htf?.ema || snapshot?.indicators?.["5m"]?.ema_alignment || "neutral");
   const board: any[] = (sig as any)?.strategy_board || [];
   const switchedFrom = (sig as any)?.strategy_switch_from;
   const forming = (sig as any)?.bar_complete === false || (ctx as any)?.scalp?.bar_complete === false;
@@ -131,7 +136,10 @@ export default function AICallPanel() {
       <div className="px-4 py-3 border-b border-[var(--color-line)] flex items-center justify-between">
         <div className="flex items-center gap-2">
           <span className="text-[11px] font-semibold tracking-[0.18em] text-[var(--color-muted)]">TODAY&apos;S CALL</span>
-          <Hint text="One decision at a time. Sanyam shows the highest-quality setup, or WAIT if none qualifies." />
+          {isLux && <Chip tone="warn">LUXALGO SMC</Chip>}
+          <Hint text={isLux
+            ? "LuxAlgo SMC mode is independent from Sanyam. The call is the highest-confluence Smart Money Concepts setup, or WAIT if none qualifies. AI adjustment is disabled."
+            : "One decision at a time. Sanyam shows the highest-quality setup, or WAIT if none qualifies."} />
         </div>
         <div className="flex items-center gap-1.5">
           {forming && (
@@ -176,7 +184,9 @@ export default function AICallPanel() {
             </div>
             {sig && (
               <Tip
-                text={confidenceKind === "readiness"
+                text={isLux
+                  ? "LuxAlgo SMC confluence score (0-100) from swing/internal structure, coloured trend, premium/discount, order block, FVG, equal highs/lows, MTF levels and R:R room. Confirmed threshold 70."
+                  : confidenceKind === "readiness"
                   ? "Scalp readiness from the 8-filter checklist. Not a trade confidence until a setup triggers."
                   : !confirmed && qualityScore > 0
                     ? `Advisory confidence is capped at ${sig?.confidence}/100 by a blocked filter. Underlying setup quality ${qualityScore}/100${qualityTier ? ` · tier ${qualityTier}` : ""}${qualityPassed != null ? ` · ${qualityPassed}/${qualityTotal} checks` : ""}.${autoEligible ? " Quality rule met: auto-eligible for autonomous paper entry." : ""}`
@@ -259,19 +269,25 @@ export default function AICallPanel() {
                 <Chip tone="warn">MANUAL-ONLY{qualityTier ? ` · TIER ${qualityTier}` : ""}</Chip>
               </Tip>
             )}
-            <Tip text={confirmed
+            <Tip text={isLux
+              ? "Confirmed LuxAlgo SMC call: SMC structure + confluence score passed the quality gate (A/B tier). Autonomous paper mode may enter it on the configured A/B rule."
+              : confirmed
               ? "Confirmed calls pass every engine gate and may be auto-papered when Autonomous mode is ON."
               : autoEligible
                 ? "Auto-eligible advisory: failed one or more filters, but quality > 55 and tier A or B, so autonomous paper mode may place it. Filters remain visible below."
                 : "Advisory calls that do not meet the auto-entry rule are shown for manual judgement only. They are never auto-traded."}>
               <Chip tone={confirmed ? "up" : "warn"}>{confirmed ? `CONFIRMED · ${confidenceLevel}` : `${autoEligible ? "AUTO-ADVISORY" : "ADVISORY"} · ${confidenceLevel}`}</Chip>
             </Tip>
-            <Tip text="Higher-timeframe trend alignment from the 15m/5m structure.">
+            <Tip text={isLux
+              ? "Structure-coloured trend from the LuxAlgo SMC engine (internal/swing structure)."
+              : "Higher-timeframe trend alignment from the 15m/5m structure."}>
               <Chip tone={trend === "bullish" ? "up" : trend === "bearish" ? "down" : "muted"}>TREND {String(trend).toUpperCase()}</Chip>
             </Tip>
             {tier && (
-              <Tip text="Scalp checklist grade from the 8 filters. A is strongest; D is usually a stand-aside.">
-                <Chip tone={tier === "A" ? "up" : tier === "B" ? "info" : tier === "C" ? "warn" : "down"}>CHECKLIST {tier}</Chip>
+              <Tip text={isLux
+                ? "LuxAlgo SMC confluence grade from its independent checklist. A is strongest; C/D stays WAIT."
+                : "Scalp checklist grade from the 8 filters. A is strongest; D is usually a stand-aside."}>
+                <Chip tone={tier === "A" ? "up" : tier === "B" ? "info" : tier === "C" ? "warn" : "down"}>{isLux ? "SMC" : "CHECKLIST"} {tier}</Chip>
               </Tip>
             )}
             {(sig as any)?.scan_meta?.trigger === "instant" && (
@@ -311,11 +327,11 @@ export default function AICallPanel() {
                 <b>Adaptive switch:</b> {switchedFrom.name} is no longer the active setup. The call now uses <b>{sig?.setup?.name || "the current strategy"}</b>. All enabled strategies are re-checked every scan.
               </div>
             )}
-            <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">engine rationale</span>}>Why this call</SectionTitle>
-            {(sig.rationale || []).slice(0, 4).map((r, i) => (
+            <SectionTitle right={<span className="text-[10.5px] text-[var(--color-dim)]">{isLux ? "LuxAlgo SMC rationale" : "engine rationale"}</span>}>Why this call</SectionTitle>
+            {(sig.rationale || []).slice(0, isLux ? 6 : 4).map((r, i) => (
               <div key={i} className="flex gap-2 text-[11px] leading-snug">
                 <span className={clsx("mt-[5px] w-1 h-1 rounded-full shrink-0", i === 0 ? "bg-[var(--color-up)]" : "bg-[var(--color-warn)]")} />
-                <span className="text-[var(--color-muted)]">{r.replace(/^(LEVEL|OI|PATTERN|TREND\/FLOW):\s*/, "")}</span>
+                <span className="text-[var(--color-muted)]">{r.replace(/^(LEVEL|OI|PATTERN|TREND\/FLOW|SETUP|STRUCTURE|ZONE|CONTRACT|SMC CONFLUENCE):\s*/, "")}</span>
               </div>
             ))}
             {sig.invalidation && (
@@ -401,6 +417,28 @@ export default function AICallPanel() {
                 <div className="mt-1.5 text-[9.5px] leading-snug text-[var(--color-dim)]">The active strategy sets the call; when it stops qualifying, the next valid strategy can take over on any scan. FORMING shows completed setup stages and the exact remaining blockers before ACTIVE.</div>
               </div>
             )}
+            {isLux ? (
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px] text-[var(--color-muted)]">
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Setup</span><span className="text-right">{sig.setup?.name || "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Timeframe</span><span>{sig.setup?.timeframe || "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Internal / Swing</span><span>{lx?.internal?.trend || "—"} / {lx?.swing?.trend || "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Coloured trend</span><span>{lx?.colored_trend || "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Premium / Discount</span><span className="num">{lx?.premium_discount?.zone || "—"} · {fmt.num(Number(lx?.premium_discount?.position_pct || 0) * 100, 1)}%</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Dealing range</span><span className="num">{fmt.num(lx?.premium_discount?.range_low, 0)} – {fmt.num(lx?.premium_discount?.range_high, 0)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Active OBs</span><span className="num">{[...(lx?.order_blocks?.internal || []), ...(lx?.order_blocks?.swing || [])].filter((o: any) => o?.active).length}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Active FVGs</span><span className="num">{(lx?.fvgs || []).filter((g: any) => g?.active).length}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Equal H / L</span><span className="num">{(lx?.equal_highs || []).length} / {(lx?.equal_lows || []).length}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Spread</span><span className="num">{c?.spread_pct != null ? `${c.spread_pct}%` : "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Charges</span><span className="num">{c?.friction?.pct != null ? `${c.friction.pct}%` : "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Target / stop</span><span className="num">{c?.target?.points != null ? `+₹${fmt.num(c.target.points, 0)} / −₹${fmt.num(c.stop_loss?.points, 0)}` : "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Net R:R</span><span className="num">{c?.fair_rr != null ? `${fmt.num(c.fair_rr, 2)} : 1` : "—"}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">MTF daily</span><span className="num">{fmt.num(lx?.mtf?.daily?.low, 0)} – {fmt.num(lx?.mtf?.daily?.high, 0)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">MTF weekly</span><span className="num">{fmt.num(lx?.mtf?.weekly?.low, 0)} – {fmt.num(lx?.mtf?.weekly?.high, 0)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">MTF monthly</span><span className="num">{fmt.num(lx?.mtf?.monthly?.low, 0)} – {fmt.num(lx?.mtf?.monthly?.high, 0)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">IV / Δ</span><span className="num">{fmt.num(c?.iv, 1)}% / {fmt.num(c?.delta, 2)}</span></div>
+                <div className="flex justify-between"><span className="text-[var(--color-dim)]">Θ / DTE</span><span className="num">{fmt.num(c?.theta, 1)} / {c?.days_to_expiry ?? "—"}</span></div>
+              </div>
+            ) : (
             <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11.5px] text-[var(--color-muted)]">
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Setup</span><span className="text-right">{sig.setup?.name || "—"}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">Timeframe</span><span>{sig.setup?.timeframe || "—"}</span></div>
@@ -414,6 +452,7 @@ export default function AICallPanel() {
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">OI walls</span><span className="num">{fmt.num(snapshot?.option_chain?.walls?.support_strike, 0)} / {fmt.num(snapshot?.option_chain?.walls?.resistance_strike, 0)}</span></div>
               <div className="flex justify-between"><span className="text-[var(--color-dim)]">ADX / RSI</span><span className="num">{fmt.num((snapshot?.indicators?.["5m"] as any)?.adx?.adx, 1)} / {fmt.num(snapshot?.indicators?.["5m"]?.rsi14, 1)}</span></div>
             </div>
+            )}
             {isBuy && (c as any)?.sizing && (
               <div className="text-[10.5px] text-[var(--color-dim)] num">
                 {c?.lots} lot · risk/lot {fmt.inr((c as any)?.sizing?.risk_per_lot)} · binding {(c as any)?.sizing?.binding_constraint}
@@ -423,16 +462,18 @@ export default function AICallPanel() {
               <div className="rounded-lg border border-[var(--color-line)] bg-[#0b0b0e] p-2.5">
                 <div className="flex items-center gap-1.5 flex-wrap mb-2">
                   <span className="text-[10.5px] uppercase tracking-[0.12em] text-[var(--color-dim)]">
-                    {ctx.market_scan ? "Scalp readiness" : "Checklist"} {ctx.passed}/{ctx.total}
+                    {isLux ? "LuxAlgo SMC confluence" : ctx.market_scan ? "Scalp readiness" : "Checklist"} {ctx.passed}/{ctx.total}
                   </span>
                   {ctx.tier && <Chip tone={ctx.tier === "A" ? "up" : ctx.tier === "B" ? "info" : ctx.tier === "C" ? "warn" : "down"}>TIER {ctx.tier}</Chip>}
                   {ctx.bias && <Chip tone={ctx.bias === "bullish" ? "up" : "down"}>BIAS {String(ctx.bias).toUpperCase()}</Chip>}
                   {ctx.score != null && (
                     <span className="num text-[10.5px] text-[var(--color-gold)]">
-                      {ctx.market_scan ? "READINESS" : "SCORE"} {fmt.num(ctx.score, 0)}/100
+                      {isLux ? "CONFLUENCE" : ctx.market_scan ? "READINESS" : "SCORE"} {fmt.num(ctx.score, 0)}/100
                     </span>
                   )}
-                  <Hint text="All scalp filters are evaluated on the latest snapshot. Green = pass, red = fail; the note shows the measured values." />
+                  <Hint text={isLux
+                    ? "LuxAlgo SMC confluence checks evaluated on completed candles: swing/internal structure, coloured trend, premium/discount, order block, fair value gap, equal highs/lows, MTF highs/lows and structural R:R room."
+                    : "All scalp filters are evaluated on the latest snapshot. Green = pass, red = fail; the note shows the measured values."} />
                 </div>
                 <div className="space-y-1.5">
                   {ctx.checks.map((chk: any, i: number) => (
@@ -525,6 +566,7 @@ export default function AICallPanel() {
                             ? <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", hq || autoOk ? "text-[var(--color-gold)]" : "text-[var(--color-warn)]")}>{hq ? "HQ ADVISORY" : "Advisory"}{autoOk ? " · AUTO" : " · MANUAL"} · {qScore != null ? `Q${qScore}${qTier ? ` ${qTier}` : ""}` : (s as any).confidence_level || "LOW"}</span>
                             : <span className={clsx("text-[9px] font-semibold uppercase tracking-wider", autoOk ? "text-[var(--color-up)]" : "text-[var(--color-warn)]")}>Confirmed{autoOk ? "" : " · MANUAL"} · {qScore != null ? `Q${qScore}${qTier ? ` ${qTier}` : ""}` : ""}</span>)}
                           {(s as any).strategy_switch_from && <span className="text-[9px] text-[var(--color-warn)]">SWITCH</span>}
+                          {(s as any).engine_mode === "luxalgo" && <span className="text-[9px] font-semibold text-[#ff8a3d]">LUX SMC</span>}
                         </div>
                         <div className="text-[10px] text-[var(--color-dim)] truncate mt-0.5">{sub}</div>
                         {isBuy && v && (

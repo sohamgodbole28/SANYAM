@@ -15,6 +15,7 @@ from datetime import date, datetime
 from typing import Any, Iterator
 
 from backend.config import DB_PATH
+from backend.quant.lux_config import DEFAULT_LUXALGO_CONFIG
 
 _lock = threading.RLock()
 
@@ -180,6 +181,12 @@ DEFAULT_SETTINGS: dict[str, Any] = {
         "redirect_uri": "http://localhost:8011/api/broker/upstox/callback",
         "token_updated_at": "", "token_expires_at": "",
         "read_only": True, "status": "not_configured",
+    },
+    # Decision-engine switch. Sanyam remains the default and is untouched when
+    # LuxAlgo mode is selected; the two engines persist separate signal streams.
+    "engine": {
+        "mode": "sanyam",
+        "luxalgo": dict(DEFAULT_LUXALGO_CONFIG),
     },
     "paper": {
         "mode": 'autonomous',
@@ -367,7 +374,8 @@ def ensure_db() -> None:
                 confidence INTEGER,
                 status TEXT NOT NULL DEFAULT 'ACTIVE',
                 ai_verdict TEXT,
-                payload TEXT NOT NULL
+                payload TEXT NOT NULL,
+                engine_mode TEXT NOT NULL DEFAULT 'sanyam'
             );
             CREATE INDEX IF NOT EXISTS idx_signals_created ON signals(created_at DESC);
             CREATE TABLE IF NOT EXISTS paper_trades (
@@ -433,6 +441,12 @@ def ensure_db() -> None:
             );
             """
         )
+        # Existing databases predate the engine_mode column. Default them to
+        # "sanyam" so all historical signals stay attached to the original engine.
+        cols = {row["name"] for row in conn.execute("PRAGMA table_info(signals)").fetchall()}
+        if "engine_mode" not in cols:
+            conn.execute("ALTER TABLE signals ADD COLUMN engine_mode TEXT NOT NULL DEFAULT 'sanyam'")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_signals_engine ON signals(engine_mode, created_at DESC)")
     _apply_settings_migrations()
 
 
@@ -628,11 +642,12 @@ def save_signal(signal: dict[str, Any]) -> int:
     setup = signal.get("setup") or {}
     contract = signal.get("contract") or {}
     now = datetime.now().isoformat()
+    engine_mode = str(signal.get("engine_mode") or "sanyam")
     with _lock, get_db() as conn:
         cur = conn.execute(
             """INSERT INTO signals(created_at, action, direction, setup_id, setup_name, timeframe,
-               strike, option_type, expiry, confidence, status, ai_verdict, payload)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               strike, option_type, expiry, confidence, status, ai_verdict, payload, engine_mode)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 now, signal.get("action") or "NO_TRADE", signal.get("direction"),
                 setup.get("setup_id"), setup.get("name"), setup.get("timeframe"),
@@ -640,6 +655,7 @@ def save_signal(signal: dict[str, Any]) -> int:
                 contract.get("option_type"), contract.get("expiry"),
                 int(signal.get("confidence") or 0), "ACTIVE",
                 (signal.get("ai") or {}).get("verdict"), json.dumps(signal),
+                engine_mode,
             ),
         )
         return int(cur.lastrowid)
@@ -654,13 +670,22 @@ def update_signal_ai(signal_id: int, signal: dict[str, Any]) -> None:
         )
 
 
-def list_signals(limit: int = 20, actionable_only: bool = False) -> list[dict[str, Any]]:
+def list_signals(limit: int = 20, actionable_only: bool = False,
+                 engine_mode: str | None = None) -> list[dict[str, Any]]:
     with _lock, get_db() as conn:
         sql = "SELECT * FROM signals"
+        where: list[str] = []
+        params: list[Any] = []
         if actionable_only:
-            sql += " WHERE action LIKE 'BUY%'"
+            where.append("action LIKE 'BUY%'")
+        if engine_mode:
+            where.append("engine_mode = ?")
+            params.append(str(engine_mode))
+        if where:
+            sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY id DESC LIMIT ?"
-        rows = conn.execute(sql, (limit,)).fetchall()
+        params.append(int(limit))
+        rows = conn.execute(sql, tuple(params)).fetchall()
     out = []
     for row in rows:
         try:
@@ -670,6 +695,7 @@ def list_signals(limit: int = 20, actionable_only: bool = False) -> list[dict[st
         payload["id"] = row["id"]
         payload["created_at"] = row["created_at"]
         payload["status"] = row["status"]
+        payload.setdefault("engine_mode", row["engine_mode"] if "engine_mode" in row.keys() else "sanyam")
         out.append(payload)
     return out
 
@@ -683,6 +709,7 @@ def get_signal(signal_id: int) -> dict[str, Any] | None:
     payload["id"] = row["id"]
     payload["status"] = row["status"]
     payload["created_at"] = row["created_at"]
+    payload.setdefault("engine_mode", row["engine_mode"] if "engine_mode" in row.keys() else "sanyam")
     return payload
 
 

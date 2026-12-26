@@ -1088,7 +1088,11 @@ async def persona_loop() -> None:
     while True:
         try:
             await asyncio.sleep(20)
-            cfg = get_settings(redact=False).get("persona") or {}
+            settings = get_settings(redact=False)
+            if str((settings.get("engine") or {}).get("mode") or "sanyam") == "luxalgo":
+                # Sanyam persona is paused in LuxAlgo SMC mode; modes stay independent.
+                continue
+            cfg = settings.get("persona") or {}
             if not cfg.get("enabled"):
                 continue
             try:

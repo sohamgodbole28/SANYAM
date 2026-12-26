@@ -121,6 +121,7 @@ class MarketService:
         vix_change = None
         prior = None
         weekly = None
+        prior_month = None
         source = None
         spot = 0.0
         quote: dict[str, Any] = {}
@@ -149,6 +150,7 @@ class MarketService:
                 quote_ts = u.get("quote_ts")
                 prior = u.get("prior")
                 weekly = u.get("weekly")
+                prior_month = u.get("prior_month")
                 vix = u.get("vix")
                 vix_change = u.get("vix_change_pct")
                 source = "upstox"
@@ -286,6 +288,7 @@ class MarketService:
             "candles_1m": candles,
             "prior_session": prior,
             "prior_week": weekly,
+            "prior_month": prior_month,
             "option_chain": chain,
             "expiry": expiry,
             "news": [],
