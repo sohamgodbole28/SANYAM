@@ -94,3 +94,68 @@ auto-eligible in autonomous paper mode.
   contract. Checklist tab shows Lux-specific metrics and checks.
 
 Paper mode, daily lock, token status and App Update remain shared and unchanged.
+
+## Minimum conditions for a LuxAlgo call
+
+The engine returns **WAIT / NO_TRADE** unless every gate below passes.
+
+### 1. Market / timing gates
+- Market open (or simulated snapshot), trading day active.
+- Inside Lux entry window **09:25–15:20 IST** (default `entry_windows`).
+- Daily lock not active (max daily loss / max trades / loss streak / manual lock).
+- Completed candles only (`5m` internal, `15m` swing); the forming candle is dropped.
+
+### 2. SMC trigger (at least one)
+- Recent internal/swing **CHoCH** (internal within 4 × 5m bars; swing within 2 × 15m bars), or
+- Recent internal/swing **BOS** continuation near the broken level (not chasing > 1.15 ATR away), or
+- Active **order block** retest (internal or swing OB, ATR-filtered ≥ 0.35 ATR, high/low mitigation), or
+- Active **fair value gap** retest (auto threshold ≥ 0.20 ATR), or
+- **Equal highs/lows** liquidity sweep + reclaim/rejection, or
+- **Daily/weekly/monthly** high/low rejection, reclaim or breakout hold.
+
+### 3. Candidate geometry / confirmation gates
+- Last completed 5m candle confirms the side (bullish candle/mid-close for CE; bearish for PE).
+- Structural risk between **0.35 ATR and 2.6 ATR** (stop beyond structure/OB/FVG/sweep).
+- Structural room to next opposing level ≥ **0.75 × required R:R × risk**.
+- Premium/discount veto: bullish rejected if range position > 88% (deep premium); bearish rejected if < 12% (deep discount).
+- Required reward:risk: internal setups **≥ 2.0R net**, swing setups **≥ 3.0R net** (after charges and slippage).
+
+### 4. Confluence score gate (weighted 0–100)
+Needs at least **3 of 9 checks passing** AND final candidate score **≥ 70** (tier A/B):
+A ≥ 80, B ≥ 65. Candidate score = side confluence score + setup bonus (CHoCH/BOS/OB/FVG/sweep/MTF), capped 98, minus chase penalty.
+
+| # | Check | Weight | Pass condition |
+|---|---|---|---|
+| 1 | Swing structure | 16 | 15m/HFT trend aligned with the side, or recent swing BOS/CHoCH in that side |
+| 2 | Internal structure | 14 | 5m trend aligned, or recent internal BOS/CHoCH in that side |
+| 3 | Coloured trend | 6 | Structure-coloured candle trend agrees |
+| 4 | Premium / discount | 12 | Long in discount/equilibrium; short in premium/equilibrium |
+| 5 | Order block | 18 | Active side-aligned internal/swing OB near price (within ATR proximity) |
+| 6 | Fair value gap | 12 | Active side-aligned FVG near price |
+| 7 | Equal highs/lows | 5 | Supportive/swept/broken equal levels, or no opposing pool immediately overhead |
+| 8 | MTF highs/lows | 9 | Defended/broken daily/weekly/monthly level or clear room from opposing level |
+| 9 | R:R room | 8 | Structural room to next opposing level meets the R:R minimum |
+
+### 5. Contract / risk gates
+- Option chain real/live (synthetic chain blocked); expiry available.
+- **ATM or 1-strike ITM only** (after 13:00 on expiry day: ITM only).
+- Abs delta **0.45–0.70**, premium **≥ ₹55**, spread **≤ 1.5%**.
+- Structural premium stop **≤ 60 premium points**; budget and per-trade max-loss sizing must fit **1 lot (65 qty)**.
+- Charge gate must not fail; expiry/theta gate must pass.
+- Net target solved until **net R:R ≥ 2.0R** (internal/FVG/OB/sweep/MTF) or **≥ 3.0R** (swing CHoCH/BOS/OB).
+
+## Minimum conditions for an automatic LuxAlgo paper trade
+
+In addition to the call gates above, an autonomous paper entry requires all of:
+
+1. **Paper mode = Autonomous** (`settings.paper.mode === "autonomous"`).
+2. A **confirmed LuxAlgo BUY call** (LuxAlgo never issues an auto-tradable advisory; WAIT is never traded).
+3. **Tier A or B** and quality score **> advisory_auto_min_quality** (default **55**; current Lux calls are ≥ 70 so they pass unless you raise that floor).
+4. Engine mode still `luxalgo` when the entry executes, and Lux config/shared risk limits unchanged during the scan.
+5. Daily lock not active; market open; not at `max_open_positions` (default **2**); same contract not already open.
+6. Paper service quote gates: two-sided live bid/ask, spread ≤ 1.5%, ask inside the signal entry zone (does not chase > 1% above zone).
+7. Fast-scan mode (default instant / 5s): the **same call must repeat on two consecutive scans** before it is persisted and auto-entered; candle-close mode enters on the completed-candle scan.
+8. No AI approval is involved in LuxAlgo mode.
+
+Lux paper positions are tagged `luxalgo` and managed only by their own structural stop and 2R/3R target (plus session square-off); Sanyam trailing/breakeven/profit-ratchet/momentum exits do not touch them.
+

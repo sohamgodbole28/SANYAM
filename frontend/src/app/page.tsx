@@ -1,9 +1,11 @@
 "use client";
 
 import { useEffect } from "react";
+import clsx from "clsx";
 import MinimalHeader from "@/components/MinimalHeader";
 import ChartPanel from "@/components/ChartPanel";
 import AICallPanel from "@/components/AICallPanel";
+import LuxCallPanel from "@/components/LuxCallPanel";
 import PaperWorkspace from "@/components/PaperWorkspace";
 import AutonomousReplay from "@/components/AutonomousReplay";
 import SettingsModal from "@/components/SettingsModal";
@@ -111,20 +113,23 @@ export default function Home() {
   }, [booted]);
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden">
+    <div className={clsx("flex h-screen flex-col overflow-hidden", engineMode === "luxalgo" && "lux-mode")}>
       <MinimalHeader />
       {view === "signals" ? (
-        <main className="flex-1 min-h-0 p-2.5 sm:p-3 grid grid-cols-1 min-[1024px]:grid-cols-[minmax(0,1fr)_380px] min-[1024px]:grid-rows-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain min-[1024px]:overflow-hidden">
+        <main className={clsx(
+          "flex-1 min-h-0 p-2.5 sm:p-3 grid grid-cols-1 min-[1024px]:grid-cols-[minmax(0,1fr)_380px] min-[1024px]:grid-rows-[minmax(0,1fr)] gap-3 overflow-y-auto overscroll-contain min-[1024px]:overflow-hidden",
+          engineMode === "luxalgo" && "min-[1024px]:grid-cols-[minmax(0,1fr)_408px]",
+        )}>
           <div className="min-w-0 flex flex-col gap-3 min-[1024px]:min-h-0">
-            <div className="h-[56vh] min-h-[420px] max-h-[720px] min-[1024px]:h-auto min-[1024px]:flex-1 min-[1024px]:min-h-[340px]">
+            <div className="h-[52vh] min-h-[360px] max-h-[700px] min-[1024px]:h-auto min-[1024px]:flex-1 min-[1024px]:min-h-[320px]">
               <ChartPanel minimal />
             </div>
-            <div className="shrink-0 min-[1024px]:max-h-[42%] min-[1024px]:overflow-y-auto overscroll-contain">
+            <div className="shrink-0 min-[1024px]:max-h-[46%] min-[1024px]:overflow-y-auto overscroll-contain">
               {engineMode === "luxalgo" ? <LuxPanel /> : <PersonaCard />}
             </div>
           </div>
-          <div className="min-h-0 h-[70vh] min-h-[440px] min-[1024px]:h-auto overflow-hidden">
-            <AICallPanel />
+          <div className="min-h-0 h-[72vh] min-h-[460px] min-[1024px]:h-auto overflow-hidden">
+            {engineMode === "luxalgo" ? <LuxCallPanel /> : <AICallPanel />}
           </div>
         </main>
       ) : view === "replay" ? (

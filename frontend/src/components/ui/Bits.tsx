@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Info } from "lucide-react";
 import type { ReactNode } from "react";
 
-export type Tone = "up" | "down" | "warn" | "info" | "muted" | "violet";
+export type Tone = "up" | "down" | "warn" | "info" | "muted" | "violet" | "sky";
 
 const tones: Record<Tone, string> = {
   up: "text-[var(--color-up)] bg-[#12251a] border-[#245233]",
@@ -13,6 +13,7 @@ const tones: Record<Tone, string> = {
   info: "text-[var(--color-info)] bg-[#1e1e24] border-[#5a3a22]",
   muted: "text-[var(--color-muted)] bg-[#17171b] border-[#3a3a45]",
   violet: "text-[var(--color-violet)] bg-[#2a1a10] border-[#5a3a22]",
+  sky: "text-[#7dd3fc] bg-[#0b2238] border-[#1e4e78]",
 };
 
 export function Chip({ tone = "muted", children, className, style, title }: { tone?: Tone; children: ReactNode; className?: string; style?: any; title?: string }) {
@@ -21,7 +22,7 @@ export function Chip({ tone = "muted", children, className, style, title }: { to
 
 export function Dot({ tone = "muted", pulse = false }: { tone?: Tone; pulse?: boolean }) {
   const colors: Record<Tone, string> = {
-    up: "#22c55e", down: "#ef4444", warn: "#ff8a3d", info: "#d4d4d8", muted: "#85858f", violet: "#ff8a3d",
+    up: "#22c55e", down: "#ef4444", warn: "#ff8a3d", info: "#d4d4d8", muted: "#85858f", violet: "#ff8a3d", sky: "#38bdf8",
   };
   return <span className={clsx("dot", pulse && "live-dot")} style={{ background: colors[tone], boxShadow: `0 0 8px ${colors[tone]}88` }} />;
 }
@@ -41,7 +42,7 @@ export function Stat({ label, value, sub, accent, mono = true, className }: {
 export function Progress({ value, max, tone = "up", height = 6 }: { value: number; max: number; tone?: Tone; height?: number }) {
   const pct = Math.max(0, Math.min(100, max > 0 ? (Math.abs(value) / max) * 100 : 0));
   const colors: Record<Tone, string> = {
-    up: "#22c55e", down: "#ef4444", warn: "#ff8a3d", info: "#d4d4d8", muted: "#85858f", violet: "#ff8a3d",
+    up: "#22c55e", down: "#ef4444", warn: "#ff8a3d", info: "#d4d4d8", muted: "#85858f", violet: "#ff8a3d", sky: "#38bdf8",
   };
   return (
     <div className="w-full rounded-full bg-[#1e1e24] overflow-hidden" style={{ height }}>

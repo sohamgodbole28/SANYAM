@@ -586,7 +586,7 @@ export default function ChartPanel({ minimal = false }: { minimal?: boolean }) {
           <BarChart3 size={13} className="text-[var(--color-up)]" />
           <span className="text-[11px] sm:text-[12px] font-bold tracking-wide">NIFTY 50</span>
           <span className="text-[10px] sm:text-[10.5px] text-[var(--color-dim)]">· {pivotRef === "spot" ? "SPOT" : "FUTURES"}</span>
-          {isLux && <Chip tone="warn">LUXALGO SMC</Chip>}
+          {isLux && <Chip tone="sky">LUXALGO SMC</Chip>}
           {replayMode && <Chip tone="violet" className="!text-[10.5px]">REPLAY {replay?.date || ""}</Chip>}
         </div>
         <div className="num text-[14px] sm:text-[16px] font-bold">{fmt.num(last?.c, 2)}</div>
